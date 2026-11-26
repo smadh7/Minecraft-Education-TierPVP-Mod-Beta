@@ -42,7 +42,14 @@ jobs:
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
           VER="${TAG#v}"
           mkdir -p upload
-          cp "releases/v${VER}/"* upload/ 2>/dev/null || cp dist/* upload/
+          if ls "releases/v${VER}/"*.mcaddon >/dev/null 2>&1; then
+            cp "releases/v${VER}/"* upload/
+          else
+            # Older tags: build.mjs had no --release option, rename dist/ output.
+            cp dist/TierPVP.mcaddon "upload/TierPVP-v${VER}.mcaddon"
+            cp dist/TierPVP_BP.mcpack "upload/TierPVP_BP-v${VER}.mcpack"
+            cp dist/TierPVP_RP.mcpack "upload/TierPVP_RP-v${VER}.mcpack"
+          fi
           ls -l upload
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
@@ -52,6 +59,7 @@ jobs:
         run: |
           TAG="${{ steps.assets.outputs.tag }}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Tier PvP $TAG" --notes-file docs/RELEASE_NOTES.md --verify-tag
+            if [ -f docs/RELEASE_NOTES.md ]; then NOTES=(--notes-file docs/RELEASE_NOTES.md); else NOTES=(--notes "Tier PvP $TAG - download the .mcaddon and double-click it."); fi
+            gh release create "$TAG" --title "Tier PvP $TAG" "${NOTES[@]}" --verify-tag
           fi
           gh release upload "$TAG" upload/* --clobber
