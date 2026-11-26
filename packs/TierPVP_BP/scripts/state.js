@@ -12,9 +12,10 @@
  * @property {string|undefined} swapFrom
  * @property {number} swapFromHeld    ticks the previous item was held
  * @property {number} consumedSwap    swapTick already used for a swap-hit
+ * @property {number} [lastAttack]    tick of the last landed melee/ranged hit (optional Java charge reset)
  *
  * @typedef {object} Session
- * @property {"lobby"|"ffa"|"duel"} mode
+ * @property {"lobby"|"ffa"|"duel"|"practice"} mode
  * @property {string} [arenaId]
  * @property {string} [kitId]
  * @property {number} [duelId]

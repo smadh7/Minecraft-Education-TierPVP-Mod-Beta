@@ -12,13 +12,20 @@ import { session, dropSession } from "./state.js";
 import { profileOf, ensureObjectives, refreshSidebar } from "./data.js";
 import { sendToLobby, updateNameTag, updateAllNameTags, updateHealthScores, refreshHolograms } from "./lobby.js";
 import { setupWorld, applyGameRules, setupRunning } from "./setup.js";
-import { forfeit, matchmakingTick, duelTick } from "./duels.js";
-import { onFfaQuit } from "./ffa.js";
+import { forfeit, matchmakingTick, duelTick, activeDuelCount, totalQueued } from "./duels.js";
+import { onFfaQuit, ffaCount } from "./ffa.js";
+import { setLobbyCounters, refreshNpcs, refreshLiveHolograms } from "./lobby.js";
+import { leavePractice, activePracticeCount, respawnInPractice } from "./practice.js";
+import { handleLogout } from "./logout.js";
+import { cancelCutscene } from "./rankfx.js";
+import "./playtime.js";
 import { tierForElo, tierLabel } from "./tiers.js";
 import { msg } from "./util.js";
 // Side-effect modules (event subscriptions):
 import "./combat.js";
 import "./protection.js";
+
+setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 
 // ---- commands (must be registered during startup) ---------------------------
 system.beforeEvents.startup.subscribe((ev) => {
@@ -42,6 +49,7 @@ function init() {
   // keeps spawn loaded so the leaderboards stay alive.
   setupWorld(false);
   for (const p of world.getAllPlayers()) onJoin(p, true);
+  system.runTimeout(() => refreshNpcs(), 100);
   console.log(`[TierPvP] loaded (Script API stable). ${world.getAllPlayers().length} player(s) online.`);
 }
 world.afterEvents.worldLoad.subscribe(() => init());
@@ -61,7 +69,7 @@ function onJoin(player, reload = false) {
   if (!reload) {
     const t = tierForElo(p.elo);
     msg(player, `§fWelcome, §e${player.name}§f! Your tier: ${tierLabel(t)} §7(${p.elo} Elo)`);
-    msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, or type §e/duel <name>§7.");
+    msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");
     if (!isLobbyBuilt()) msg(player, "§eThe server is building its maps for the first time. This takes about a minute...");
   }
@@ -72,15 +80,29 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
   if (ev.initialSpawn) {
     system.runTimeout(() => onJoin(player), 5);
   } else {
-    // Respawn after a death (doImmediateRespawn) -> back to spawn, clean.
-    system.run(() => sendToLobby(player, true));
+    // Respawn after a death (doImmediateRespawn): practice -> back into the
+    // pit for the next round; everything else -> back to spawn, clean.
+    system.run(() => {
+      if (session(player).mode === "practice" && respawnInPractice(player)) return;
+      sendToLobby(player, true);
+    });
   }
 });
 
 world.afterEvents.playerLeave.subscribe((ev) => {
   const s = session(ev.playerId);
-  if (s.mode === "duel" || s.duelId !== undefined) forfeit(ev.playerId, "disconnect");
-  else if (s.mode === "ffa") onFfaQuit(ev.playerId, ev.playerName, s);
+  cancelCutscene(ev.playerId);
+  let logged = false;
+  try {
+    logged = handleLogout(ev.playerId, ev.playerName, s); // in combat -> combat-log defeat (+loot)
+  } catch (e) {
+    console.warn(`[TierPvP] combat-log handling failed: ${e}`);
+  }
+  if (!logged) {
+    if (s.mode === "duel" || s.duelId !== undefined) forfeit(ev.playerId, "disconnect");
+    else if (s.mode === "ffa") onFfaQuit(ev.playerId, ev.playerName, s);
+  }
+  if (s.mode === "practice") leavePractice(ev.playerId, false);
   dropSession(ev.playerId);
 });
 
@@ -95,7 +117,10 @@ system.runInterval(() => updateHealthScores(), 10);
 system.runInterval(() => {
   refreshHolograms();
   refreshSidebar();
+  refreshNpcs();
 }, 20 * 30);
+
+system.runInterval(() => refreshLiveHolograms(), 20 * 3);
 
 system.runInterval(() => {
   updateAllNameTags();

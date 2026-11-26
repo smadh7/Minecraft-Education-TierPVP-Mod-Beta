@@ -2,4 +2,7 @@ node_modules/
 dist/
 *.mcpack
 *.mcaddon
+# ...except the ready-made downloads for people without Node/NPM
+!releases/**/*.mcpack
+!releases/**/*.mcaddon
 .DS_Store

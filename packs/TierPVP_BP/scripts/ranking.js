@@ -6,9 +6,10 @@
 import { CONFIG } from "./config.js";
 import { computeElo, farmFactor } from "./elo.js";
 import { getProfile, kitStats, save } from "./data.js";
-import { tierForElo, tierLabel, isRanked } from "./tiers.js";
-import { broadcast, msg, now, playerById, sound, title } from "./util.js";
+import { tierForElo } from "./tiers.js";
+import { broadcast, now, playerById } from "./util.js";
 import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
+import { eloToast, onTierChange } from "./rankfx.js";
 
 /** @type {{w:string,l:string,mode:string,tick:number}[]} */
 const recent = [];
@@ -30,9 +31,13 @@ function priorPairCount(winnerId, loserId, mode) {
  * @param {string} r.loserName
  * @param {"ffa"|"duel"} r.mode
  * @param {string} r.kitId
+ * @param {number} [r.winnerScale] combat log: fraction of a normal win (0.3-0.6)
+ * @param {number} [r.loserScale]  combat log: penalty multiplier (>= 1)
+ * @param {string} [r.note]        shown in the Elo toast
+ * @param {boolean} [r.combatLog]  counts as a combat-log loss (no kill credited)
  * @returns {{gain:number, loss:number, farm:number}}
  */
-export function recordResult({ winnerId, winnerName, loserId, loserName, mode, kitId }) {
+export function recordResult({ winnerId, winnerName, loserId, loserName, mode, kitId, winnerScale = 1, loserScale = 1, note = "", combatLog = false }) {
   const W = getProfile(winnerId, winnerName);
   const L = getProfile(loserId, loserName);
   const factors = mode === "duel" ? CONFIG.antiFarm.duelFactors : CONFIG.antiFarm.ffaFactors;
@@ -43,7 +48,9 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const oldLTier = tierForElo(L.elo);
 
   // Overall rating.
-  const res = computeElo({ winnerElo: W.elo, loserElo: L.elo, winnerGames: W.games, loserGames: L.games, mode, farm });
+  const oldWElo = W.elo;
+  const oldLElo = L.elo;
+  const res = computeElo({ winnerElo: W.elo, loserElo: L.elo, winnerGames: W.games, loserGames: L.games, mode, farm, winnerScale, loserScale, loserFarm: combatLog ? 1 : farm });
   W.elo = res.newWinner;
   L.elo = res.newLoser;
   W.peak = Math.max(W.peak, W.elo);
@@ -51,14 +58,18 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   // Per-kit rating.
   const wk = kitStats(W, kitId);
   const lk = kitStats(L, kitId);
-  const kres = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode, farm });
+  const kres = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode, farm, winnerScale, loserScale, loserFarm: combatLog ? 1 : farm });
   wk.e = kres.newWinner;
   lk.e = kres.newLoser;
 
-  // Stats.
-  W.kills++;
+  // Stats. A combat log is a loss + death for the logger, but no kill for the winner.
+  if (combatLog) {
+    L.combatLogs = (L.combatLogs ?? 0) + 1;
+  } else {
+    W.kills++;
+    wk.k++;
+  }
   L.deaths++;
-  wk.k++;
   lk.d++;
   if (mode === "duel") {
     W.wins++;
@@ -70,8 +81,10 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   L.games++;
   wk.g++;
   lk.g++;
-  W.streak++;
-  W.bestStreak = Math.max(W.bestStreak, W.streak);
+  if (!combatLog) {
+    W.streak++;
+    W.bestStreak = Math.max(W.bestStreak, W.streak);
+  }
   const endedStreak = L.streak;
   L.streak = 0;
 
@@ -82,11 +95,13 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const lp = playerById(loserId);
   if (wp) updateNameTag(wp);
   if (lp) updateNameTag(lp);
-  announceTierChange(wp, W.name, oldWTier, tierForElo(W.elo));
-  announceTierChange(lp, L.name, oldLTier, tierForElo(L.elo));
+  if (wp) eloToast(wp, oldWElo, W.elo, note);
+  if (lp) eloToast(lp, oldLElo, L.elo, note);
+  onTierChange(wp, W.name, oldWTier, tierForElo(W.elo));
+  onTierChange(lp, L.name, oldLTier, tierForElo(L.elo));
 
   // Streak call-outs, like Java FFA servers.
-  if (mode === "ffa" && W.streak > 0 && W.streak % 5 === 0) broadcast(`§f${W.name} §6is on a §e${W.streak} kill streak§6!`);
+  if (mode === "ffa" && !combatLog && W.streak > 0 && W.streak % 5 === 0) broadcast(`§f${W.name} §6is on a §e${W.streak} kill streak§6!`);
   if (mode === "ffa" && endedStreak >= 5) broadcast(`§f${W.name} §7ended §f${L.name}§7's §e${endedStreak} kill streak§7!`);
 
   requestLeaderboardRefresh();
@@ -101,20 +116,4 @@ export function recordUnratedDeath(playerId, playerName, kitId) {
   if (kitId) kitStats(p, kitId).d++;
   save(p);
   requestLeaderboardRefresh();
-}
-
-function announceTierChange(player, name, before, after) {
-  if (before.rank === after.rank) return;
-  if (after.rank > before.rank) {
-    if (isRanked(after)) {
-      broadcast(`§f${name} §aranked up to ${tierLabel(after)}§a!`);
-      if (player) {
-        title(player, `${after.color}§l${after.id}`, `${after.color}${after.title}`, 5, 50, 15);
-        sound(player, "random.levelup");
-      }
-    }
-  } else if (player) {
-    msg(player, `§cYou dropped to ${tierLabel(after)}§c. Win some fights to climb back!`);
-    sound(player, "note.bass", 0.6);
-  }
 }

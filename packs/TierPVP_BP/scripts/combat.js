@@ -13,6 +13,7 @@ import { onFfaDeath } from "./ffa.js";
 import { duelOf, onDuelDeath, onBoxingHit } from "./duels.js";
 import { profileOf } from "./data.js";
 import { sendToLobby } from "./lobby.js";
+import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, afterBotHurt, onPracticePlayerDeath } from "./practice.js";
 
 const MELEE = new Set([EntityDamageCause.entityAttack, EntityDamageCause.maceSmash]);
 
@@ -87,7 +88,19 @@ function swapDelta(attacker) {
   }
   if (s.consumedSwap === swapTick) return { delta: 0 };
   s.consumedSwap = swapTick;
-  const delta = swapDamageDelta(from, liveItem, fromHeld, CONFIG.attributeSwap.penalty);
+  const AS = CONFIG.attributeSwap;
+  if (AS.resetChargeOnAttack && s.lastAttack !== undefined) {
+    // Java resets the attack-strength ticker on every swing as well.
+    fromHeld = Math.min(fromHeld, Math.max(0, swapTick - s.lastAttack));
+  }
+  let delta = swapDamageDelta(from, liveItem, fromHeld, AS.penalty);
+  if (AS.scaleDeltaOnCrit && delta !== 0) {
+    let crit = false;
+    try {
+      crit = attacker.isFalling && !attacker.isOnGround && !attacker.isInWater && !attacker.isSprinting;
+    } catch {}
+    if (crit) delta = Math.round(delta * 1.5 * 100) / 100;
+  }
   return { delta, from, to: liveItem };
 }
 
@@ -97,9 +110,31 @@ function swapDelta(attacker) {
 /** @type {Map<string, {delta:number, from?:string, to?:string}>} */
 const pendingHints = new Map();
 
+/** Apply the attribute-swap mirror to a melee hit (players and practice bots). */
+function applySwap(ev, attacker) {
+  if (attacker && MELEE.has(ev.damageSource.cause) && !ev.damageSource.damagingProjectile) {
+    const r = swapDelta(attacker);
+    if (r.delta !== 0) {
+      ev.damage = Math.max(0, ev.damage + r.delta);
+      pendingHints.set(attacker.id, r);
+    }
+  }
+}
+
 world.beforeEvents.entityHurt.subscribe((ev) => {
   const victim = ev.hurtEntity;
-  if (!(victim instanceof Player)) return;
+  if (!(victim instanceof Player)) {
+    // Practice opponents: owner-only hits, totems, health scale, swap mirror.
+    if (isPracticeBot(victim)) {
+      const attacker = attackerOf(ev.damageSource, victim);
+      if (!beforeBotHurt(ev, attacker)) {
+        ev.cancel = true;
+        return;
+      }
+      applySwap(ev, attacker);
+    }
+    return;
+  }
   const vs = session(victim);
   const attacker = attackerOf(ev.damageSource, victim);
 
@@ -131,11 +166,14 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
   }
 
   // Attribute swap (melee only).
-  if (attacker && MELEE.has(ev.damageSource.cause) && !ev.damageSource.damagingProjectile) {
-    const r = swapDelta(attacker);
-    if (r.delta !== 0) {
-      ev.damage = Math.max(0, ev.damage + r.delta);
-      pendingHints.set(attacker.id, r);
+  applySwap(ev, attacker);
+
+  // Hit by a practice opponent: exact, difficulty-based damage.
+  const src = ev.damageSource.damagingEntity;
+  if (src && !attacker && isPracticeBot(src)) {
+    if (!beforePlayerHurtByBot(ev, victim, src)) {
+      ev.cancel = true;
+      return;
     }
   }
 
@@ -144,25 +182,42 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
   if (kit?.rules.noDamage) ev.damage = Math.min(ev.damage, 1);
 });
 
+/** Show the "Attribute swap" action-bar note for a landed swap-hit. */
+function showSwapHint(attacker) {
+  const hint = pendingHints.get(attacker.id);
+  if (!hint) return;
+  pendingHints.delete(attacker.id);
+  if (profileOf(attacker).settings.hints) {
+    const pretty = (id) => (id ?? "hand").replace("minecraft:", "").replace(/_/g, " ");
+    const sign = hint.delta > 0 ? `§a+${hint.delta.toFixed(1)}` : `§c${hint.delta.toFixed(1)}`;
+    actionbar(attacker, `§bAttribute swap §7${pretty(hint.from)} §8> §7${pretty(hint.to)} ${sign}`);
+  }
+  if (hint.delta > 0) sound(attacker, "random.anvil_land", 2, 0.15);
+}
+
 world.afterEvents.entityHurt.subscribe((ev) => {
   const victim = ev.hurtEntity;
-  if (!(victim instanceof Player)) return;
+  if (!(victim instanceof Player)) {
+    if (isValid(victim) && isPracticeBot(victim)) {
+      afterBotHurt(victim);
+      const attacker = attackerOf(ev.damageSource, victim);
+      if (attacker) {
+        session(attacker).swap.lastAttack = now();
+        showSwapHint(attacker);
+      }
+    }
+    return;
+  }
   const vs = session(victim);
+  const src = ev.damageSource.damagingEntity;
+  if (src && isValid(src) && isPracticeBot(src)) afterBotHit(src, victim);
   const attacker = attackerOf(ev.damageSource, victim);
   if (attacker) {
+    session(attacker).swap.lastAttack = now();
     vs.lastAttacker = { id: attacker.id, name: attacker.name, tick: now() };
     const as = session(attacker);
     as.lastAttacker = as.lastAttacker && now() - as.lastAttacker.tick < CONFIG.combat.tagTicks ? as.lastAttacker : { id: victim.id, name: victim.name, tick: now() };
-    const hint = pendingHints.get(attacker.id);
-    if (hint) {
-      pendingHints.delete(attacker.id);
-      if (profileOf(attacker).settings.hints) {
-        const pretty = (id) => (id ?? "hand").replace("minecraft:", "").replace(/_/g, " ");
-        const sign = hint.delta > 0 ? `§a+${hint.delta.toFixed(1)}` : `§c${hint.delta.toFixed(1)}`;
-        actionbar(attacker, `§bAttribute swap §7${pretty(hint.from)} §8> §7${pretty(hint.to)} ${sign}`);
-      }
-      if (hint.delta > 0) sound(attacker, "random.anvil_land", 2, 0.15);
-    }
+    showSwapHint(attacker);
   }
   const kit = getKit(vs.kitId ?? "");
   if (kit?.rules.noDamage) {
@@ -180,6 +235,12 @@ world.afterEvents.entityDie.subscribe((ev) => {
   const victim = ev.deadEntity;
   if (!(victim instanceof Player)) return;
   const vs = session(victim);
+  if (vs.mode === "practice") {
+    // Practice deaths never touch Elo / kills / deaths: just start a new round.
+    onPracticePlayerDeath(victim);
+    vs.lastAttacker = undefined;
+    return;
+  }
   let killer = attackerOf(ev.damageSource, victim);
   if (!killer && vs.lastAttacker && now() - vs.lastAttacker.tick < CONFIG.combat.tagTicks) {
     killer = playerById(vs.lastAttacker.id);

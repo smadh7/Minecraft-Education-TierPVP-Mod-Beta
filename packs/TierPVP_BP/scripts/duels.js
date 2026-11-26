@@ -14,7 +14,9 @@ import { msg, now, teleport, title, sound, actionbar, playerById, fmtDelta, isVa
 import { recordResult } from "./ranking.js";
 import { sendToLobby } from "./lobby.js";
 import { profileOf } from "./data.js";
-import { tierBadge, tierForElo } from "./tiers.js";
+import { tierForElo } from "./tiers.js";
+import { displayBadge } from "./titles.js";
+import { settings } from "./settings.js";
 
 const D = CONFIG.duels;
 
@@ -55,6 +57,7 @@ export function isBusy(player) {
 export function sendRequest(from, target, kitId, mapId = "random") {
   const kit = getKit(kitId);
   if (!kit) return msg(from, `§cUnknown kit '${kitId}'.`);
+  if (!settings().duelsEnabled) return msg(from, "§cDuels are currently disabled by an admin.");
   if (target.id === from.id) return msg(from, "§cYou can't duel yourself.");
   if (isBusy(from)) return msg(from, "§cLeave your current game first (/spawn).");
   if (isBusy(target)) return msg(from, `§c${target.name} is busy right now.`);
@@ -62,7 +65,7 @@ export function sendRequest(from, target, kitId, mapId = "random") {
   requests = requests.filter((r) => !(r.from === from.id && r.to === target.id));
   requests.push({ from: from.id, fromName: from.name, to: target.id, kitId, mapId, expires: now() + D.requestExpiryTicks });
   const mapName = mapId === "random" ? "Random map" : MAPS[mapId].name;
-  const tier = tierBadge(tierForElo(profileOf(from).elo));
+  const tier = displayBadge(from.name, tierForElo(profileOf(from).elo));
   msg(from, `§aDuel request sent to §f${target.name} §7(${kit.name}, ${mapName})`);
   msg(target, `§f${from.name} ${tier} §echallenged you to a §f${kit.name} §eduel §7(${mapName})§e!`);
   msg(target, `§7Type §a/accept ${from.name} §7or §c/deny ${from.name} §7- or use the Duels menu. Expires in 60s.`);
@@ -102,6 +105,7 @@ export function denyRequest(player, fromName = undefined) {
 export function joinQueue(player, kitId) {
   const kit = getKit(kitId);
   if (!kit) return msg(player, `§cUnknown kit '${kitId}'.`);
+  if (!settings().duelsEnabled) return msg(player, "§cDuels are currently disabled by an admin.");
   if (isBusy(player)) return msg(player, "§cLeave your current game first (/spawn).");
   leaveQueue(player, true);
   const s = session(player);
@@ -232,8 +236,8 @@ export async function startDuel(a, b, kitId, mapId, source) {
     teleport(p, sp.pos, sp.look);
     freeze(p, true);
   });
-  const ta = tierBadge(tierForElo(profileOf(pa).elo));
-  const tb = tierBadge(tierForElo(profileOf(pb).elo));
+  const ta = displayBadge(pa.name, tierForElo(profileOf(pa).elo));
+  const tb = displayBadge(pb.name, tierForElo(profileOf(pb).elo));
   for (const p of players) msg(p, `§6Duel §8| §f${pa.name} ${ta} §7vs §f${pb.name} ${tb} §8| §e${kit.name} §7on §e${arena.name}`);
 
   for (let n = D.countdownSeconds; n > 0; n--) {
@@ -261,7 +265,10 @@ export async function startDuel(a, b, kitId, mapId, source) {
  * @param {string|undefined} winnerId undefined = draw
  * @param {string} reason
  */
-export function endDuel(duel, winnerId, reason) {
+/**
+ * @param {object} [opts] extra recordResult options (combat log scaling)
+ */
+export function endDuel(duel, winnerId, reason, opts = {}) {
   if (duel.state === "ended") return;
   const wasFighting = duel.state === "fighting" || duel.state === "countdown";
   duel.state = "ended";
@@ -279,6 +286,7 @@ export function endDuel(duel, winnerId, reason) {
       loserName: duel.names[li],
       mode: "duel",
       kitId: duel.kitId,
+      ...opts,
     });
     const w = players[wi];
     const l = players[li];
@@ -326,12 +334,18 @@ export function onDuelDeath(victim) {
 }
 
 /** Participant disconnected or typed /spawn: forfeit. */
-export function forfeit(playerId, reason = "forfeit") {
+export function forfeit(playerId, reason = "forfeit", opts = {}) {
   for (const duel of duels.values()) {
     if (!duel.ids.includes(playerId) || duel.state === "ended") continue;
     const other = duel.ids.find((id) => id !== playerId);
-    endDuel(duel, duel.state === "preparing" ? undefined : other, reason);
+    endDuel(duel, duel.state === "preparing" ? undefined : other, reason, opts);
   }
+}
+
+/** Is this player in a duel that is past the "preparing" stage? */
+export function inLiveDuel(playerId) {
+  for (const duel of duels.values()) if (duel.ids.includes(playerId) && (duel.state === "fighting" || duel.state === "countdown")) return true;
+  return false;
 }
 
 /** Boxing: count registered hits; first to N wins. */
@@ -361,3 +375,10 @@ export function activeDuelCount() {
   return n;
 }
 
+
+/** Players waiting in any ranked queue. */
+export function totalQueued() {
+  let n = 0;
+  for (const q of queues.values()) n += q.length;
+  return n;
+}

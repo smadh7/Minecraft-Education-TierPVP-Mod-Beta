@@ -1,0 +1,57 @@
+# Builds the add-on and attaches the ready-to-import files to a GitHub Release
+# whenever a version tag (v1.2.3) is pushed. Nobody needs Node/NPM locally:
+# download TierPVP-vX.mcaddon from the release page and double-click it.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re)build and attach assets to, e.g. v2.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dev tools (type definitions, TypeScript)
+        run: npm install --no-audit --no-fund
+
+      - name: Validate, type-check, test
+        run: npm run validate && npm run typecheck && npm test
+
+      - name: Build .mcaddon / .mcpack
+        run: node tools/build.mjs --release
+
+      - name: Collect assets
+        id: assets
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          VER="${TAG#v}"
+          mkdir -p upload
+          cp "releases/v${VER}/"* upload/ 2>/dev/null || cp dist/* upload/
+          ls -l upload
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Create / update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.assets.outputs.tag }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "Tier PvP $TAG" --notes-file docs/RELEASE_NOTES.md --verify-tag
+          fi
+          gh release upload "$TAG" upload/* --clobber

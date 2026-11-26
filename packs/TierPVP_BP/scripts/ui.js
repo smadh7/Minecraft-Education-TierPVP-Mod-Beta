@@ -12,6 +12,11 @@ import { profileOf, topByElo, topByKills, topByKit, rankPosition, save, findProf
 import { tierForElo, tierLabel, tierBadge, nextTier, TIERS } from "./tiers.js";
 import { joinFfa, ffaCount } from "./ffa.js";
 import { joinQueue, leaveQueue, queueSize, sendRequest, pendingFor, acceptRequest, denyRequest, isBusy, activeDuelCount } from "./duels.js";
+import { BOT_TYPES, BOT_TYPE_IDS, DIFFICULTIES, DIFFICULTY_IDS, GEAR_PRESETS } from "./practicedefs.js";
+import { startPractice, leavePractice, runOf, practiceSlotsFree, practiceStats } from "./practice.js";
+import { settings } from "./settings.js";
+import { playtimeText } from "./playtime.js";
+import { displayBadge } from "./titles.js";
 
 export async function openLobbyMenu(player, action) {
   switch (action) {
@@ -30,6 +35,8 @@ export async function openLobbyMenu(player, action) {
       return leaveQueue(player);
     case "help":
       return helpMenu(player);
+    case "practice":
+      return practiceMenu(player);
   }
 }
 
@@ -145,12 +152,14 @@ export function profileText(p) {
   const t = tierForElo(p.elo);
   const nt = nextTier(p.elo);
   const lines = [
-    `§fTier: ${tierLabel(t)}`,
+    `§fTier: ${tierLabel(t)} ${displayBadge(p.name, t) !== tierBadge(t) ? displayBadge(p.name, t) : ""}`,
     `§fElo: §e${p.elo} §7(peak ${p.peak}) §8| §fRank: §e#${rankPosition(p)}`,
     nt ? `§7Next: ${nt.tier.color}${nt.tier.id} §7in §e${nt.needed} §7Elo` : "§6Top tier reached!",
     "",
     `§fKills §a${p.kills} §8| §fDeaths §c${p.deaths} §8| §fK/D §e${kd(p.kills, p.deaths)}`,
     `§fDuels §a${p.wins}W §c${p.losses}L §8| §fStreak §e${p.streak} §7(best ${p.bestStreak})`,
+    `§fPlaytime §b${playtimeText(p.id)}${p.combatLogs ? ` §8| §cCombat logs ${p.combatLogs}` : ""}`,
+    `§fPractice §a${p.practice?.w ?? 0}W §c${p.practice?.l ?? 0}L §8| §fBoss kills §4${p.practice?.boss ?? 0}`,
     "",
     "§6Per-kit tiers:",
   ];
@@ -245,4 +254,75 @@ export async function helpMenu(player) {
     save(p);
     msg(player, `§7Attribute swap hints ${p.settings.hints ? "§aenabled" : "§cdisabled"}§7.`);
   } else if (res.selection === 1) await tierLadderForm(player);
+}
+
+// ---------------------------------------------------------------------------
+//  Practice (vs AI)
+// ---------------------------------------------------------------------------
+const GEAR_LABEL = { default: "Default gear", iron: "Iron", diamond: "Diamond", netherite: "Netherite" };
+const GEAR_ICON = { default: "textures/items/chainmail_chestplate", iron: "textures/items/iron_chestplate", diamond: "textures/items/diamond_chestplate", netherite: "textures/items/netherite_chestplate" };
+
+export async function practiceMenu(player) {
+  if (!settings().practiceEnabled) return msg(player, "§cPractice is currently disabled by an admin.");
+  const s = session(player);
+  if (s.mode !== "lobby" && s.mode !== "practice") return msg(player, "§cLeave your current game first (§e/spawn§c).");
+  const run = runOf(player);
+  const pr = practiceStats(profileOf(player));
+  // 1) opponent
+  const types = BOT_TYPE_IDS.map((id) => BOT_TYPES[id]);
+  const form = new ActionFormData()
+    .title("§l§dPractice vs AI")
+    .body(
+      [
+        "§7Train against AI opponents in a private pit.",
+        "§aPractice never changes your Elo or tier.",
+        `§7Your record: §a${pr.w}W §c${pr.l}L §8| §4Boss kills ${pr.boss}`,
+        `§7Free pits: §f${practiceSlotsFree()}`,
+        "§8AI opponents are scripted mobs, not real players.",
+      ].join("\n")
+    );
+  for (const t of types) form.button(`${t.id === "boss" ? "§4" : "§0"}${t.name}\n§8${t.desc.slice(0, 40)}`, t.icon);
+  if (run) form.button("§cStop practising\n§8Back to spawn", "textures/items/dye_powder_red");
+  const r1 = await showForm(player, form);
+  if (!r1 || r1.canceled || r1.selection === undefined) return;
+  if (run && r1.selection === types.length) return leavePractice(player.id, true);
+  const type = types[r1.selection];
+  if (!type) return;
+
+  // 2) difficulty
+  const def = settings().practiceDifficulty;
+  const f2 = new ActionFormData().title(`§l${type.name}`).body("§7Pick a difficulty. Higher = more damage, faster attacks, more heals and totems.");
+  for (const id of DIFFICULTY_IDS) {
+    const d = DIFFICULTIES[id];
+    const hp = type.health[id];
+    const best = pr.best?.[`${type.id}_${id}`];
+    f2.button(`${d.color}§l${d.name}${id === def ? " §r§8(default)" : ""}\n§8${hp} HP, ${d.damage} dmg${type.id === "boss" ? `, ${d.totems} totems` : ""}${best ? ` | best ${best}s` : ""}`);
+  }
+  const r2 = await showForm(player, f2);
+  if (!r2 || r2.canceled || r2.selection === undefined) return;
+  const diffId = DIFFICULTY_IDS[r2.selection];
+
+  // 3) your kit
+  const recommended = getKit(type.kit);
+  const f3 = new ActionFormData()
+    .title("§lYour kit")
+    .body(`§7Recommended: §f${recommended?.name ?? type.kit}`)
+    .button(`§2Recommended: ${recommended?.name ?? type.kit}\n§8Balanced for this opponent`, recommended?.icon)
+    .button("§0Choose another kit...", "textures/items/book_enchanted");
+  const r3 = await showForm(player, f3);
+  if (!r3 || r3.canceled || r3.selection === undefined) return;
+  let kitId = type.kit;
+  if (r3.selection === 1) {
+    const k = await pickKit(player, "§lPractice kit", KITS.filter((k) => !k.rules.sumo && !k.rules.boxing));
+    if (!k) return;
+    kitId = k;
+  }
+
+  // 4) opponent gear
+  const f4 = new ActionFormData().title("§lOpponent gear").body("§7What should your opponent wear?");
+  for (const g of GEAR_PRESETS) f4.button(`§0${GEAR_LABEL[g]}${g === "default" ? `\n§8${type.name}'s own gear` : ""}`, GEAR_ICON[g]);
+  const r4 = await showForm(player, f4);
+  if (!r4 || r4.canceled || r4.selection === undefined) return;
+  const gear = GEAR_PRESETS[r4.selection];
+  await startPractice(player, { typeId: type.id, diffId, kitId, gear });
 }

@@ -16,6 +16,7 @@ import { key, now, dim, isValid } from "./util.js";
 import { lobbyActionFor } from "./kitapply.js";
 import { openLobbyMenu } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
+import { markPracticeDirty } from "./practice.js";
 
 /** Player-placed blocks: key -> {tick, arenaId, x,y,z} */
 const placed = new Map();
@@ -50,6 +51,7 @@ world.afterEvents.playerPlaceBlock.subscribe((ev) => {
   const arena = arenaAt(b.location);
   if (!arena) return;
   placed.set(key(b.x, b.y, b.z), { tick: now(), arenaId: arena.id, x: b.x, y: b.y, z: b.z });
+  if (arena.kind === "practice") markPracticeDirty(arena.id);
 });
 
 // Explosions (crystals, anchors): FFA maps only lose player-placed blocks.
@@ -62,15 +64,19 @@ world.beforeEvents.explosion.subscribe((ev) => {
     return;
   }
   const arena = arenaAt(first);
-  if (arena && arena.kind === "ffa") ev.setImpactedBlocks(blocks.filter((b) => placed.has(key(b.x, b.y, b.z))));
+  if (arena && arena.kind !== "duel") ev.setImpactedBlocks(blocks.filter((b) => placed.has(key(b.x, b.y, b.z))));
 });
 
 // No loose items in spawn or arenas (keepInventory is on; drops = clutter).
 const DROP_TYPES = new Set(["minecraft:item", "minecraft:xp_orb"]);
+/** Item entities that must NOT be auto-removed (combat-log loot). */
+export const exemptDrops = new Set();
+
 world.afterEvents.entitySpawn.subscribe((ev) => {
   const e = ev.entity;
   try {
     if (!DROP_TYPES.has(e.typeId)) return;
+    if (exemptDrops.has(e.id)) return;
     const loc = e.location;
     if (inLobby(loc) || arenaAt(loc)) system.runTimeout(() => isValid(e) && e.remove(), e.typeId === "minecraft:xp_orb" ? 1 : 2);
   } catch {}
@@ -159,6 +165,28 @@ world.beforeEvents.itemUse.subscribe((ev) => {
       player.playSound("random.burp", { pitch: 1.3, volume: 0.6 });
     });
   }
+});
+
+// ---------------------------------------------------------------------------
+//  Lobby NPCs: clicking one opens its menu
+// ---------------------------------------------------------------------------
+function useNpc(player, npc) {
+  try {
+    if (npc.typeId !== "tpvp:lobby_npc") return;
+    const action = npc.getDynamicProperty("tpvp:action");
+    if (typeof action !== "string") return;
+    const s = session(player);
+    if (s.mode !== "lobby" || now() - s.lastMenuTick < 10) return;
+    s.lastMenuTick = now();
+    player.playSound("random.click", { pitch: 1.2 });
+    system.run(() => openLobbyMenu(player, action));
+  } catch {}
+}
+// Right-click / tap (interact button) ...
+world.afterEvents.playerInteractWithEntity.subscribe((ev) => useNpc(ev.player, ev.target));
+// ... or punch it, like on Java servers.
+world.afterEvents.entityHitEntity.subscribe((ev) => {
+  if (ev.damagingEntity.typeId === "minecraft:player" && ev.hitEntity.typeId === "tpvp:lobby_npc") useNpc(ev.damagingEntity, ev.hitEntity);
 });
 
 // Golden Head (UHC): regeneration II 9s + absorption, like Java UHC servers.

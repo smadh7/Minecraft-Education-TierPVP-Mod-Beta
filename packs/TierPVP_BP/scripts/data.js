@@ -26,6 +26,10 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
  * @property {{hints:boolean}} settings
+ * @property {number} [combatLogs]
+ * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
+ * @property {{w:number,l:number,boss:number,best:Record<string,number>}} [practice]
+ * @property {number} [bestRank]    highest tier index already celebrated
  */
 
 /** @type {Map<string, Profile>} */
@@ -140,7 +144,11 @@ export function rankPosition(p) {
 
 export function resetProfile(p) {
   const fresh = blank(p.id, p.name);
+  // Kept across resets: preferences, practice record (never part of Elo),
+  // combat-log history (anti-abuse) and already-celebrated titles.
+  // Playtime lives in its own storage and is never touched here.
   fresh.settings = p.settings;
+  for (const k of ["practice", "clTimes", "bestRank"]) if (p[k] !== undefined) fresh[k] = p[k];
   cache.set(p.id, fresh);
   save(fresh);
   return fresh;

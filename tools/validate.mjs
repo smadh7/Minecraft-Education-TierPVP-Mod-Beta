@@ -70,12 +70,12 @@ ok(`${KITS.length} kits, all items/enchants/effects exist in vanilla 1.26.32`);
 const scriptsDir = join(root, "packs", "TierPVP_BP", "scripts");
 const files = readdirSync(scriptsDir).filter((f) => f.endsWith(".js"));
 let blockRefs = 0;
-for (const f of ["maps.js", "protection.js"]) {
+for (const f of ["maps.js", "lobbymap.js", "protection.js"]) {
   const src = readFileSync(join(scriptsDir, f), "utf8");
   for (const m of src.matchAll(/(getComponent\()?"minecraft:([a-z_]+)"/g)) {
     if (m[1]) continue; // component ids, not blocks
     const id = `minecraft:${m[2]}`;
-    if (["minecraft:item", "minecraft:xp_orb", "minecraft:end_crystal", "minecraft:mushroom_stew", "minecraft:golden_apple"].includes(id)) continue;
+    if (["minecraft:item", "minecraft:xp_orb", "minecraft:end_crystal", "minecraft:mushroom_stew", "minecraft:golden_apple", "minecraft:player", "minecraft:arrow", "minecraft:splash_potion", "minecraft:ender_pearl"].includes(id)) continue;
     blockRefs++;
     if (!blocks.has(id)) err(`${f}: unknown block ${id}`);
   }
@@ -103,6 +103,35 @@ for (const f of files) {
   }
 }
 ok(`${files.length} script files, imports resolve, only stable modules used`);
+
+// ---- textures (menu icons, entity skins) ---------------------------------------
+// A texture path that does not exist in vanilla renders as the purple/black
+// "missing texture" checkerboard. Lists come from Mojang/bedrock-samples v1.26.30.5.
+{
+  const tex = new Set([
+    ...readFileSync(join(root, "tools", "vanilla-textures.txt"), "utf8").split(/\r?\n/),
+    ...readFileSync(join(root, "tools", "vanilla-entity-textures.txt"), "utf8").split(/\r?\n/),
+  ].filter(Boolean));
+  let n = 0;
+  const check = (where, t) => {
+    n++;
+    if (!tex.has(t)) err(`${where}: texture ${t} does not exist in vanilla (would show purple/black)`);
+  };
+  for (const f of files) {
+    const src = readFileSync(join(scriptsDir, f), "utf8");
+    for (const m of src.matchAll(/"(textures\/[a-z0-9_\/]+)"/g)) check(f, m[1]);
+  }
+  for (const k of KITS) check(`kit ${k.id} icon`, k.icon);
+  const walk = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)])) : []);
+  for (const f of walk(join(root, "packs", "TierPVP_RP")).filter((x) => x.endsWith(".json"))) {
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(/"(textures\/(?:entity|items|blocks)\/[a-z0-9_\/]+)"/g)) {
+      const own = ["png", "tga"].some((e) => existsSync(join(root, "packs", "TierPVP_RP", `${m[1]}.${e}`)));
+      if (!own) check(f.slice(root.length + 1), m[1]);
+    }
+  }
+  ok(`${n} texture references exist`);
+}
 
 if (errors.length) {
   console.error(`\n${errors.length} problem(s):`);

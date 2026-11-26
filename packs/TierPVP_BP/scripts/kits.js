@@ -99,7 +99,7 @@ export const KITS = [
   {
     id: "uhc",
     name: "UHC",
-    icon: "textures/items/golden_apple",
+    icon: "textures/items/apple_golden",
     category: "tier",
     desc: "No natural healing tricks: gapples, lava, water and cobwebs.",
     armor: {
@@ -445,7 +445,7 @@ export const KITS = [
   {
     id: "spear",
     name: "Spear",
-    icon: "textures/items/diamond_spear",
+    icon: "textures/items/spear/diamond_spear",
     category: "practice",
     desc: "Lunge in with the spear, finish with the sword.",
     armor: armor("diamond", P(3)),

@@ -1,0 +1,45 @@
+{
+  "format_version": "1.8.0",
+  "render_controllers": {
+    "controller.render.tpvp_humanoid": {
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "textures": [
+        "Texture.default"
+      ]
+    },
+    "controller.render.tpvp_npc": {
+      "arrays": {
+        "textures": {
+          "Array.skins": [
+            "Texture.steve",
+            "Texture.alex",
+            "Texture.zombie",
+            "Texture.husk"
+          ]
+        },
+        "geometries": {
+          "Array.geos": [
+            "Geometry.custom",
+            "Geometry.slim",
+            "Geometry.zombie",
+            "Geometry.zombie"
+          ]
+        }
+      },
+      "geometry": "Array.geos[query.variant]",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "textures": [
+        "Array.skins[query.variant]"
+      ]
+    }
+  }
+}

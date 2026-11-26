@@ -97,3 +97,19 @@ for (const pack of all) {
 }
 writeFileSync(join(out, "TierPVP.mcaddon"), zip(addon));
 console.log(`  TierPVP.mcaddon (${addon.length} files)\nBuild complete -> dist/`);
+
+// `node tools/build.mjs --release` also writes versioned, ready-to-download
+// copies to releases/v<version>/ (committed to Git so people without Node can
+// grab them straight from GitHub).
+if (process.argv.includes("--release")) {
+  const ver = JSON.parse(readFileSync(join(packsDir, "TierPVP_BP", "manifest.json"), "utf8")).header.version.join(".");
+  const relDir = join(root, "releases", `v${ver}`);
+  mkdirSync(relDir, { recursive: true });
+  const copies = [
+    ["TierPVP.mcaddon", `TierPVP-v${ver}.mcaddon`],
+    ["TierPVP_BP.mcpack", `TierPVP_BP-v${ver}.mcpack`],
+    ["TierPVP_RP.mcpack", `TierPVP_RP-v${ver}.mcpack`],
+  ];
+  for (const [from, to] of copies) writeFileSync(join(relDir, to), readFileSync(join(out, from)));
+  console.log(`Release files -> releases/v${ver}/ (${copies.map((c) => c[1]).join(", ")})`);
+}

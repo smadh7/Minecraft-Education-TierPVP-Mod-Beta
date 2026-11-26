@@ -83,6 +83,17 @@ export const CONFIG = {
     penalty: true,
     /** Show a small action-bar hint when a swap lands (players can toggle it). */
     defaultHints: true,
+    /**
+     * Optional Java-fidelity refinements (see docs/ATTRIBUTE_SWAPPING.md).
+     * OFF by default so V1 timing and difficulty stay exactly as they are.
+     *  resetChargeOnAttack: Java also resets the attack-strength timer when
+     *    you swing, so the "from" item's charge counts from the later of
+     *    "selected" and "last hit" (stops spam swap-hits getting full damage).
+     *  scaleDeltaOnCrit: multiply the correction by 1.5 on a falling crit,
+     *    because Java's crit multiplier applies to the swapped base damage.
+     */
+    resetChargeOnAttack: false,
+    scaleDeltaOnCrit: false,
   },
 
   // ---------------------------------------------------------------------------
@@ -108,7 +119,7 @@ export const CONFIG = {
   world: {
     dimension: "minecraft:overworld",
     lobby: { x: 0, y: 150, z: 0 },
-    lobbySpawn: { x: 0.5, y: 151, z: 6.5 },
+    lobbySpawn: { x: 0.5, y: 151, z: 11.5 },
     ffaY: 140,
     ffaOrigins: {
       colosseum: { x: 1000, z: 0 },
@@ -124,6 +135,88 @@ export const CONFIG = {
     sumoSpacing: 60,
     /** Bump to force every arena to rebuild after an update. */
     buildVersion: 1,
+    /** Bump to rebuild only the spawn lobby (V2 = network-style lobby). */
+    lobbyVersion: 2,
+    /** Practice wing: private training pits (one player + one AI opponent each). */
+    practiceY: 140,
+    practiceBaseX: 3000,
+    practiceZ: 0,
+    practiceSpacing: 60,
+    practiceRadius: 14,
+    practiceSlots: 8,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Practice (AI opponents). Practice never changes Elo.
+  // ---------------------------------------------------------------------------
+  practice: {
+    /** Seconds before a defeated bot respawns. */
+    respawnSeconds: 3,
+    /** Default difficulty for new players / admin spawns. */
+    defaultDifficulty: "normal",
+    /** Max number of admin-spawned "free" bots alive at once. */
+    maxFreeBots: 12,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Combat logging
+  // ---------------------------------------------------------------------------
+  combatLog: {
+    /**
+     * Winner's reward multiplier, interpolated on the logger's health:
+     * at or below lowHealth (fraction of max) -> lowMult, at or above
+     * highHealth -> highMult, linear in between.
+     */
+    lowHealth: 0.25,
+    highHealth: 0.9,
+    lowMult: 0.6,
+    highMult: 0.3,
+    /** The logger always loses at least what a real death would cost. */
+    loserMinMult: 1.0,
+    /** Every extra combat log inside the window costs +25% more. */
+    repeatWindowTicks: 20 * 60 * 60,
+    repeatPenaltyStep: 0.25,
+    repeatPenaltyMax: 2.0,
+    /** Drop the logger's inventory where they stood (FFA / duels). */
+    dropLoot: true,
+    /** Dropped combat-log loot despawns after this long. */
+    lootLifetimeTicks: 20 * 45,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Administration
+  // ---------------------------------------------------------------------------
+  admin: {
+    /** Recognised admin usernames (case-insensitive). They get the ADMIN title. */
+    names: ["MADHUP"],
+    /**
+     * Also let world operators open /admin. Off by default: only the names
+     * above get the panel. (Operators keep the older /setup, /setelo,
+     * /resetstats commands either way.)
+     */
+    allowOperators: false,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Playtime tracker
+  // ---------------------------------------------------------------------------
+  playtime: {
+    /** Flush in-memory counters to world storage this often. */
+    saveEverySeconds: 60,
+    /** Never credit more than this many seconds per update (protects against paused / frozen worlds). */
+    maxStepSeconds: 5,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Rank-up presentation
+  // ---------------------------------------------------------------------------
+  effects: {
+    /** Show the Elo change toast after every rated fight. */
+    eloToast: true,
+    /** Play the camera "title unlocked" presentation (lobby only, never mid-fight). */
+    cutscenes: true,
+    /** Length of the title presentation in ticks. */
+    cutsceneTicks: 100,
   },
 
   /** Global leaderboard size. */

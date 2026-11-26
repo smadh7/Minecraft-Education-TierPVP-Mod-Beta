@@ -13,7 +13,12 @@ import { msg, isAdmin, playerByName, sound } from "./util.js";
 import { sendToLobby } from "./lobby.js";
 import { joinFfa, isTagged } from "./ffa.js";
 import { sendRequest, acceptRequest, denyRequest, joinQueue, leaveQueue, forfeit } from "./duels.js";
-import { duelMenu, ffaMenu, challengeMenu, showProfileOf, profileMenu, tierLadderForm, pickKit } from "./ui.js";
+import { duelMenu, ffaMenu, challengeMenu, showProfileOf, profileMenu, tierLadderForm, pickKit, practiceMenu } from "./ui.js";
+import { leavePractice } from "./practice.js";
+import { adminPanel, canAdmin } from "./admin.js";
+import { playtimeSeconds, playtimeOfName } from "./playtime.js";
+import { fmtDurationLong } from "./format.js";
+import { displayBadge } from "./titles.js";
 import { profileOf, save, resetProfile, topByElo, topByKit } from "./data.js";
 import { tierForElo, tierBadge } from "./tiers.js";
 import { setupWorld } from "./setup.js";
@@ -108,6 +113,10 @@ export function registerCommands(reg) {
       forfeit(player.id, "forfeit");
       return;
     }
+    if (s.mode === "practice") {
+      leavePractice(player.id, true);
+      return;
+    }
     leaveQueue(player, true);
     sendToLobby(player);
   });
@@ -134,6 +143,18 @@ export function registerCommands(reg) {
 
   reg.registerCommand(def("tiers", "Show the tier ladder."), playerCmd((player) => tierLadderForm(player)));
 
+  reg.registerCommand(def("practice", "Practice against AI opponents (never changes Elo)."), playerCmd((player) => practiceMenu(player)));
+
+  reg.registerCommand(
+    def("playtime", "Show your (or another player's) total playtime.", { opt: [P("player", CustomCommandParamType.String)] }),
+    playerCmd((player, name) => {
+      if (!name) return msg(player, `§fYour playtime: §b${fmtDurationLong(playtimeSeconds(player.id))}`);
+      const r = playtimeOfName(name);
+      if (!r) return msg(player, `§cNo player found named '${name}'.`);
+      msg(player, `§f${r.name}§7's playtime: §b${fmtDurationLong(r.seconds)}`);
+    })
+  );
+
   // Tiered chat. Stable Script API cannot rewrite normal chat (that needs the
   // Beta-only chatSend event), so /c broadcasts "[HT3] Name: message".
   // Each word is a String parameter (8 max); quoted text also works.
@@ -147,7 +168,7 @@ export function registerCommands(reg) {
       const t = system.currentTick;
       if (t - (s.lastChatTick ?? -100) < CHAT_COOLDOWN_TICKS) return msg(player, "§cSlow down a little!");
       s.lastChatTick = t;
-      world.sendMessage(`${tierBadge(tierForElo(profileOf(player).elo))} §f${player.name}§7: §f${text}`);
+      world.sendMessage(`${displayBadge(player.name, tierForElo(profileOf(player).elo))} §f${player.name}§7: §f${text}`);
     })
   );
 
@@ -191,9 +212,11 @@ export function registerCommands(reg) {
   );
 
   reg.registerCommand(
-    def("admin", "[Admin] Toggle build mode (bypass spawn protection).", { perm: admin }),
+    def("admin", "Open the admin panel (admins only; checked server-side).", {}),
     playerCmd((player) => {
-      if (!isAdmin(player)) return msg(player, "§cAdmins only.");
+      if (canAdmin(player)) return adminPanel(player);
+      // V1 behaviour for world operators: toggle build mode.
+      if (!isAdmin(player)) return msg(player, "§cYou do not have permission to use /admin.");
       if (player.hasTag("tpvp_admin")) {
         player.removeTag("tpvp_admin");
         msg(player, "§7Admin build mode §cOFF§7.");

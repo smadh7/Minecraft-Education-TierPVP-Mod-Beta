@@ -1,20 +1,30 @@
 // =============================================================================
-//  Spawn lobby: teleporting players home, name tags (tier titles above heads)
-//  and the floating leaderboards that live in spawn.
+//  Spawn lobby: teleporting players home, name tags (tier titles above heads,
+//  rainbow ADMIN tag), floating leaderboards / info boards, clickable NPCs,
+//  light ambient particles, and the personal stats line in the action bar.
 // =============================================================================
 import { world, system } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { dim, teleport, isValid } from "./util.js";
+import { dim, teleport, isValid, actionbar, kd } from "./util.js";
 import { session } from "./state.js";
 import { giveLobbyItems } from "./kitapply.js";
-import { profileOf, topByElo, topByKills, syncScores, refreshSidebar, OBJ } from "./data.js";
-import { TIERS, tierForElo, nameTagFor, tierBadge } from "./tiers.js";
-import { LOBBY_HOLOS } from "./maps.js";
+import { profileOf, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ } from "./data.js";
+import { TIERS, tierForElo, tierBadge } from "./tiers.js";
+import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
+import { LOBBY2_NPCS } from "./lobbymap.js";
 import { KITS } from "./kits.js";
+import { overheadTag, isAdminName, displayBadge } from "./titles.js";
+import { playtimeSeconds, topByPlaytime } from "./playtime.js";
+import { fmtDuration } from "./format.js";
+import { DIFFICULTIES, DIFFICULTY_IDS } from "./practicedefs.js";
+import { playPendingUnlock, inCutscene } from "./rankfx.js";
 
 const W = CONFIG.world;
 const HOLO_TYPE = "tpvp:hologram";
 const HOLO_TAG = "tpvp_holo";
+const NPC_TYPE = "tpvp:lobby_npc";
+const NPC_TAG = "tpvp_npc";
+const V2 = W.lobbyVersion >= 2;
 
 export function lobbySpawn() {
   return W.lobbySpawn;
@@ -36,14 +46,19 @@ export function sendToLobby(player, silent = false) {
   giveLobbyItems(player);
   updateNameTag(player);
   if (!silent) player.onScreenDisplay.setActionBar("§7Welcome back to spawn");
+  // A title unlocked mid-fight is celebrated now, in safety.
+  system.runTimeout(() => playPendingUnlock(player), 30);
 }
 
-/** Two-line tier tag above the head, refreshed whenever Elo changes. */
+let rainbowPhase = 0;
+
+/** Tier tag above the head (admins: animated rainbow ADMIN line on top). */
 export function updateNameTag(player) {
   if (!isValid(player)) return;
   const p = profileOf(player);
   try {
-    player.nameTag = nameTagFor(player.name, tierForElo(p.elo));
+    const tag = overheadTag(player.name, tierForElo(p.elo), rainbowPhase);
+    if (player.nameTag !== tag) player.nameTag = tag;
   } catch {}
   syncScores(player);
 }
@@ -66,35 +81,68 @@ export function updateHealthScores() {
 }
 
 // ---------------------------------------------------------------------------
-//  Holograms
+//  Live counters (lazy imports avoided: these are set by main.js)
 // ---------------------------------------------------------------------------
+/** @type {{ffaCount:(id:string)=>number, activeDuels:()=>number, queued:()=>number, practicing:()=>number}} */
+const live = { ffaCount: () => 0, activeDuels: () => 0, queued: () => 0, practicing: () => 0 };
+/** Wire live counters from modules that import lobby.js (avoids import cycles at load). */
+export function setLobbyCounters(c) {
+  Object.assign(live, c);
+}
+
+// ---------------------------------------------------------------------------
+//  Hologram texts
+// ---------------------------------------------------------------------------
+const SEP = "§8------------------------";
+const medal = (i) => (i === 0 ? "§6#1" : i === 1 ? "§f#2" : i === 2 ? "§c#3" : `§7#${i + 1}`);
+
+function eloLines() {
+  const lines = ["§6§lTOP ELO §r§7(Overall)", SEP];
+  const top = topByElo();
+  if (top.length === 0) lines.push("§7No ranked fights yet!");
+  top.forEach((p, i) => lines.push(`${medal(i)} ${displayBadge(p.name, tierForElo(p.elo))} §f${p.name} §7- §e${p.elo}`));
+  lines.push(SEP, "§7Updates live");
+  return lines.join("\n");
+}
+
 function holoText(id) {
+  if (id.startsWith("ffaMap_")) {
+    const mapId = id.slice(7);
+    const n = live.ffaCount(mapId);
+    return `§f§l${MAPS[mapId]?.name ?? mapId}\n${n > 0 ? `§a${n} playing` : "§7empty - be the first!"}`;
+  }
+  if (id.startsWith("podium")) {
+    const i = Number(id.slice(6)) - 1;
+    const p = topByElo(3)[i];
+    const head = ["§6§l#1", "§f§l#2", "§c§l#3"][i];
+    if (!p) return `${head}\n§7???`;
+    return `${head}\n${displayBadge(p.name, tierForElo(p.elo))} §f§l${p.name}\n§e${p.elo} Elo`;
+  }
   switch (id) {
     case "welcome":
-      return ["§6§lTIER §e§lPVP", "§7Java-style ranked PvP", "§fUse your hotbar or §e/duel §f/ §e/ffa"].join("\n");
-    case "topElo": {
-      const lines = ["§6§lTOP ELO §r§7(Overall)", "§8--------------------"];
-      const top = topByElo();
-      if (top.length === 0) lines.push("§7No ranked fights yet!");
-      top.forEach((p, i) => {
-        const t = tierForElo(p.elo);
-        const pos = i === 0 ? "§6#1" : i === 1 ? "§f#2" : i === 2 ? "§c#3" : `§7#${i + 1}`;
-        lines.push(`${pos} ${tierBadge(t)} §f${p.name} §7- §e${p.elo}`);
-      });
-      lines.push("§8--------------------", "§7Updates every kill");
-      return lines.join("\n");
-    }
+      return V2
+        ? ["§6§lTIER §e§lPVP §r§8| §7Network Hub", "§cFFA §7east  §bDuels §7west  §dPractice §7south", "§6Leaderboards §7north", "§fClick the NPCs or use your hotbar!"].join("\n")
+        : ["§6§lTIER §e§lPVP", "§7Java-style ranked PvP", "§fUse your hotbar or §e/duel §f/ §e/ffa"].join("\n");
+    case "topElo":
+      return eloLines();
     case "topKills": {
-      const lines = ["§b§lTOP KILLS", "§8--------------------"];
+      const lines = ["§b§lTOP KILLS", SEP];
       const top = topByKills();
       if (top.length === 0) lines.push("§7No kills yet!");
-      top.forEach((p, i) => lines.push(`§7#${i + 1} ${tierBadge(tierForElo(p.elo))} §f${p.name} §7- §b${p.kills} §7(${p.bestStreak} streak)`));
+      top.forEach((p, i) => lines.push(`${medal(i)} ${tierBadge(tierForElo(p.elo))} §f${p.name} §7- §b${p.kills} §8(${p.bestStreak} streak)`));
+      return lines.join("\n");
+    }
+    case "topPlaytime": {
+      const lines = ["§a§lMOST PLAYTIME", SEP];
+      const top = topByPlaytime();
+      if (top.length === 0) lines.push("§7Nobody yet!");
+      top.forEach((e, i) => lines.push(`${medal(i)} §f${e.name} §7- §a${fmtDuration(e.seconds)}`));
       return lines.join("\n");
     }
     case "tiers": {
-      const lines = ["§a§lTIER LADDER", "§8--------------------"];
+      const lines = ["§a§lTIER LADDER", SEP];
       for (const t of TIERS) lines.push(`${t.color}§l${t.id}§r ${t.color}${t.title} §7- ${t.min}+`);
-      lines.push(`§7Unranked §8- below ${TIERS[TIERS.length - 1].min}`, "§8--------------------", "§7FFA kill §a0.7x §7| Duel win §a1.2x");
+      lines.push(`§7Unranked §8- below ${TIERS[TIERS.length - 1].min}`, SEP, "§7FFA kill §a0.7x §7| Duel win §a1.2x");
       return lines.join("\n");
     }
     case "howto":
@@ -105,6 +153,60 @@ function holoText(id) {
         "§fStar §7- Profile & leaderboards",
         `§7${KITS.length} kits | /duel <name> | /accept | /spawn`,
       ].join("\n");
+    case "gateN":
+      return "§6§lLEADERBOARDS";
+    case "gateE":
+      return `§c§lFREE FOR ALL\n§7${MAP_IDS.reduce((n, id) => n + live.ffaCount(id), 0)} playing`;
+    case "gateW":
+      return `§b§lDUELS\n§7${live.activeDuels()} active §8· §7${live.queued()} queued`;
+    case "gateS":
+      return `§d§lPRACTICE §r§7vs AI\n§7${live.practicing()} training`;
+    case "ffaInfo":
+      return ["§c§lFREE FOR ALL", SEP, "§7Kill = §a0.7x §7Elo", "§7Kit refill + heal on every kill", "§73s spawn protection", "§7Blocks you place vanish after 20s", "§cCombat logging = defeat + loot drop", SEP, "§8Click the NPC or use the axe item"].join("\n");
+    case "duelInfo":
+      return [`§b§lRANKED DUELS`, "§7Win = §a1.2x §7Elo", `§f${live.activeDuels()} §7active §8· §f${live.queued()} §7in queue`, "§8/duel <player> · /queue <kit>"].join("\n");
+    case "kitsA":
+    case "kitsB": {
+      const half = Math.ceil(KITS.length / 2);
+      const list = id === "kitsA" ? KITS.slice(0, half) : KITS.slice(half);
+      const lines = [`§e§lKITS §r§7(${id === "kitsA" ? 1 : 2}/2)`, SEP];
+      for (const k of list) lines.push(`${k.category === "tier" ? "§6" : "§f"}${k.name} §8- §7${k.desc.length > 30 ? k.desc.slice(0, 29) + "…" : k.desc}`);
+      lines.push(SEP, "§6Gold §7= MCTiers gamemode");
+      return lines.join("\n");
+    }
+    case "practiceInfo":
+      return ["§d§lPRACTICE vs AI", SEP, "§4Netherite Boss §7· §fSword §7· §fAxe §7· §fArcher §7· §fPot", "§7Totems, gapples, pearls, ground slam", "§aNever changes your Elo", SEP, "§8Click the NPC or type /practice"].join("\n");
+    case "practiceTop": {
+      const lines = ["§4§lBOSS SLAYERS", SEP];
+      const top = allProfiles()
+        .filter((p) => p.practice?.boss > 0)
+        .sort((a, b) => b.practice.boss - a.practice.boss)
+        .slice(0, 8);
+      if (top.length === 0) lines.push("§7Nobody has beaten the boss yet!");
+      top.forEach((p, i) => lines.push(`${medal(i)} §f${p.name} §7- §c${p.practice.boss} §7kills`));
+      return lines.join("\n");
+    }
+    case "practiceDiff": {
+      const lines = ["§5§lDIFFICULTIES", SEP];
+      for (const id of DIFFICULTY_IDS) {
+        const d = DIFFICULTIES[id];
+        const extras = [d.heals ? `${d.heals} heals` : "", d.pearl ? "pearls" : "", d.slam ? "slam" : ""].filter(Boolean).join(", ");
+        lines.push(`${d.color}§l${d.name}§r §7${d.damage} dmg${extras ? `, ${extras}` : ""}`);
+      }
+      return lines.join("\n");
+    }
+    case "rules":
+      return [
+        "§e§lRULES & HOW TO PLAY",
+        SEP,
+        "§f/duel <player> §7- challenge §8| §f/queue §7- ranked",
+        "§f/ffa §7- free for all §8| §f/practice §7- vs AI",
+        "§f/stats §7- profile §8| §f/playtime §7- time played",
+        "§f/spawn §7- back here §8| §f/c <msg> §7- tier chat",
+        SEP,
+        "§cNo combat logging §7(counts as a defeat)",
+        "§7Attribute swapping works like Java 1.21",
+      ].join("\n");
   }
   return "";
 }
@@ -114,24 +216,47 @@ function holoLoc(id) {
   return { x: W.lobby.x + o.x, y: W.lobby.y + o.y, z: W.lobby.z + o.z };
 }
 
-/** Find or spawn each hologram, keep exactly one per id. */
-export function refreshHolograms() {
+function lobbyLoaded() {
+  try {
+    return dim().isChunkLoaded({ x: W.lobby.x, y: W.lobby.y, z: W.lobby.z });
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Find or spawn each hologram, keep exactly one per id, remove old ones.
+ * @param {string[]} [only] refresh only these ids (fast path for live counters)
+ */
+export function refreshHolograms(only = undefined) {
+  if (!lobbyLoaded()) return;
   const d = dim();
   const center = { x: W.lobby.x, y: W.lobby.y, z: W.lobby.z };
-  try {
-    if (!d.isChunkLoaded(center)) return;
-  } catch {
-    return;
-  }
   let existing = [];
   try {
-    existing = d.getEntities({ type: HOLO_TYPE, location: center, maxDistance: 60 });
+    existing = d.getEntities({ type: HOLO_TYPE, location: center, maxDistance: 100 });
   } catch {
     return;
   }
-  for (const id of Object.keys(LOBBY_HOLOS)) {
+  const ids = Object.keys(LOBBY_HOLOS);
+  if (!only) {
+    // Remove holograms of ids that no longer exist (e.g. after the V1 -> V2 lobby).
+    for (const e of existing) {
+      try {
+        if (!ids.some((id) => e.hasTag(`${HOLO_TAG}_${id}`))) e.remove();
+      } catch {}
+    }
+  }
+  for (const id of only ?? ids) {
+    if (!LOBBY_HOLOS[id]) continue;
     const tag = `${HOLO_TAG}_${id}`;
-    const mine = existing.filter((e) => e.hasTag(tag));
+    const mine = existing.filter((e) => {
+      try {
+        return e.isValid && e.hasTag(tag);
+      } catch {
+        return false;
+      }
+    });
     let ent = mine[0];
     for (const extra of mine.slice(1)) {
       try {
@@ -149,11 +274,17 @@ export function refreshHolograms() {
       }
     }
     try {
-      ent.teleport(loc);
+      if (!only) ent.teleport(loc);
       const text = holoText(id);
       if (ent.nameTag !== text) ent.nameTag = text;
     } catch {}
   }
+}
+
+const LIVE_IDS = ["gateE", "gateW", "gateS", "duelInfo", ...MAP_IDS.map((id) => `ffaMap_${id}`)];
+/** Cheap refresh of the live player counters (every few seconds). */
+export function refreshLiveHolograms() {
+  refreshHolograms(LIVE_IDS.filter((id) => LOBBY_HOLOS[id]));
 }
 
 let refreshQueued = false;
@@ -167,3 +298,125 @@ export function requestLeaderboardRefresh() {
     refreshSidebar();
   }, 10);
 }
+
+// ---------------------------------------------------------------------------
+//  NPCs (V2 lobby)
+// ---------------------------------------------------------------------------
+export function refreshNpcs() {
+  if (!V2 || !lobbyLoaded()) return;
+  const d = dim();
+  const center = { x: W.lobby.x, y: W.lobby.y, z: W.lobby.z };
+  let existing = [];
+  try {
+    existing = d.getEntities({ type: NPC_TYPE, location: center, maxDistance: 100 });
+  } catch {
+    return;
+  }
+  for (const e of existing) {
+    try {
+      if (!LOBBY2_NPCS.some((n) => e.hasTag(`${NPC_TAG}_${n.id}`))) e.remove();
+    } catch {}
+  }
+  for (const npc of LOBBY2_NPCS) {
+    const tag = `${NPC_TAG}_${npc.id}`;
+    const mine = existing.filter((e) => {
+      try {
+        return e.isValid && e.hasTag(tag);
+      } catch {
+        return false;
+      }
+    });
+    for (const extra of mine.slice(1)) {
+      try {
+        extra.remove();
+      } catch {}
+    }
+    const loc = { x: W.lobby.x + npc.x, y: W.lobby.y + npc.y, z: W.lobby.z + npc.z };
+    let ent = mine[0];
+    if (!ent) {
+      try {
+        ent = d.spawnEntity(NPC_TYPE, loc);
+        ent.addTag(NPC_TAG);
+        ent.addTag(tag);
+        ent.triggerEvent(`tpvp:variant_${npc.variant}`);
+        const e = ent;
+        system.runTimeout(() => {
+          if (!isValid(e)) return;
+          for (const [slot, item] of Object.entries(npc.gear)) {
+            try {
+              e.runCommand(`replaceitem entity @s ${slot} 0 ${item}`);
+            } catch {}
+          }
+        }, 2);
+      } catch {
+        continue;
+      }
+    }
+    try {
+      ent.setDynamicProperty("tpvp:action", npc.action);
+      if (ent.nameTag !== npc.name) ent.nameTag = npc.name;
+      const l = ent.location;
+      if ((l.x - loc.x) ** 2 + (l.y - loc.y) ** 2 + (l.z - loc.z) ** 2 > 0.5) ent.teleport(loc);
+    } catch {}
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Ambient effects + personal stats (only while somebody is in the lobby)
+// ---------------------------------------------------------------------------
+const P = (x, y, z) => ({ x: W.lobby.x + x, y: W.lobby.y + y, z: W.lobby.z + z });
+let ambientStep = 0;
+function ambient() {
+  const d = dim();
+  ambientStep++;
+  const a = ambientStep * 0.35;
+  const spots = [
+    ["minecraft:endrod", P(0.5 + Math.cos(a) * 2.6, 3 + (ambientStep % 10) * 0.35, 0.5 + Math.sin(a) * 2.6)],
+    ["minecraft:endrod", P(0.5 - Math.cos(a) * 2.6, 3 + ((ambientStep + 5) % 10) * 0.35, 0.5 - Math.sin(a) * 2.6)],
+    ["minecraft:villager_happy", P(0.5, 4.2, -30.5)],
+    ["minecraft:totem_particle", P(0.5 + (Math.random() - 0.5) * 2, 4.5, -30.5)],
+    ["minecraft:blue_flame_particle", P(-11.5, 4.6, 38.5)],
+    ["minecraft:blue_flame_particle", P(12.5, 4.6, 38.5)],
+    ["minecraft:basic_flame_particle", P(31.5, 0.3 + Math.random(), 0.5 + (Math.random() - 0.5) * 3)],
+    ["minecraft:villager_happy", P(-30.5 + (Math.random() - 0.5) * 3, 1.2, 0.5 + (Math.random() - 0.5) * 3)],
+    ["minecraft:basic_portal_particle", P(0.5 + (Math.random() - 0.5) * 3, 1 + Math.random() * 2, 30.5 + (Math.random() - 0.5) * 3)],
+  ];
+  for (const [id, loc] of spots) {
+    try {
+      d.spawnParticle(/** @type {string} */ (id), /** @type {any} */ (loc));
+    } catch {}
+  }
+}
+
+function statsLine(player) {
+  const p = profileOf(player);
+  const t = tierForElo(p.elo);
+  return `${t.color}${t.id} §8| §e${p.elo} Elo §8| §fK/D §a${kd(p.kills, p.deaths)} §8| §fW/L §a${p.wins}§7/§c${p.losses} §8| §b${fmtDuration(playtimeSeconds(player.id))}`;
+}
+
+system.runInterval(() => {
+  if (!V2) return;
+  let anyone = false;
+  for (const pl of world.getAllPlayers()) {
+    const s = session(pl);
+    if (s.mode !== "lobby") continue;
+    anyone = true;
+    if (!s.queueKit && !inCutscene(pl)) actionbar(pl, statsLine(pl));
+  }
+  if (anyone && lobbyLoaded()) ambient();
+  // Admin "glow": a soft sparkle around recognised admins in the lobby.
+  for (const pl of world.getAllPlayers()) {
+    if (!isAdminName(pl.name) || session(pl).mode !== "lobby") continue;
+    const l = pl.location;
+    try {
+      dim().spawnParticle("minecraft:endrod", { x: l.x + (Math.random() - 0.5), y: l.y + 2.3, z: l.z + (Math.random() - 0.5) });
+    } catch {}
+  }
+}, 20);
+
+// Rainbow ADMIN tags shimmer (only touches admins that are online).
+system.runInterval(() => {
+  rainbowPhase = (rainbowPhase + 1) % 7;
+  for (const pl of world.getAllPlayers()) if (isAdminName(pl.name)) updateNameTag(pl);
+}, 6);
+

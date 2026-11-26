@@ -12,7 +12,9 @@ import { msg, now, teleport, actionbar, sound, fmtDelta, dist2, isValid } from "
 import { recordResult, recordUnratedDeath } from "./ranking.js";
 import { leaveQueue } from "./duels.js";
 import { profileOf } from "./data.js";
-import { tierBadge, tierForElo } from "./tiers.js";
+import { tierForElo } from "./tiers.js";
+import { displayBadge } from "./titles.js";
+import { settings } from "./settings.js";
 
 export function ffaPlayers(arenaId) {
   return world.getAllPlayers().filter((p) => {
@@ -44,7 +46,9 @@ function pickSpawn(arena, exclude) {
 
 export function joinFfa(player, mapId, kitId) {
   const s = session(player);
+  if (!settings().ffaEnabled) return msg(player, "§cFree For All is currently disabled by an admin.");
   if (s.mode === "duel") return msg(player, "§cYou are in a duel.");
+  if (s.mode === "practice") return msg(player, "§cLeave practice first (§e/spawn§c).");
   if (s.mode === "ffa" && isTagged(player)) return msg(player, "§cYou can't switch while in combat!");
   const kit = getKit(kitId);
   if (!kit) return msg(player, `§cUnknown kit '${kitId}'.`);
@@ -83,8 +87,8 @@ export function onFfaDeath(victim, killer) {
   const ks = killer ? session(killer) : undefined;
   if (killer && ks && ks.mode === "ffa" && ks.arenaId === vs.arenaId) {
     const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId });
-    const kt = tierBadge(tierForElo(profileOf(killer).elo));
-    const vt = tierBadge(tierForElo(profileOf(victim).elo));
+    const kt = displayBadge(killer.name, tierForElo(profileOf(killer).elo));
+    const vt = displayBadge(victim.name, tierForElo(profileOf(victim).elo));
     const farmNote = r.farm < 1 ? " §8(repeat kill)" : "";
     for (const p of ffaPlayers(vs.arenaId)) {
       p.sendMessage(`§c${victim.name} ${vt} §7was killed by §a${killer.name} ${kt} §8[${fmtDelta(r.gain)}§8/${fmtDelta(-r.loss)}§8]${farmNote}`);
@@ -95,8 +99,8 @@ export function onFfaDeath(victim, killer) {
       applyKit(killer, ks.kitId ?? kitId);
       heal(killer);
       ks.lastAttacker = undefined;
-      actionbar(killer, `§a+${r.gain} Elo §7| §fKit refilled`);
-      sound(killer, "random.orb", 1.4);
+      // (the Elo toast from ranking.js already shows +Elo; add the refill note)
+      killer.sendMessage(`§8» §fKit refilled §7(${fmtDelta(r.gain)} Elo)`);
     }
   } else {
     recordUnratedDeath(victim.id, victim.name, kitId);
@@ -104,7 +108,11 @@ export function onFfaDeath(victim, killer) {
   }
 }
 
-/** Player left the server while in FFA. A combat-logger loses to their last attacker. */
+/**
+ * Fallback when no combat-log snapshot exists (logout.js handles the normal
+ * case with health-scaled rewards + loot drop). Health unknown -> treat the
+ * logger as healthy: the lowest winner reward, a normal death for the logger.
+ */
 export function onFfaQuit(playerId, playerName, s) {
   if (!s.lastAttacker || now() - s.lastAttacker.tick >= CONFIG.combat.tagTicks) return;
   const r = recordResult({
@@ -114,6 +122,9 @@ export function onFfaQuit(playerId, playerName, s) {
     loserName: playerName,
     mode: "ffa",
     kitId: s.kitId ?? "sword",
+    winnerScale: CONFIG.combatLog.highMult,
+    combatLog: true,
+    note: "§ccombat log",
   });
   for (const p of ffaPlayers(s.arenaId)) p.sendMessage(`§c${playerName} §7combat-logged and lost to §a${s.lastAttacker.name} §8[${fmtDelta(r.gain)}§8]`);
 }

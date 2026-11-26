@@ -1,6 +1,7 @@
 // Minimal stand-in for @minecraft/server so pure-ish modules can be imported in Node.
-export const world = { getDimension: () => ({}), getAllPlayers: () => [], getDynamicPropertyIds: () => [], getDynamicProperty: () => undefined, setDynamicProperty: () => {}, scoreboard: {} };
-export const system = { currentTick: 0, run: (f) => f(), runTimeout: () => 0, runInterval: () => 0, runJob: () => 0, waitTicks: async () => {} };
+const events = new Proxy({}, { get: () => ({ subscribe: (f) => f, unsubscribe: () => {} }) });
+export const world = { afterEvents: events, beforeEvents: events, getDimension: () => ({}), getAllPlayers: () => [], getDynamicPropertyIds: () => [], getDynamicProperty: () => undefined, setDynamicProperty: () => {}, scoreboard: {} };
+export const system = { afterEvents: events, beforeEvents: events, currentTick: 0, run: (f) => f(), runTimeout: () => 0, runInterval: () => 0, runJob: () => 0, waitTicks: async () => {} };
 export class Player {}
 export class BlockVolume { constructor(a, b) { this.a = a; this.b = b; } }
 export const BlockPermutation = { resolve: (id) => ({ id }) };
@@ -17,3 +18,4 @@ export const ItemLockMode = { inventory: "inventory", none: "none", slot: "slot"
 export class ItemStack {}
 export const EnchantmentTypes = { get: () => undefined };
 export const WeatherType = { Clear: "Clear" };
+export const EasingType = new Proxy({}, { get: (_t, p) => String(p) });

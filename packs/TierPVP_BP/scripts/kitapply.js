@@ -102,6 +102,7 @@ export const LOBBY_ITEMS = {
   duels: { slot: 0, id: "minecraft:diamond_sword", name: "§b§lDuels §r§7(use)" },
   ffa: { slot: 1, id: "minecraft:iron_axe", name: "§a§lFree For All §r§7(use)" },
   rejoin: { slot: 2, id: "minecraft:compass", name: "§e§lRejoin FFA §r§7(use)" },
+  practice: { slot: 3, id: "minecraft:netherite_sword", name: "§d§lPractice vs AI §r§7(use)" },
   profile: { slot: 4, id: "minecraft:nether_star", name: "§6§lProfile & Leaderboards §r§7(use)" },
   leave: { slot: 7, id: "minecraft:red_dye", name: "§c§lLeave Queue §r§7(use)" },
   help: { slot: 8, id: "minecraft:book", name: "§f§lHelp & Settings §r§7(use)" },

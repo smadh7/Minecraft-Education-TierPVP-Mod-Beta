@@ -1,1 +1,8 @@
 entity.tpvp:hologram.name=Hologram
+entity.tpvp:lobby_npc.name=Lobby NPC
+entity.tpvp:netherite_boss.name=Netherite Boss
+entity.tpvp:bot_sword.name=Sword Duelist
+entity.tpvp:bot_axe.name=Axe Brute
+entity.tpvp:bot_archer.name=Archer
+entity.tpvp:bot_pot.name=Pot Healer
+action.interact.tpvp_open=Open menu

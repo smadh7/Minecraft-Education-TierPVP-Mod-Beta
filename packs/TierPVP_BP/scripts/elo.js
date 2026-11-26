@@ -32,22 +32,24 @@ export function farmFactor(priorCount, factors) {
  * @param {number} [p.loserGames]
  * @param {"ffa"|"duel"} p.mode
  * @param {number} [p.farm] anti-farm factor 0..1
+ * @param {number} [p.winnerScale] extra multiplier on the gain (combat log: 0.3-0.6)
+ * @param {number} [p.loserScale] extra multiplier on the loss (combat log: >= 1)
+ * @param {number} [p.loserFarm] anti-farm factor for the loss (defaults to farm;
+ *   combat logs pass 1 so repeat-logging against the same player never gets cheaper)
  * @returns {{gain:number, loss:number, newWinner:number, newLoser:number}}
  */
-export function computeElo({ winnerElo, loserElo, winnerGames = 99, loserGames = 99, mode, farm = 1 }, cfg = CONFIG.elo) {
+export function computeElo({ winnerElo, loserElo, winnerGames = 99, loserGames = 99, mode, farm = 1, winnerScale = 1, loserScale = 1, loserFarm = farm }, cfg = CONFIG.elo) {
   const mult = cfg.multipliers[mode] ?? 1;
   // Probability the loser "should" have lost; upsets are worth more.
   const surprise = 1 - expectedScore(winnerElo, loserElo);
 
-  let gain = kFactor(winnerGames, cfg) * surprise * mult * farm;
-  let loss = kFactor(loserGames, cfg) * surprise * mult * cfg.lossFactor * farm;
+  let gain = kFactor(winnerGames, cfg) * surprise * mult * farm * winnerScale;
+  let loss = kFactor(loserGames, cfg) * surprise * mult * cfg.lossFactor * loserFarm * loserScale;
 
   gain = Math.round(gain);
   loss = Math.round(loss);
-  if (farm > 0) {
-    gain = Math.max(cfg.minChange, gain);
-    loss = Math.max(cfg.minChange, loss);
-  }
+  if (farm > 0) gain = Math.max(cfg.minChange, gain);
+  if (loserFarm > 0) loss = Math.max(cfg.minChange, loss);
   gain = Math.min(cfg.maxChange, gain);
   loss = Math.min(cfg.maxChange, loss);
 

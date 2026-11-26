@@ -1,11 +1,11 @@
 // =============================================================================
 //  Arena registry: 3 shared FFA arenas + private duel copies of every map
-//  (+ sumo platforms). Tracks which copies are built, busy or dirty and
-//  rebuilds them after every duel so each fight starts on a fresh map.
+//  (+ sumo platforms) + private practice pits. Tracks which copies are built,
+//  busy or dirty and rebuilds them after every use so each fight starts fresh.
 // =============================================================================
 import { world } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { MAPS, MAP_IDS, SUMO_MAP, buildLobby, lobbyBounds } from "./maps.js";
+import { MAPS, MAP_IDS, SUMO_MAP, PRACTICE_MAP, buildLobby, lobbyBounds } from "./maps.js";
 import { Plan, queueBuild } from "./builder.js";
 
 const W = CONFIG.world;
@@ -16,7 +16,7 @@ const SUMO_R = 7;
  * @typedef {import("./maps.js").Spawn} Spawn
  * @typedef {object} Arena
  * @property {string} id
- * @property {"ffa"|"duel"} kind
+ * @property {"ffa"|"duel"|"practice"} kind
  * @property {string} mapId
  * @property {string} name
  * @property {{x:number,y:number,z:number}} center
@@ -34,6 +34,8 @@ const SUMO_R = 7;
 export const FFA_ARENAS = [];
 /** @type {Arena[]} */
 export const DUEL_ARENAS = [];
+/** @type {Arena[]} */
+export const PRACTICE_ARENAS = [];
 
 function makeArena(id, kind, map, center, radius) {
   const layout = map.layout(center, radius, kind);
@@ -44,7 +46,7 @@ function makeArena(id, kind, map, center, radius) {
     name: map.name,
     center,
     radius,
-    pad: map.id === "sumo" ? 9 : 6,
+    pad: map.id === "sumo" ? 9 : map.id === "practice" ? 5 : 6,
     ffaSpawns: layout.ffa,
     duelSpawns: layout.duel,
     floorY: layout.floorY,
@@ -69,7 +71,12 @@ for (let s = 0; s < CONFIG.duels.sumoSlots; s++) {
   DUEL_ARENAS.push(makeArena(`duel_sumo_${s}`, "duel", SUMO_MAP, c, SUMO_R));
 }
 
-export const ALL_ARENAS = [...FFA_ARENAS, ...DUEL_ARENAS];
+for (let s = 0; s < W.practiceSlots; s++) {
+  const c = { x: W.practiceBaseX + s * W.practiceSpacing, y: W.practiceY, z: W.practiceZ };
+  PRACTICE_ARENAS.push(makeArena(`practice_${s}`, "practice", PRACTICE_MAP, c, W.practiceRadius));
+}
+
+export const ALL_ARENAS = [...FFA_ARENAS, ...DUEL_ARENAS, ...PRACTICE_ARENAS];
 
 export function arenaById(id) {
   return ALL_ARENAS.find((a) => a.id === id);
@@ -85,17 +92,17 @@ export function ffaArena(mapId) {
 function loadState() {
   try {
     const raw = world.getDynamicProperty(STATE_KEY);
-    if (typeof raw !== "string") return { v: 0, ready: {}, lobby: false };
+    if (typeof raw !== "string") return { v: 0, lv: 0, ready: {}, lobby: false };
     return JSON.parse(raw);
   } catch {
-    return { v: 0, ready: {}, lobby: false };
+    return { v: 0, lv: 0, ready: {}, lobby: false };
   }
 }
 
 function saveState() {
   const ready = {};
   for (const a of ALL_ARENAS) if (a.ready) ready[a.id] = true;
-  world.setDynamicProperty(STATE_KEY, JSON.stringify({ v: W.buildVersion, ready, lobby: lobbyBuilt }));
+  world.setDynamicProperty(STATE_KEY, JSON.stringify({ v: W.buildVersion, lv: W.lobbyVersion, ready, lobby: lobbyBuilt }));
 }
 
 let lobbyBuilt = false;
@@ -103,7 +110,8 @@ let lobbyBuilt = false;
 export function initArenaState() {
   const st = loadState();
   if (st.v !== W.buildVersion) return;
-  lobbyBuilt = !!st.lobby;
+  // Worlds saved by V1 have no lobby version -> the new lobby gets built once.
+  lobbyBuilt = !!st.lobby && (st.lv ?? 1) === W.lobbyVersion;
   for (const a of ALL_ARENAS) a.ready = !!st.ready[a.id];
 }
 
@@ -140,7 +148,7 @@ export function inLobby(loc) {
 //  Building
 // ---------------------------------------------------------------------------
 function mapOf(a) {
-  return a.mapId === "sumo" ? SUMO_MAP : MAPS[a.mapId];
+  return a.mapId === "sumo" ? SUMO_MAP : a.mapId === "practice" ? PRACTICE_MAP : MAPS[a.mapId];
 }
 
 /** Build (or rebuild) one arena. */
@@ -224,6 +232,31 @@ export function releaseDuelArena(a) {
   buildArena(a).then(() => {
     a.busy = false;
   });
+}
+
+/** Reserve a free practice pit (built first if needed). */
+export async function reservePracticeArena() {
+  const free = PRACTICE_ARENAS.filter((a) => !a.busy && !a.building);
+  if (free.length === 0) return undefined;
+  const a = free.find((x) => x.ready) ?? free[0];
+  a.busy = true;
+  if (!a.ready) {
+    const ok = await buildArena(a);
+    if (!ok) {
+      a.busy = false;
+      return undefined;
+    }
+  }
+  return a;
+}
+
+/** Free a practice pit. Only rebuilt when players changed blocks in it. */
+export function releasePracticeArena(a, dirty = false) {
+  if (!dirty) {
+    a.busy = false;
+    return;
+  }
+  releaseDuelArena(a);
 }
 
 export function anyBuilding() {

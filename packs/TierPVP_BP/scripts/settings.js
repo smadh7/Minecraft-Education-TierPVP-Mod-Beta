@@ -1,0 +1,54 @@
+// =============================================================================
+//  Runtime server settings changed from the admin panel (persisted in a world
+//  dynamic property, so they survive restarts). Defaults come from config.js.
+// =============================================================================
+import { world } from "@minecraft/server";
+import { CONFIG } from "./config.js";
+
+const KEY = `${CONFIG.ns}:settings`;
+
+/**
+ * @typedef {object} ServerSettings
+ * @property {boolean} ffaEnabled
+ * @property {boolean} duelsEnabled
+ * @property {boolean} practiceEnabled
+ * @property {string}  practiceDifficulty  default difficulty id
+ * @property {number}  practiceDamagePct   bot damage scale (100 = normal)
+ * @property {number}  practiceHealthPct   bot effective health scale (100 = normal)
+ */
+
+/** @returns {ServerSettings} */
+function defaults() {
+  return {
+    ffaEnabled: true,
+    duelsEnabled: true,
+    practiceEnabled: true,
+    practiceDifficulty: CONFIG.practice.defaultDifficulty,
+    practiceDamagePct: 100,
+    practiceHealthPct: 100,
+  };
+}
+
+/** @type {ServerSettings|undefined} */
+let cache;
+
+/** @returns {ServerSettings} */
+export function settings() {
+  if (cache) return cache;
+  cache = defaults();
+  try {
+    const raw = world.getDynamicProperty(KEY);
+    if (typeof raw === "string") Object.assign(cache, JSON.parse(raw));
+  } catch {}
+  return cache;
+}
+
+/** @param {Partial<ServerSettings>} patch */
+export function updateSettings(patch) {
+  Object.assign(settings(), patch);
+  try {
+    world.setDynamicProperty(KEY, JSON.stringify(cache));
+  } catch (e) {
+    console.warn(`[TierPvP] failed to save settings: ${e}`);
+  }
+}

@@ -12,6 +12,8 @@
 // =============================================================================
 import { Plan } from "./builder.js";
 import { rng } from "./util.js";
+import { CONFIG } from "./config.js";
+import { buildLobbyV2, lobbyBoundsV2, LOBBY2_HOLOS } from "./lobbymap.js";
 
 const AIR = "minecraft:air";
 const BARRIER = "minecraft:barrier";
@@ -320,8 +322,48 @@ const sumo = {
   },
 };
 
+// =============================================================================
+//  PRACTICE PIT — private training ring (one player vs one AI opponent)
+// =============================================================================
+/** @type {MapDef} */
+const practice = {
+  id: "practice",
+  name: "Training Pit",
+  icon: "textures/items/netherite_sword",
+  desc: "Private ring for fighting AI opponents.",
+  layout(c, R) {
+    const y = c.y + 1;
+    const d = Math.floor(R * 0.55);
+    return { ffa: [], duel: duelPair(c, d, y), floorY: c.y };
+  },
+  build(p, c, R) {
+    shell(p, c, R, 4, 24);
+    const y = c.y;
+    p.disc(c.x, c.z, y - 2, y - 1, R + 1, "minecraft:blackstone");
+    p.disc(c.x, c.z, y, y, R, "minecraft:polished_blackstone_bricks");
+    for (let rr = 4; rr < R - 1; rr += 4) p.ring(c.x, c.z, y, y, rr, rr, "minecraft:polished_blackstone");
+    p.disc(c.x, c.z, y, y, 2, "minecraft:purpur_block");
+    p.set(c.x, y, c.z, "minecraft:crying_obsidian");
+    // Low rim + glowing posts so the edge is obvious; barrier keeps everyone in.
+    p.ring(c.x, c.z, y + 1, y + 1, R + 1, R + 1, "minecraft:polished_blackstone_bricks");
+    p.ring(c.x, c.z, y - 2, y + 1, R + 2, R + 2, "minecraft:purpur_block");
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const x = Math.round(c.x + Math.cos(a) * (R + 1));
+      const z = Math.round(c.z + Math.sin(a) * (R + 1));
+      p.box(x, y + 1, z, x, y + 3, z, "minecraft:polished_blackstone_bricks");
+      p.set(x, y + 4, z, "minecraft:sea_lantern");
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.3;
+      p.set(Math.round(c.x + Math.cos(a) * (R - 3)), y, Math.round(c.z + Math.sin(a) * (R - 3)), "minecraft:shroomlight");
+    }
+  },
+};
+
 export const MAPS = { colosseum, forest, citadel };
 export const SUMO_MAP = sumo;
+export const PRACTICE_MAP = practice;
 export const MAP_IDS = Object.keys(MAPS);
 
 // =============================================================================
@@ -329,8 +371,8 @@ export const MAP_IDS = Object.keys(MAPS);
 // =============================================================================
 export const LOBBY_R = 24;
 
-/** Hologram anchor positions relative to the lobby centre. */
-export const LOBBY_HOLOS = {
+/** V1 hologram anchor positions relative to the lobby centre. */
+export const LOBBY_HOLOS_V1 = {
   welcome: { x: 0.5, y: 5.2, z: 0.5 },
   topElo: { x: 0.5, y: 4.6, z: -19.5 },
   topKills: { x: -19.5, y: 4.6, z: 0.5 },
@@ -338,7 +380,8 @@ export const LOBBY_HOLOS = {
   howto: { x: 0.5, y: 3.6, z: 18.5 },
 };
 
-export function buildLobby(c) {
+/** V1 lobby (kept so lobbyVersion: 1 still works). */
+export function buildLobbyV1(c) {
   const p = new Plan();
   const R = LOBBY_R;
   const y = c.y;
@@ -378,7 +421,17 @@ export function buildLobby(c) {
   return p;
 }
 
-export function lobbyBounds(c) {
+export function lobbyBoundsV1(c) {
   const r = LOBBY_R + 4;
   return { min: { x: c.x - r, y: c.y - 4, z: c.z - r }, max: { x: c.x + r, y: c.y + 20, z: c.z + r } };
+}
+
+// ---- version switch (CONFIG.world.lobbyVersion) ------------------------------
+const V2 = () => CONFIG.world.lobbyVersion >= 2;
+export const LOBBY_HOLOS = V2() ? LOBBY2_HOLOS : LOBBY_HOLOS_V1;
+export function buildLobby(c) {
+  return V2() ? buildLobbyV2(c) : buildLobbyV1(c);
+}
+export function lobbyBounds(c) {
+  return V2() ? lobbyBoundsV2(c) : lobbyBoundsV1(c);
 }

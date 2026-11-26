@@ -1,0 +1,341 @@
+// =============================================================================
+//  Spawn lobby V2 — "network hub" layout (pure Plan DSL, unit tested in Node).
+//
+//            N  Leaderboard Hall (Top Elo / Kills / Playtime + podium)
+//        ┌──────────────────────────────┐
+//   Rules│ NW               │        NE │Rank info (tier ladder pillars)
+//        │      gate                    │
+//  DUELS │W  gate ─  PLAZA  ─ gate     E│ FREE FOR ALL
+//        │      (beacon + fountain)     │
+//        │ SW garden   gate   SE garden │
+//        └──────────────────────────────┘
+//            S  Practice (boss statue, AI opponents)
+//
+//  Everything is plain vanilla blocks placed with fillBlocks (no structures,
+//  no custom blocks). Interactive parts (NPCs, holograms) are entities whose
+//  positions are exported below and spawned by lobby.js.
+// =============================================================================
+import { Plan } from "./builder.js";
+import { rng } from "./util.js";
+
+const AIR = "minecraft:air";
+const BARRIER = "minecraft:barrier";
+const persistent = (id) => ({ id, states: { persistent_bit: true } });
+
+export const LOBBY2_R = 46;
+
+/** Hologram anchors (relative to the lobby centre; y relative to the floor). */
+export const LOBBY2_HOLOS = {
+  welcome: { x: 0.5, y: 4.4, z: 7.5 },
+  // Leaderboard hall (north)
+  topElo: { x: 0.5, y: 9.6, z: -38.5 },
+  topKills: { x: -14.5, y: 9.1, z: -38.5 },
+  topPlaytime: { x: 15.5, y: 9.1, z: -38.5 },
+  podium1: { x: 0.5, y: 5.4, z: -31.5 },
+  podium2: { x: -4.5, y: 4.4, z: -31.5 },
+  podium3: { x: 5.5, y: 3.4, z: -31.5 },
+  // Gates
+  gateN: { x: 0.5, y: 10.4, z: -19.5 },
+  gateE: { x: 20.5, y: 10.4, z: 0.5 },
+  gateW: { x: -19.5, y: 10.4, z: 0.5 },
+  gateS: { x: 0.5, y: 10.4, z: 20.5 },
+  // FFA wing (east)
+  ffaInfo: { x: 42.5, y: 9.1, z: 0.5 },
+  ffaMap_colosseum: { x: 38.5, y: 3.6, z: -8.5 },
+  ffaMap_forest: { x: 38.5, y: 3.6, z: 0.5 },
+  ffaMap_citadel: { x: 38.5, y: 3.6, z: 9.5 },
+  // Duels wing (west)
+  duelInfo: { x: -38.5, y: 3.8, z: 0.5 },
+  kitsA: { x: -41.5, y: 9.4, z: -8.5 },
+  kitsB: { x: -41.5, y: 9.4, z: 9.5 },
+  // Practice wing (south)
+  practiceInfo: { x: 0.5, y: 5.2, z: 36.5 },
+  practiceTop: { x: -12.5, y: 5.6, z: 36.5 },
+  practiceDiff: { x: 13.5, y: 5.6, z: 36.5 },
+  // Corners
+  tiers: { x: 35.5, y: 13.6, z: -33.5 },
+  rules: { x: -31.5, y: 8.6, z: -41.5 },
+};
+
+/**
+ * Interactive NPCs. `action` is what clicking them opens (see ui.js).
+ * `variant`: 0 Steve, 1 Alex, 2 Zombie, 3 Husk. `gear` is put on via /replaceitem.
+ */
+export const LOBBY2_NPCS = [
+  { id: "ffa", name: "§c§lFREE FOR ALL\n§r§7Click to play", action: "ffa", x: 31.5, y: 1, z: 0.5, variant: 0, gear: { "slot.weapon.mainhand": "diamond_axe", "slot.armor.chest": "diamond_chestplate" } },
+  { id: "duels", name: "§b§lDUELS\n§r§7Click to play", action: "duels", x: -30.5, y: 1, z: 0.5, variant: 1, gear: { "slot.weapon.mainhand": "diamond_sword", "slot.armor.chest": "iron_chestplate" } },
+  {
+    id: "practice",
+    name: "§d§lPRACTICE §r§7vs AI\n§7Click to train",
+    action: "practice",
+    x: 0.5,
+    y: 1,
+    z: 30.5,
+    variant: 2,
+    gear: { "slot.weapon.mainhand": "netherite_sword", "slot.armor.head": "netherite_helmet", "slot.armor.chest": "netherite_chestplate", "slot.armor.legs": "netherite_leggings", "slot.armor.feet": "netherite_boots" },
+  },
+  { id: "stats", name: "§6§lSTATS\n§r§7Your profile", action: "profile", x: -9.5, y: 1, z: -30.5, variant: 1, gear: { "slot.weapon.mainhand": "nether_star" } },
+  { id: "guide", name: "§e§lGUIDE\n§r§7Help & settings", action: "help", x: 5.5, y: 1, z: 11.5, variant: 0, gear: { "slot.weapon.mainhand": "book" } },
+];
+
+/** Where players appear (relative). Also used by tests. */
+export const LOBBY2_SPAWN = { x: 0.5, y: 1, z: 11.5 };
+
+/** Tier ladder pillar colours, LT5 (lowest) -> HT1 (highest). */
+const LADDER = ["white", "yellow", "green", "lime", "cyan", "light_blue", "purple", "magenta", "orange", "red"];
+
+/**
+ * @param {{x:number,y:number,z:number}} c lobby centre (floor level = c.y)
+ * @returns {Plan}
+ */
+export function buildLobbyV2(c) {
+  const p = new Plan();
+  const R = LOBBY2_R;
+  const y = c.y;
+  const r = rng(2026);
+  // Relative helpers (dy is relative to the floor).
+  const B = (x1, dy1, z1, x2, dy2, z2, block) => p.box(c.x + x1, y + dy1, c.z + z1, c.x + x2, y + dy2, c.z + z2, block);
+  const S = (x, dy, z, block) => p.set(c.x + x, y + dy, c.z + z, block);
+  const W = (x1, dy1, z1, x2, dy2, z2, block) => p.walls(c.x + x1, y + dy1, c.z + z1, c.x + x2, y + dy2, c.z + z2, block);
+  const disc = (dy1, dy2, rad, block, ox = 0, oz = 0) => p.disc(c.x + ox, c.z + oz, y + dy1, y + dy2, rad, block);
+  const ring = (dy1, dy2, rIn, rOut, block) => p.ring(c.x, c.z, y + dy1, y + dy2, rIn, rOut, block);
+  const lampPost = (x, z, top = "minecraft:lantern") => {
+    B(x, 1, z, x, 2, z, "minecraft:polished_blackstone_wall");
+    S(x, 3, z, top);
+  };
+
+  // ---------------------------------------------------------------------------
+  //  Clear + foundation
+  // ---------------------------------------------------------------------------
+  B(-R - 4, -6, -R - 4, R + 4, 30, R + 4, AIR);
+  B(-R, -3, -R, R, -1, R, "minecraft:deepslate_bricks");
+  p.grid(c.x - R, c.z - R, c.x + R, c.z + R, y, y, (x, z) => ((Math.floor((x - c.x) / 4) + Math.floor((z - c.z) / 4)) & 1 ? "minecraft:deepslate_tiles" : "minecraft:polished_deepslate"));
+
+  // Avenues (7 wide) with dark trim, N/S and E/W.
+  B(-4, 0, -R, 4, 0, R, "minecraft:polished_blackstone");
+  B(-R, 0, -4, R, 0, 4, "minecraft:polished_blackstone");
+  B(-3, 0, -R, 3, 0, R, "minecraft:smooth_quartz");
+  B(-R, 0, -3, R, 0, 3, "minecraft:smooth_quartz");
+  // Glowing inlays along the avenues.
+  for (let d = 16; d <= R - 4; d += 6) {
+    for (const [x, z] of [[0, d], [0, -d], [d, 0], [-d, 0]]) S(x, 0, z, "minecraft:sea_lantern");
+  }
+
+  // ---------------------------------------------------------------------------
+  //  Central plaza: beacon monument + fountain ring
+  // ---------------------------------------------------------------------------
+  disc(0, 0, 14, "minecraft:polished_blackstone_bricks");
+  ring(0, 0, 13, 14, "minecraft:chiseled_quartz_block");
+  ring(0, 0, 9, 9, "minecraft:quartz_bricks");
+  disc(0, 0, 5, "minecraft:quartz_bricks");
+  // Fountain: flush water channel lit from below.
+  ring(-1, -1, 6, 7, "minecraft:sea_lantern");
+  ring(0, 0, 6, 7, "minecraft:water");
+  // Monument base + beacon (needs a 3x3 iron base and open sky above).
+  B(-2, 1, -2, 2, 1, 2, "minecraft:polished_blackstone_bricks");
+  B(-1, 1, -1, 1, 1, 1, "minecraft:iron_block");
+  S(0, 2, 0, "minecraft:beacon");
+  S(0, 3, 0, "minecraft:light_blue_stained_glass");
+  for (const [sx, sz] of [[2, 2], [2, -2], [-2, 2], [-2, -2]]) {
+    B(sx, 2, sz, sx, 5, sz, "minecraft:quartz_pillar");
+    S(sx, 6, sz, "minecraft:sea_lantern");
+    S(sx, 7, sz, "minecraft:end_rod");
+  }
+  // Ring of lamp posts around the plaza.
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    lampPost(Math.round(Math.cos(a) * 11.5), Math.round(Math.sin(a) * 11.5));
+  }
+
+  // ---------------------------------------------------------------------------
+  //  Gates (arches) on each avenue at distance 20
+  // ---------------------------------------------------------------------------
+  const gate = (axis, sign, main, accent) => {
+    // axis "z": avenue runs N/S, arch spans x. axis "x": spans z.
+    const d = 20 * sign;
+    const at = (u, dy, v, block) => (axis === "z" ? S(u, dy, d + v, block) : S(d + v, dy, u, block));
+    const box = (u1, dy1, u2, dy2, block) => (axis === "z" ? B(u1, dy1, d, u2, dy2, d, block) : B(d, dy1, u1, d, dy2, u2, block));
+    box(-6, 1, -5, 8, main);
+    box(5, 1, 6, 8, main);
+    box(-6, 8, 6, 9, main);
+    box(-4, 9, 4, 9, accent);
+    at(-5, 9, 0, "minecraft:sea_lantern");
+    at(5, 9, 0, "minecraft:sea_lantern");
+    at(0, 10, 0, accent);
+    at(-6, 1, 0, accent);
+    at(6, 1, 0, accent);
+    for (const u of [-5, 5]) at(u, 7, 0, "minecraft:glowstone");
+  };
+  gate("z", -1, "minecraft:polished_blackstone_bricks", "minecraft:gold_block"); // N leaderboards
+  gate("x", 1, "minecraft:red_nether_brick", "minecraft:crimson_planks"); // E FFA
+  gate("x", -1, "minecraft:dark_prismarine", "minecraft:prismarine_bricks"); // W Duels
+  gate("z", 1, "minecraft:purpur_block", "minecraft:amethyst_block"); // S Practice
+
+  // ---------------------------------------------------------------------------
+  //  NORTH: Leaderboard Hall
+  // ---------------------------------------------------------------------------
+  B(-22, 0, -44, 22, 0, -24, "minecraft:polished_blackstone_bricks");
+  B(-3, 0, -44, 3, 0, -24, "minecraft:smooth_quartz");
+  // Back wall with three boards.
+  B(-23, 1, -43, 23, 14, -43, "minecraft:polished_blackstone_bricks");
+  B(-23, 14, -43, 23, 14, -43, "minecraft:gold_block");
+  for (let x = -23; x <= 23; x += 2) S(x, 15, -43, "minecraft:polished_blackstone_bricks");
+  const board = (x1, x2, top, frame) => {
+    B(x1 - 1, 2, -42, x2 + 1, top + 1, -42, frame);
+    B(x1, 3, -42, x2, top, -42, "minecraft:black_concrete");
+  };
+  board(-6, 6, 13, "minecraft:gold_block"); // Top Elo
+  board(-20, -9, 12, "minecraft:diamond_block"); // Top Kills
+  board(10, 21, 12, "minecraft:emerald_block"); // Most Playtime
+  // Podium #2 #1 #3.
+  B(-1, 1, -32, 1, 3, -30, "minecraft:gold_block");
+  B(-6, 1, -32, -4, 2, -30, "minecraft:iron_block");
+  B(4, 1, -32, 6, 1, -30, "minecraft:waxed_copper");
+  S(0, 1, -29, "minecraft:polished_blackstone_bricks");
+  // Hall pillars with lights.
+  for (const x of [-22, -12, 12, 22]) {
+    B(x, 1, -40, x, 9, -40, "minecraft:quartz_pillar");
+    S(x, 10, -40, "minecraft:sea_lantern");
+    S(x, 11, -40, "minecraft:end_rod");
+  }
+  for (const x of [-16, -8, 8, 16]) lampPost(x, -26);
+
+  // ---------------------------------------------------------------------------
+  //  EAST: Free For All wing (crimson)
+  // ---------------------------------------------------------------------------
+  p.grid(c.x + 24, c.z - 14, c.x + 44, c.z + 14, y, y, (x, z) => ((x + z) & 1 ? "minecraft:red_nether_brick" : "minecraft:crimson_planks"));
+  B(24, 0, -3, 44, 0, 3, "minecraft:polished_blackstone_bricks");
+  B(44, 1, -12, 44, 12, 12, "minecraft:red_nether_brick");
+  B(43, 2, -9, 43, 11, 9, "minecraft:polished_blackstone_bricks");
+  B(43, 3, -8, 43, 10, 8, "minecraft:black_concrete");
+  // Map pedestals (one per FFA map).
+  const pedestal = (x, z, base, top) => {
+    B(x - 1, 1, z - 1, x + 1, 1, z + 1, base);
+    S(x, 2, z, top);
+  };
+  pedestal(38, -9, "minecraft:smooth_sandstone", "minecraft:gold_block");
+  pedestal(38, 0, "minecraft:moss_block", persistent("minecraft:azalea_leaves_flowered"));
+  pedestal(38, 9, "minecraft:nether_brick", "minecraft:crying_obsidian");
+  // NPC ring + lights.
+  p.ring(c.x + 31, c.z, y, y, 2, 2, "minecraft:red_concrete");
+  for (const z of [-12, 12]) for (const x of [27, 35, 41]) lampPost(x, z, "minecraft:shroomlight");
+
+  // ---------------------------------------------------------------------------
+  //  WEST: Duels wing (prismarine)
+  // ---------------------------------------------------------------------------
+  p.grid(c.x - 44, c.z - 14, c.x - 24, c.z + 14, y, y, (x, z) => ((x + z) & 1 ? "minecraft:prismarine_bricks" : "minecraft:warped_planks"));
+  B(-44, 0, -3, -24, 0, 3, "minecraft:polished_blackstone_bricks");
+  B(-44, 1, -16, -44, 12, 16, "minecraft:dark_prismarine");
+  for (const [z1, z2] of [[-15, -2], [2, 15]]) {
+    B(-43, 2, z1, -43, 12, z2, "minecraft:prismarine_bricks");
+    B(-43, 3, z1 + 1, -43, 11, z2 - 1, "minecraft:black_concrete");
+  }
+  pedestal(-38, 0, "minecraft:dark_prismarine", "minecraft:sea_lantern");
+  p.ring(c.x - 30, c.z, y, y, 2, 2, "minecraft:light_blue_concrete");
+  for (const z of [-12, 12]) for (const x of [-27, -35, -41]) lampPost(x, z, "minecraft:sea_lantern");
+
+  // ---------------------------------------------------------------------------
+  //  SOUTH: Practice wing (purpur / netherite) with a giant boss statue
+  // ---------------------------------------------------------------------------
+  p.grid(c.x - 16, c.z + 24, c.x + 16, c.z + 44, y, y, (x, z) => ((x + z) & 1 ? "minecraft:purpur_block" : "minecraft:polished_blackstone_bricks"));
+  B(-3, 0, 24, 3, 0, 44, "minecraft:smooth_quartz");
+  p.ring(c.x, c.z + 30, y, y, 2, 2, "minecraft:purple_concrete");
+  // Statue (3x scale humanoid, faces north towards the plaza).
+  const SZ = 41;
+  B(-3, 1, SZ - 1, -1, 6, SZ + 1, "minecraft:netherite_block"); // legs
+  B(1, 1, SZ - 1, 3, 6, SZ + 1, "minecraft:netherite_block");
+  B(-3, 7, SZ - 1, 3, 13, SZ + 1, "minecraft:netherite_block"); // body
+  B(-3, 10, SZ - 2, 3, 10, SZ - 2, "minecraft:gold_block"); // belt / chest plate trim
+  B(-6, 7, SZ - 1, -4, 13, SZ + 1, "minecraft:netherite_block"); // arms
+  B(4, 7, SZ - 1, 6, 13, SZ + 1, "minecraft:netherite_block");
+  B(-3, 14, SZ - 1, 3, 18, SZ + 2, "minecraft:blackstone"); // head
+  B(-2, 16, SZ - 2, -1, 16, SZ - 2, "minecraft:crying_obsidian"); // eyes
+  B(1, 16, SZ - 2, 2, 16, SZ - 2, "minecraft:crying_obsidian");
+  B(5, 3, SZ - 3, 5, 6, SZ - 3, "minecraft:polished_blackstone_wall"); // sword grip
+  B(5, 1, SZ - 3, 5, 2, SZ - 3, "minecraft:polished_blackstone_bricks");
+  B(4, 7, SZ - 3, 6, 7, SZ - 3, "minecraft:gold_block"); // guard
+  B(5, 8, SZ - 3, 5, 15, SZ - 3, "minecraft:diamond_block"); // blade
+  for (const x of [-12, 12]) {
+    B(x - 1, 1, 37, x + 1, 1, 39, "minecraft:polished_blackstone_bricks");
+    B(x, 2, 38, x, 3, 38, "minecraft:crying_obsidian");
+    S(x, 4, 38, "minecraft:soul_lantern");
+  }
+  for (const x of [-15, -8, 8, 15]) lampPost(x, 26, "minecraft:soul_lantern");
+
+  // ---------------------------------------------------------------------------
+  //  NE: rank info (tier ladder pillars)
+  // ---------------------------------------------------------------------------
+  B(24, 0, -44, 44, 0, -24, "minecraft:polished_tuff");
+  LADDER.forEach((col, i) => {
+    const x = 26 + i * 2;
+    B(x, 1, -35, x + 1, 1 + i, -34, `minecraft:${col}_concrete`);
+    B(x, 2 + i, -35, x + 1, 2 + i, -34, "minecraft:sea_lantern");
+  });
+
+  // ---------------------------------------------------------------------------
+  //  NW: rules board + reading garden
+  // ---------------------------------------------------------------------------
+  B(-44, 0, -44, -24, 0, -24, "minecraft:polished_tuff");
+  B(-38, 1, -44, -25, 11, -44, "minecraft:tuff_bricks");
+  B(-37, 2, -43, -26, 10, -43, "minecraft:black_concrete");
+  for (const x of [-38, -32, -26]) B(x, 1, -30, x, 1, -29, "minecraft:bookshelf");
+
+  // ---------------------------------------------------------------------------
+  //  SE / SW gardens with cherry trees
+  // ---------------------------------------------------------------------------
+  /** @type {[number, number][]} */
+  const trunks = [];
+  const tree = (x, z) => {
+    trunks.push([x, z]);
+    B(x - 2, 5, z - 2, x + 2, 6, z + 2, persistent("minecraft:cherry_leaves"));
+    B(x - 1, 7, z - 1, x + 1, 7, z + 1, persistent("minecraft:cherry_leaves"));
+    B(x, 1, z, x, 6, z, "minecraft:cherry_log"); // trunk last, so it cuts through the leaves
+  };
+  for (const sx of [-1, 1]) {
+    B(sx * 24, 0, 24, sx * 44, 0, 44, "minecraft:grass_block");
+    B(sx * 26, 0, 26, sx * 42, 0, 26, "minecraft:moss_block");
+    tree(sx * 30, 30);
+    tree(sx * 39, 37);
+    tree(sx * 33, 41);
+    for (let i = 0; i < 18; i++) {
+      const x = sx * (25 + Math.floor(r() * 18));
+      const z = 25 + Math.floor(r() * 18);
+      const v = r();
+      if (trunks.some(([tx, tz]) => Math.abs(tx - x) <= 1 && Math.abs(tz - z) <= 1)) continue;
+      S(x, 1, z, v < 0.4 ? "minecraft:poppy" : v < 0.8 ? "minecraft:dandelion" : persistent("minecraft:azalea_leaves_flowered"));
+    }
+    for (const z of [28, 36]) lampPost(sx * 25, z);
+  }
+
+  // ---------------------------------------------------------------------------
+  //  Perimeter: battlement wall, corner towers, invisible barrier above
+  // ---------------------------------------------------------------------------
+  W(-R, 1, -R, R, 4, R, "minecraft:polished_blackstone_bricks");
+  W(-R, 5, -R, R, 5, R, "minecraft:chiseled_quartz_block");
+  for (let i = -R; i <= R; i += 2) {
+    for (const [x, z] of [[i, -R], [i, R], [-R, i], [R, i]]) S(x, 6, z, "minecraft:polished_blackstone_bricks");
+  }
+  for (let i = -R + 3; i <= R - 3; i += 6) {
+    for (const [x, z] of [[i, -R], [i, R], [-R, i], [R, i]]) S(x, 3, z, "minecraft:sea_lantern");
+  }
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const x = sx * (R - 3);
+    const z = sz * (R - 3);
+    B(x - 3, 1, z - 3, x + 3, 12, z + 3, "minecraft:polished_blackstone_bricks");
+    B(x - 3, 13, z - 3, x + 3, 13, z + 3, "minecraft:chiseled_quartz_block");
+    for (const [cx, cz] of [[-3, -3], [-3, 3], [3, -3], [3, 3], [0, -3], [0, 3], [-3, 0], [3, 0]]) S(x + cx, 14, z + cz, "minecraft:polished_blackstone_bricks");
+    S(x, 14, z, "minecraft:sea_lantern");
+    S(x, 15, z, "minecraft:end_rod");
+    for (const dy of [4, 8]) {
+      S(x - sx * 3, dy, z, "minecraft:glowstone");
+      S(x, dy, z - sz * 3, "minecraft:glowstone");
+    }
+  }
+  W(-R, 7, -R, R, 22, R, BARRIER);
+  return p;
+}
+
+export function lobbyBoundsV2(c) {
+  const r = LOBBY2_R + 4;
+  return { min: { x: c.x - r, y: c.y - 6, z: c.z - r }, max: { x: c.x + r, y: c.y + 30, z: c.z + r } };
+}
