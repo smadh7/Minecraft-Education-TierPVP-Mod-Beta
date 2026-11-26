@@ -1,0 +1,248 @@
+// =============================================================================
+//  Menus (server-ui forms): Duels, FFA, profile, leaderboards, help/settings.
+// =============================================================================
+import { world } from "@minecraft/server";
+import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
+import { CONFIG } from "./config.js";
+import { KITS, FFA_KITS, getKit } from "./kits.js";
+import { MAPS, MAP_IDS } from "./maps.js";
+import { session } from "./state.js";
+import { showForm, msg, kd } from "./util.js";
+import { profileOf, topByElo, topByKills, topByKit, rankPosition, save, findProfileByName } from "./data.js";
+import { tierForElo, tierLabel, tierBadge, nextTier, TIERS } from "./tiers.js";
+import { joinFfa, ffaCount } from "./ffa.js";
+import { joinQueue, leaveQueue, queueSize, sendRequest, pendingFor, acceptRequest, denyRequest, isBusy, activeDuelCount } from "./duels.js";
+
+export async function openLobbyMenu(player, action) {
+  switch (action) {
+    case "duels":
+      return duelMenu(player);
+    case "ffa":
+      return ffaMenu(player);
+    case "rejoin": {
+      const s = session(player);
+      if (s.lastFfa) joinFfa(player, s.lastFfa.mapId, s.lastFfa.kitId);
+      return;
+    }
+    case "profile":
+      return profileMenu(player);
+    case "leave":
+      return leaveQueue(player);
+    case "help":
+      return helpMenu(player);
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Shared pickers
+// ---------------------------------------------------------------------------
+/** @returns {Promise<string|undefined>} kit id */
+export async function pickKit(player, titleText, kits = KITS, extra = (k) => "") {
+  const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode.");
+  for (const k of kits) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${extra(k)}\n§8${k.desc.slice(0, 38)}`, k.icon);
+  const res = await showForm(player, form);
+  if (!res || res.canceled || res.selection === undefined) return undefined;
+  return kits[res.selection].id;
+}
+
+/** @returns {Promise<string|undefined>} map id or "random" */
+export async function pickMap(player, titleText, withRandom = true, extra = (id) => "") {
+  const ids = withRandom ? ["random", ...MAP_IDS] : MAP_IDS;
+  const form = new ActionFormData().title(titleText);
+  for (const id of ids) {
+    if (id === "random") form.button("§0Random map\n§8Any of the 3 arenas", "textures/items/compass_item");
+    else form.button(`§0${MAPS[id].name}${extra(id)}\n§8${MAPS[id].desc.slice(0, 40)}`, MAPS[id].icon);
+  }
+  const res = await showForm(player, form);
+  if (!res || res.canceled || res.selection === undefined) return undefined;
+  return ids[res.selection];
+}
+
+// ---------------------------------------------------------------------------
+//  Duels
+// ---------------------------------------------------------------------------
+export async function duelMenu(player) {
+  const s = session(player);
+  const pending = pendingFor(player);
+  const form = new ActionFormData()
+    .title("§l§bDuels")
+    .body(`§7Duel wins are worth §a1.2x§7 Elo. Active duels: §f${activeDuelCount()}`)
+    .button("§0Ranked Queue\n§8Random opponent near your Elo", "textures/items/diamond_sword")
+    .button("§0Challenge a Player\n§8Pick who, kit and map", "textures/items/name_tag")
+    .button(`§0Pending Requests §8(${pending.length})\n§8Accept or deny`, "textures/items/paper");
+  if (s.queueKit) form.button(`§cLeave Queue\n§8${getKit(s.queueKit)?.name}`, "textures/items/dye_powder_red");
+  const res = await showForm(player, form);
+  if (!res || res.canceled) return;
+  if (res.selection === 0) {
+    const kit = await pickKit(player, "§lRanked Queue", KITS, (k) => (queueSize(k.id) > 0 ? ` §2(${queueSize(k.id)} queued)` : ""));
+    if (kit) joinQueue(player, kit);
+  } else if (res.selection === 1) {
+    await challengeMenu(player);
+  } else if (res.selection === 2) {
+    await requestsMenu(player);
+  } else if (res.selection === 3) {
+    leaveQueue(player);
+  }
+}
+
+export async function challengeMenu(player, target = undefined) {
+  if (!target) {
+    const others = world.getAllPlayers().filter((p) => p.id !== player.id);
+    if (others.length === 0) return msg(player, "§cNobody else is online.");
+    const form = new ActionFormData().title("§lChallenge").body("§7Who do you want to fight?");
+    for (const o of others) {
+      const t = tierForElo(profileOf(o).elo);
+      form.button(`${tierBadge(t)} §0${o.name}\n§8${isBusy(o) ? "§cBusy" : "§2Available"} §8| ${profileOf(o).elo} Elo`);
+    }
+    const res = await showForm(player, form);
+    if (!res || res.canceled || res.selection === undefined) return;
+    target = others[res.selection];
+  }
+  const kit = await pickKit(player, `§lDuel ${target.name}`);
+  if (!kit) return;
+  const map = getKit(kit)?.rules.sumo ? "random" : await pickMap(player, "§lPick a map");
+  if (!map) return;
+  sendRequest(player, target, kit, map);
+}
+
+async function requestsMenu(player) {
+  const pending = pendingFor(player);
+  if (pending.length === 0) return msg(player, "§7No pending duel requests.");
+  const form = new ActionFormData().title("§lDuel Requests");
+  for (const r of pending) form.button(`§0${r.fromName}\n§8${getKit(r.kitId)?.name} | ${r.mapId === "random" ? "Random" : MAPS[r.mapId].name}`);
+  const res = await showForm(player, form);
+  if (!res || res.canceled || res.selection === undefined) return;
+  const req = pending[res.selection];
+  const confirm = new MessageFormData()
+    .title(`§l${req.fromName}`)
+    .body(`§f${req.fromName} §7wants a §f${getKit(req.kitId)?.name} §7duel.`)
+    .button1("§aAccept")
+    .button2("§cDeny");
+  const c = await showForm(player, confirm);
+  if (!c || c.canceled) return;
+  if (c.selection === 0) acceptRequest(player, req.fromName);
+  else denyRequest(player, req.fromName);
+}
+
+// ---------------------------------------------------------------------------
+//  FFA
+// ---------------------------------------------------------------------------
+export async function ffaMenu(player) {
+  const map = await pickMap(player, "§l§aFree For All", false, (id) => ` §2(${ffaCount(id)} playing)`);
+  if (!map) return;
+  const preferred = FFA_KITS.filter((k) => k.rules.preferMap === map);
+  const rest = FFA_KITS.filter((k) => k.rules.preferMap !== map);
+  const ordered = [...preferred, ...rest];
+  const kit = await pickKit(player, `§l${MAPS[map].name} FFA`, ordered, (k) => (k.rules.preferMap === map ? " §2*" : ""));
+  if (!kit) return;
+  joinFfa(player, map, kit);
+}
+
+// ---------------------------------------------------------------------------
+//  Profile & leaderboards
+// ---------------------------------------------------------------------------
+export function profileText(p) {
+  const t = tierForElo(p.elo);
+  const nt = nextTier(p.elo);
+  const lines = [
+    `§fTier: ${tierLabel(t)}`,
+    `§fElo: §e${p.elo} §7(peak ${p.peak}) §8| §fRank: §e#${rankPosition(p)}`,
+    nt ? `§7Next: ${nt.tier.color}${nt.tier.id} §7in §e${nt.needed} §7Elo` : "§6Top tier reached!",
+    "",
+    `§fKills §a${p.kills} §8| §fDeaths §c${p.deaths} §8| §fK/D §e${kd(p.kills, p.deaths)}`,
+    `§fDuels §a${p.wins}W §c${p.losses}L §8| §fStreak §e${p.streak} §7(best ${p.bestStreak})`,
+    "",
+    "§6Per-kit tiers:",
+  ];
+  const played = KITS.filter((k) => p.kits[k.id]?.g > 0);
+  if (played.length === 0) lines.push("§7  Play some rated fights!");
+  for (const k of played) {
+    const ks = p.kits[k.id];
+    lines.push(`  ${tierBadge(tierForElo(ks.e))} §f${k.name} §7- ${ks.e} §8(${ks.w}W/${ks.l}L, ${ks.k}K/${ks.d}D)`);
+  }
+  return lines.join("\n");
+}
+
+export async function profileMenu(player) {
+  const p = profileOf(player);
+  const form = new ActionFormData()
+    .title(`§l${player.name}`)
+    .body(profileText(p))
+    .button("§0Top Elo\n§8Overall leaderboard", "textures/items/nether_star")
+    .button("§0Top Kills", "textures/items/iron_sword")
+    .button("§0Kit Leaderboards\n§8Best player per kit", "textures/items/book_enchanted")
+    .button("§0Look up a player", "textures/items/name_tag")
+    .button("§0Tier Ladder", "textures/items/emerald");
+  const res = await showForm(player, form);
+  if (!res || res.canceled) return;
+  if (res.selection === 0) return listForm(player, "§lTop Elo", topByElo(), (q) => `${tierBadge(tierForElo(q.elo))} §f${q.name} §7- §e${q.elo}`);
+  if (res.selection === 1) return listForm(player, "§lTop Kills", topByKills(), (q) => `§f${q.name} §7- §b${q.kills} kills §8(K/D ${kd(q.kills, q.deaths)})`);
+  if (res.selection === 2) {
+    const kit = await pickKit(player, "§lKit Leaderboard");
+    if (!kit) return;
+    return listForm(player, `§l${getKit(kit).name} Top`, topByKit(kit), (q) => `${tierBadge(tierForElo(q.kits[kit].e))} §f${q.name} §7- §e${q.kits[kit].e}`);
+  }
+  if (res.selection === 3) {
+    const others = world.getAllPlayers();
+    const form2 = new ActionFormData().title("§lPlayers");
+    for (const o of others) form2.button(`§0${o.name}`);
+    const r2 = await showForm(player, form2);
+    if (!r2 || r2.canceled || r2.selection === undefined) return;
+    return showProfileOf(player, others[r2.selection].name);
+  }
+  if (res.selection === 4) return tierLadderForm(player);
+}
+
+export async function showProfileOf(viewer, name) {
+  const p = findProfileByName(name);
+  if (!p) return msg(viewer, `§cNo profile found for '${name}'.`);
+  await showForm(viewer, new ActionFormData().title(`§l${p.name}`).body(profileText(p)).button("§0Close"));
+}
+
+async function listForm(player, titleText, list, fmt) {
+  const body = list.length === 0 ? "§7Nobody here yet." : list.map((q, i) => `§7#${i + 1} ${fmt(q)}`).join("\n");
+  await showForm(player, new ActionFormData().title(titleText).body(body).button("§0Close"));
+}
+
+export async function tierLadderForm(player) {
+  const lines = TIERS.map((t) => `${t.color}§l${t.id}§r ${t.color}${t.title} §7- ${t.min}+ Elo`);
+  lines.push(`§7Unranked - below ${TIERS[TIERS.length - 1].min}`, "", "§fLT5 and above earn a title over your head and in chat.", `§fFFA kills: §a${CONFIG.elo.multipliers.ffa}x§f, duel wins: §a${CONFIG.elo.multipliers.duel}x§f.`, "§fDeaths cost a bit less than kills give.");
+  await showForm(player, new ActionFormData().title("§lTier Ladder").body(lines.join("\n")).button("§0Close"));
+}
+
+// ---------------------------------------------------------------------------
+//  Help & settings
+// ---------------------------------------------------------------------------
+export async function helpMenu(player) {
+  const p = profileOf(player);
+  const body = [
+    "§6§lCommands",
+    "§e/duel <player> [kit] [map] §7- challenge someone",
+    "§e/accept [player] §7/ §e/deny §7- answer a challenge",
+    "§e/queue <kit> §7- ranked queue (random opponent)",
+    "§e/ffa [map] [kit] §7- join Free For All",
+    "§e/spawn §7- back to spawn (forfeits duels)",
+    "§e/stats [player] §7/ §e/leaderboard [kit] §7/ §e/tiers",
+    "§e/c <message> §7- chat with your tier tag",
+    "",
+    "§6§lAttribute swapping",
+    "§7Like Java: switch hotbar slot and hit within ~1 tick.",
+    "§7The hit uses the §fdamage§7 of the item you came FROM,",
+    "§7but the §fenchants/abilities§7 of the item you swapped TO",
+    "§7(e.g. sword > Breach mace). Hold the first item long enough",
+    "§7to charge it (sword 0.65s, axe 1s). Mis-timed swaps hit weaker.",
+  ].join("\n");
+  const form = new ActionFormData()
+    .title("§lHelp & Settings")
+    .body(body)
+    .button(`§0Swap hints: ${p.settings.hints ? "§2ON" : "§4OFF"}\n§8Action-bar note when a swap lands`)
+    .button("§0Tier Ladder")
+    .button("§0Close");
+  const res = await showForm(player, form);
+  if (!res || res.canceled) return;
+  if (res.selection === 0) {
+    p.settings.hints = !p.settings.hints;
+    save(p);
+    msg(player, `§7Attribute swap hints ${p.settings.hints ? "§aenabled" : "§cdisabled"}§7.`);
+  } else if (res.selection === 1) await tierLadderForm(player);
+}

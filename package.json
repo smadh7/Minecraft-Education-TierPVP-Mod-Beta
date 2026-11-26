@@ -1,0 +1,20 @@
+{
+  "name": "tierpvp-education",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Java-style PvP tier server (FFA + Duels, Elo tiers HT1-LT5) for Minecraft Education 26.32 / Bedrock script API (stable only).",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --import ./tests/register.mjs --test \"tests/*.test.mjs\"",
+    "validate": "node tools/validate.mjs",
+    "build": "node tools/build.mjs",
+    "check": "npm run validate && npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "@minecraft/server": "2.6.0",
+    "@minecraft/server-ui": "2.0.0",
+    "@minecraft/vanilla-data": "^1.26.32",
+    "typescript": "^5.6.0"
+  }
+}

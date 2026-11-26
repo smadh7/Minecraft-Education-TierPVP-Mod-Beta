@@ -1,0 +1,135 @@
+// =============================================================================
+//  Giving kits and lobby items.
+// =============================================================================
+import { ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
+import { cmd } from "./util.js";
+import { session } from "./state.js";
+import { getKit } from "./kits.js";
+
+/** Build an ItemStack with optional enchantments / custom name. */
+export function makeItem(id, count = 1, ench = undefined, name = undefined) {
+  const stack = new ItemStack(id, count);
+  if (name) stack.nameTag = name;
+  if (ench) {
+    const comp = stack.getComponent("minecraft:enchantable");
+    if (comp) {
+      for (const [eid, lvl] of Object.entries(ench)) {
+        try {
+          const type = EnchantmentTypes.get(eid);
+          if (!type) continue;
+          comp.addEnchantment({ type, level: Math.min(lvl, type.maxLevel) });
+        } catch {
+          // Incompatible enchant for this item — skip silently.
+        }
+      }
+    }
+  }
+  return stack;
+}
+
+/** Wipe inventory, armor, effects, fire; full health & food. */
+export function resetPlayer(player, gameMode = GameMode.Survival) {
+  try {
+    player.getComponent("minecraft:inventory")?.container?.clearAll();
+    const eq = player.getComponent("minecraft:equippable");
+    if (eq) for (const slot of [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet, EquipmentSlot.Offhand]) eq.setEquipment(slot, undefined);
+  } catch {}
+  try {
+    for (const e of player.getEffects()) player.removeEffect(e.typeId);
+  } catch {}
+  try {
+    player.extinguishFire(false);
+  } catch {}
+  heal(player);
+  try {
+    if (player.getGameMode() !== gameMode && !player.hasTag("tpvp_admin")) player.setGameMode(gameMode);
+  } catch {}
+  cmd("clear @s", player); // also clears the cursor slot
+}
+
+export function heal(player) {
+  try {
+    player.getComponent("minecraft:health")?.resetToMaxValue();
+  } catch {}
+  cmd("effect @s saturation 1 255 true", player);
+}
+
+/** Give a kit. Returns false if the kit doesn't exist. */
+export function applyKit(player, kitId) {
+  const kit = getKit(kitId);
+  if (!kit) return false;
+  resetPlayer(player, GameMode.Survival);
+  const inv = player.getComponent("minecraft:inventory")?.container;
+  const eq = player.getComponent("minecraft:equippable");
+
+  if (kit.armor && eq) {
+    const map = { head: EquipmentSlot.Head, chest: EquipmentSlot.Chest, legs: EquipmentSlot.Legs, feet: EquipmentSlot.Feet };
+    for (const [k, slot] of Object.entries(map)) {
+      const a = kit.armor[k];
+      if (a) eq.setEquipment(slot, makeItem(a.id, 1, a.ench));
+    }
+  }
+  if (kit.offhand && eq) eq.setEquipment(EquipmentSlot.Offhand, makeItem(kit.offhand.id, kit.offhand.count ?? 1, kit.offhand.ench));
+
+  for (const item of kit.items) {
+    if (item.data !== undefined) {
+      // Potions: aux data value via /replaceitem (stable API has no potion constructor).
+      const slotArg = item.slot < 9 ? `slot.hotbar ${item.slot}` : `slot.inventory ${item.slot - 9}`;
+      cmd(`replaceitem entity @s ${slotArg} ${item.id} ${item.count} ${item.data}`, player);
+      continue;
+    }
+    try {
+      inv?.setItem(item.slot, makeItem(item.id, item.count, item.ench, item.name));
+    } catch (e) {
+      console.warn(`[TierPvP] kit ${kit.id}: cannot create ${item.id}: ${e}`);
+    }
+  }
+  for (const e of kit.effects ?? []) {
+    try {
+      player.addEffect(e.id, e.dur, { amplifier: e.amp, showParticles: false });
+    } catch {}
+  }
+  try {
+    player.selectedSlotIndex = 0;
+  } catch {}
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+//  Lobby hotbar
+// ---------------------------------------------------------------------------
+export const LOBBY_ITEMS = {
+  duels: { slot: 0, id: "minecraft:diamond_sword", name: "§b§lDuels §r§7(use)" },
+  ffa: { slot: 1, id: "minecraft:iron_axe", name: "§a§lFree For All §r§7(use)" },
+  rejoin: { slot: 2, id: "minecraft:compass", name: "§e§lRejoin FFA §r§7(use)" },
+  profile: { slot: 4, id: "minecraft:nether_star", name: "§6§lProfile & Leaderboards §r§7(use)" },
+  leave: { slot: 7, id: "minecraft:red_dye", name: "§c§lLeave Queue §r§7(use)" },
+  help: { slot: 8, id: "minecraft:book", name: "§f§lHelp & Settings §r§7(use)" },
+};
+
+/** Map an item name back to a lobby menu action. */
+export function lobbyActionFor(itemStack) {
+  if (!itemStack?.nameTag) return undefined;
+  for (const [action, def] of Object.entries(LOBBY_ITEMS)) if (def.name === itemStack.nameTag && def.id === itemStack.typeId) return action;
+  return undefined;
+}
+
+export function giveLobbyItems(player) {
+  resetPlayer(player, GameMode.Adventure);
+  const inv = player.getComponent("minecraft:inventory")?.container;
+  if (!inv) return;
+  const s = session(player);
+  for (const [action, def] of Object.entries(LOBBY_ITEMS)) {
+    if (action === "rejoin" && !s.lastFfa) continue;
+    if (action === "leave" && !s.queueKit) continue;
+    const stack = new ItemStack(def.id, 1);
+    stack.nameTag = def.name;
+    stack.lockMode = ItemLockMode.slot;
+    stack.keepOnDeath = true;
+    if (action === "rejoin" && s.lastFfa) stack.setLore([`§7${s.lastFfa.kitId} @ ${s.lastFfa.mapId}`]);
+    inv.setItem(def.slot, stack);
+  }
+  try {
+    player.selectedSlotIndex = 0;
+  } catch {}
+}

@@ -1,0 +1,52 @@
+// =============================================================================
+//  In-memory player sessions (where a player is and what they're doing).
+//  Not persisted: on reload / rejoin everybody is safely returned to spawn.
+// =============================================================================
+
+/**
+ * @typedef {object} SwapTrack
+ * @property {number} slot
+ * @property {string|undefined} item
+ * @property {number} heldSince
+ * @property {number} swapTick        tick of the last hotbar change
+ * @property {string|undefined} swapFrom
+ * @property {number} swapFromHeld    ticks the previous item was held
+ * @property {number} consumedSwap    swapTick already used for a swap-hit
+ *
+ * @typedef {object} Session
+ * @property {"lobby"|"ffa"|"duel"} mode
+ * @property {string} [arenaId]
+ * @property {string} [kitId]
+ * @property {number} [duelId]
+ * @property {number} protectedUntil
+ * @property {{mapId:string, kitId:string}} [lastFfa]
+ * @property {string} [queueKit]
+ * @property {number} [queueSince]
+ * @property {{id:string, name:string, tick:number}} [lastAttacker]
+ * @property {SwapTrack} swap
+ * @property {number} lastMenuTick
+ * @property {number} [lastChatTick]
+ */
+
+/** @type {Map<string, Session>} */
+export const sessions = new Map();
+
+/** @returns {Session} */
+export function session(playerOrId) {
+  const id = typeof playerOrId === "string" ? playerOrId : playerOrId.id;
+  let s = sessions.get(id);
+  if (!s) {
+    s = {
+      mode: "lobby",
+      protectedUntil: 0,
+      swap: { slot: -1, item: undefined, heldSince: 0, swapTick: -100, swapFrom: undefined, swapFromHeld: 0, consumedSwap: -1 },
+      lastMenuTick: 0,
+    };
+    sessions.set(id, s);
+  }
+  return s;
+}
+
+export function dropSession(id) {
+  sessions.delete(id);
+}

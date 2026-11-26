@@ -1,0 +1,112 @@
+// Static validation of the add-on (runs in Node, no game needed):
+//  * manifests parse, UUIDs are unique, dependencies line up
+//  * every item / enchantment / effect used by kits exists in vanilla 1.26.32
+//  * every block id referenced in map / lobby code exists
+//  * every relative import in the scripts resolves
+import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
+import { join, dirname, resolve } from "node:path";
+import { MinecraftItemTypes, MinecraftBlockTypes, MinecraftEnchantmentTypes, MinecraftEffectTypes } from "@minecraft/vanilla-data";
+import { KITS } from "../packs/TierPVP_BP/scripts/kits.js";
+
+const root = resolve(dirname(new URL(import.meta.url).pathname), "..");
+const errors = [];
+const ok = (m) => console.log(`  ok  ${m}`);
+const err = (m) => errors.push(m);
+
+const items = new Set(Object.values(MinecraftItemTypes));
+const blocks = new Set(Object.values(MinecraftBlockTypes));
+const enchants = new Set(Object.values(MinecraftEnchantmentTypes).map((e) => e.replace("minecraft:", "")));
+const effects = new Set(Object.values(MinecraftEffectTypes).map((e) => e.replace("minecraft:", "")));
+
+// ---- manifests -----------------------------------------------------------------
+const packs = readdirSync(join(root, "packs")).filter((d) => existsSync(join(root, "packs", d, "manifest.json")));
+const uuids = new Map();
+const headers = new Map();
+for (const p of packs) {
+  const m = JSON.parse(readFileSync(join(root, "packs", p, "manifest.json"), "utf8"));
+  headers.set(m.header.uuid, p);
+  for (const u of [m.header.uuid, ...m.modules.map((x) => x.uuid)]) {
+    if (uuids.has(u)) err(`duplicate uuid ${u} in ${p} and ${uuids.get(u)}`);
+    uuids.set(u, p);
+  }
+  for (const mod of m.modules) {
+    if (mod.type === "script" && !existsSync(join(root, "packs", p, mod.entry))) err(`${p}: script entry ${mod.entry} missing`);
+  }
+  ok(`manifest ${p} (${m.modules.map((x) => x.type).join(", ")})`);
+}
+for (const p of packs) {
+  const m = JSON.parse(readFileSync(join(root, "packs", p, "manifest.json"), "utf8"));
+  for (const d of m.dependencies ?? []) {
+    if (d.uuid && !headers.has(d.uuid)) err(`${p}: depends on unknown pack ${d.uuid}`);
+    if (d.module_name === "@minecraft/server" && p === "TierPVP_BP" && d.version !== "2.6.0") err(`${p}: main pack must stay on stable @minecraft/server 2.6.0`);
+  }
+}
+
+// ---- kits ---------------------------------------------------------------------
+if (KITS.length !== 20) err(`expected 20 kits, found ${KITS.length}`);
+const kitIds = new Set();
+for (const k of KITS) {
+  if (kitIds.has(k.id)) err(`duplicate kit id ${k.id}`);
+  kitIds.add(k.id);
+  const slots = new Set();
+  const all = [...k.items];
+  for (const a of Object.values(k.armor ?? {})) all.push({ ...a, slot: -1 });
+  if (k.offhand) all.push({ ...k.offhand, slot: -2 });
+  for (const it of all) {
+    if (!items.has(it.id)) err(`kit ${k.id}: unknown item ${it.id}`);
+    for (const e of Object.keys(it.ench ?? {})) if (!enchants.has(e)) err(`kit ${k.id}: unknown enchantment ${e}`);
+    if (it.slot >= 0) {
+      if (it.slot > 35) err(`kit ${k.id}: slot ${it.slot} out of range`);
+      if (slots.has(it.slot)) err(`kit ${k.id}: slot ${it.slot} used twice`);
+      slots.add(it.slot);
+    }
+    if (it.data !== undefined && (it.data < 0 || it.data > 46)) err(`kit ${k.id}: bad potion data ${it.data}`);
+  }
+  for (const e of k.effects ?? []) if (!effects.has(e.id)) err(`kit ${k.id}: unknown effect ${e.id}`);
+}
+ok(`${KITS.length} kits, all items/enchants/effects exist in vanilla 1.26.32`);
+
+// ---- block ids in scripts ------------------------------------------------------
+const scriptsDir = join(root, "packs", "TierPVP_BP", "scripts");
+const files = readdirSync(scriptsDir).filter((f) => f.endsWith(".js"));
+let blockRefs = 0;
+for (const f of ["maps.js", "protection.js"]) {
+  const src = readFileSync(join(scriptsDir, f), "utf8");
+  for (const m of src.matchAll(/(getComponent\()?"minecraft:([a-z_]+)"/g)) {
+    if (m[1]) continue; // component ids, not blocks
+    const id = `minecraft:${m[2]}`;
+    if (["minecraft:item", "minecraft:xp_orb", "minecraft:end_crystal", "minecraft:mushroom_stew", "minecraft:golden_apple"].includes(id)) continue;
+    blockRefs++;
+    if (!blocks.has(id)) err(`${f}: unknown block ${id}`);
+  }
+  // template ids like `minecraft:${kind}_log`
+  for (const kind of ["oak", "spruce"]) for (const suf of ["_log", "_leaves"]) if (!blocks.has(`minecraft:${kind}${suf}`)) err(`unknown block minecraft:${kind}${suf}`);
+  for (const col of ["red", "orange", "magenta", "purple", "light_blue", "cyan", "lime", "green", "yellow", "white"]) if (!blocks.has(`minecraft:${col}_concrete`)) err(`unknown block ${col}_concrete`);
+}
+ok(`${blockRefs} block references valid`);
+
+// ---- lobby items ------------------------------------------------------------
+const kitapply = readFileSync(join(scriptsDir, "kitapply.js"), "utf8");
+for (const m of kitapply.matchAll(/id: "(minecraft:[a-z_]+)"/g)) if (!items.has(m[1])) err(`lobby item ${m[1]} unknown`);
+ok("lobby items valid");
+
+// ---- imports -----------------------------------------------------------------
+for (const f of files) {
+  const src = readFileSync(join(scriptsDir, f), "utf8");
+  for (const m of src.matchAll(/from "(\.[^"]+)"|import "(\.[^"]+)"/g)) {
+    const rel = m[1] ?? m[2];
+    const target = join(scriptsDir, rel);
+    if (!existsSync(target) || !statSync(target).isFile()) err(`${f}: import ${rel} does not resolve`);
+  }
+  for (const m of src.matchAll(/from "(@minecraft\/[^"]+)"/g)) {
+    if (!["@minecraft/server", "@minecraft/server-ui"].includes(m[1])) err(`${f}: unexpected module ${m[1]}`);
+  }
+}
+ok(`${files.length} script files, imports resolve, only stable modules used`);
+
+if (errors.length) {
+  console.error(`\n${errors.length} problem(s):`);
+  for (const e of errors) console.error(`  - ${e}`);
+  process.exit(1);
+}
+console.log("\nValidation passed.");

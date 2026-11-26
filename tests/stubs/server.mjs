@@ -1,0 +1,19 @@
+// Minimal stand-in for @minecraft/server so pure-ish modules can be imported in Node.
+export const world = { getDimension: () => ({}), getAllPlayers: () => [], getDynamicPropertyIds: () => [], getDynamicProperty: () => undefined, setDynamicProperty: () => {}, scoreboard: {} };
+export const system = { currentTick: 0, run: (f) => f(), runTimeout: () => 0, runInterval: () => 0, runJob: () => 0, waitTicks: async () => {} };
+export class Player {}
+export class BlockVolume { constructor(a, b) { this.a = a; this.b = b; } }
+export const BlockPermutation = { resolve: (id) => ({ id }) };
+export const DisplaySlotId = { BelowName: "BelowName", Sidebar: "Sidebar", List: "List" };
+export const ObjectiveSortOrder = { Ascending: 0, Descending: 1 };
+export const CustomCommandParamType = { Boolean: "Boolean", Integer: "Integer", Float: "Float", String: "String", EntitySelector: "EntitySelector", PlayerSelector: "PlayerSelector", Location: "Location", BlockType: "BlockType", ItemType: "ItemType", Enum: "Enum" };
+export const CustomCommandStatus = { Success: 0, Failure: 1 };
+export const CommandPermissionLevel = { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 };
+export const GameMode = { Adventure: "Adventure", Survival: "Survival", Creative: "Creative", Spectator: "Spectator" };
+export const InputPermissionCategory = { Movement: 2 };
+export const EntityDamageCause = new Proxy({}, { get: (_t, p) => String(p) });
+export const EquipmentSlot = { Head: "Head", Chest: "Chest", Legs: "Legs", Feet: "Feet", Offhand: "Offhand", Mainhand: "Mainhand" };
+export const ItemLockMode = { inventory: "inventory", none: "none", slot: "slot" };
+export class ItemStack {}
+export const EnchantmentTypes = { get: () => undefined };
+export const WeatherType = { Clear: "Clear" };

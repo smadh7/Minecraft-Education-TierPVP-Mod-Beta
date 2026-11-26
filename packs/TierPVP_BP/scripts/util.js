@@ -1,0 +1,136 @@
+// =============================================================================
+//  Shared helpers.
+// =============================================================================
+import { world, system, Player } from "@minecraft/server";
+import { FormCancelationReason } from "@minecraft/server-ui";
+import { CONFIG } from "./config.js";
+
+export const dim = () => world.getDimension(CONFIG.world.dimension);
+export const now = () => system.currentTick;
+
+export const PREFIX = "§8[§6Tier§ePvP§8]§r ";
+
+/** Run a command, never throw. Returns true on success. */
+export function cmd(command, source = undefined) {
+  try {
+    const r = (source ?? dim()).runCommand(command);
+    return (r?.successCount ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function msg(player, text) {
+  try {
+    player.sendMessage(PREFIX + text);
+  } catch {}
+}
+
+export function broadcast(text) {
+  try {
+    world.sendMessage(PREFIX + text);
+  } catch {}
+}
+
+export function actionbar(player, text) {
+  try {
+    player.onScreenDisplay.setActionBar(text);
+  } catch {}
+}
+
+export function title(player, main, sub = "", fadeIn = 0, stay = 20, fadeOut = 5) {
+  try {
+    player.onScreenDisplay.setTitle(main, { subtitle: sub, fadeInDuration: fadeIn, stayDuration: stay, fadeOutDuration: fadeOut });
+  } catch {}
+}
+
+export function sound(player, id, pitch = 1, volume = 1) {
+  try {
+    player.playSound(id, { pitch, volume });
+  } catch {}
+}
+
+/** @returns {Player|undefined} */
+export function playerById(id) {
+  return world.getAllPlayers().find((p) => p.id === id);
+}
+
+/** Case-insensitive lookup by name (exact match first, then prefix). */
+export function playerByName(name) {
+  const all = world.getAllPlayers();
+  const n = name.toLowerCase().replace(/^@/, "").replace(/"/g, "");
+  return all.find((p) => p.name.toLowerCase() === n) ?? all.find((p) => p.name.toLowerCase().startsWith(n));
+}
+
+export function isValid(entity) {
+  try {
+    return !!entity && entity.isValid;
+  } catch {
+    return false;
+  }
+}
+
+export const center = (v) => ({ x: Math.floor(v.x) + 0.5, y: v.y, z: Math.floor(v.z) + 0.5 });
+export const key = (x, y, z) => `${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`;
+export const dist2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
+
+export function teleport(player, loc, facing = undefined) {
+  try {
+    player.teleport(loc, { dimension: dim(), facingLocation: facing, keepVelocity: false });
+  } catch {}
+}
+
+/** Seeded RNG (mulberry32) — map decoration is deterministic per seed. */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+/** Admins = operators or players tagged `tpvp_admin`. */
+export function isAdmin(player) {
+  try {
+    if (player.hasTag(`${CONFIG.ns}_admin`)) return true;
+    return player.playerPermissionLevel >= 2; // Operator
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Show a server-ui form, retrying while the player has chat / another screen
+ * open (common when the menu is opened from a /command).
+ * @template T
+ * @param {Player} player
+ * @param {{show:(p:Player)=>Promise<T>}} form
+ * @returns {Promise<T|undefined>}
+ */
+export async function showForm(player, form, attempts = 40) {
+  for (let i = 0; i < attempts; i++) {
+    if (!isValid(player)) return undefined;
+    const res = /** @type {any} */ (await form.show(player));
+    if (res?.canceled && res.cancelationReason === FormCancelationReason.UserBusy) {
+      await system.waitTicks(5);
+      continue;
+    }
+    return res;
+  }
+  return undefined;
+}
+
+export function fmtDelta(n) {
+  return n >= 0 ? `§a+${n}` : `§c${n}`;
+}
+
+export function kd(k, d) {
+  return d === 0 ? k.toFixed(2) : (k / d).toFixed(2);
+}

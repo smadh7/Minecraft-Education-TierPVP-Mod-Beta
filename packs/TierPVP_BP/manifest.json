@@ -1,0 +1,33 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Tier PvP (Behavior) §7v1.0.0",
+    "description": "Java-style PvP tier server: FFA + Duels, Elo tiers HT1-LT5, 20 kits, 3 maps, attribute swapping. Stable Script API only (no Beta APIs).",
+    "uuid": "45b946c6-7ca0-47b1-95bd-fac28171b4f9",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 26, 0]
+  },
+  "modules": [
+    {
+      "type": "data",
+      "uuid": "724f4b1b-2f01-4f11-a95a-6ca18a500ae0",
+      "version": [1, 0, 0]
+    },
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "06aaa87e-3ae3-47e6-a723-1c6c9d81504f",
+      "version": [1, 0, 0],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "2.6.0" },
+    { "module_name": "@minecraft/server-ui", "version": "2.0.0" },
+    { "uuid": "cb2280e4-0454-4803-86be-bff206d6ac9d", "version": [1, 0, 0] }
+  ],
+  "metadata": {
+    "authors": ["smadh7"],
+    "product_type": "addon"
+  }
+}
