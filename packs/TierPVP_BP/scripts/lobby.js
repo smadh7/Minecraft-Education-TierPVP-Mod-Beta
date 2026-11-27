@@ -15,6 +15,8 @@ import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
 import { LOBBY2_NPCS, LOBBY2_PODIUMS, podiumSkin } from "./lobbymap.js";
 import { KITS } from "./kits.js";
 import { overheadTag, isAdminName, displayBadge } from "./titles.js";
+import { titleTag } from "./cosmetics.js";
+import { dynHolders, onDynamicChange } from "./titlefx.js";
 import { playtimeSeconds, topByPlaytime } from "./playtime.js";
 import { fmtDuration } from "./format.js";
 import { DIFFICULTIES, DIFFICULTY_IDS } from "./practicedefs.js";
@@ -57,6 +59,11 @@ export function sendToLobby(player, silent = false) {
 }
 
 let rainbowPhase = 0;
+// V2.4: a dynamic title (#1-#3 Elo, Veteran) changed hands.
+onDynamicChange(() => {
+  updateAllNameTags();
+  requestLeaderboardRefresh();
+});
 
 /** Tier tag above the head (admins: animated rainbow ADMIN line on top). */
 export function updateNameTag(player) {
@@ -66,7 +73,9 @@ export function updateNameTag(player) {
     const base = overheadTag(player.name, tierOf(p), rainbowPhase);
     // V2.3: minigame events add a line above the name (bounty, cosmic...).
     const extra = tagLineOf(player.id);
-    const tag = extra ? `${extra}\n${base}` : base;
+    // V2.4: the equipped title gets its own small line above the tier line.
+    const tt = titleTag(p, dynHolders());
+    const tag = [extra, tt ? `§8«${tt}§8»` : "", base].filter(Boolean).join("\n");
     if (player.nameTag !== tag) player.nameTag = tag;
   } catch {}
   syncScores(player);
@@ -105,11 +114,17 @@ export function setLobbyCounters(c) {
 const SEP = "§8------------------------";
 const medal = (i) => (i === 0 ? "§6#1" : i === 1 ? "§f#2" : i === 2 ? "§c#3" : `§7#${i + 1}`);
 
+/** V2.4: equipped title after a name on the boards (" §8[Title]" or ""). */
+function boardTitle(p) {
+  const tt = titleTag(p, dynHolders());
+  return tt ? ` §8[${tt}§8]` : "";
+}
+
 function eloLines() {
   const lines = ["§6§lTOP ELO §r§7(Overall)", SEP];
   const top = topByElo();
   if (top.length === 0) lines.push("§7No ranked fights yet!");
-  top.forEach((p, i) => lines.push(`${medal(i)} ${displayBadge(p.name, tierOf(p))} §f${p.name} §7- §e${p.elo}`));
+  top.forEach((p, i) => lines.push(`${medal(i)} ${displayBadge(p.name, tierOf(p))} §f${p.name}${boardTitle(p)} §7- §e${p.elo}`));
   lines.push(SEP, "§7Updates live");
   return lines.join("\n");
 }
@@ -145,7 +160,10 @@ function holoText(id) {
       const lines = ["§a§lMOST PLAYTIME", SEP];
       const top = topByPlaytime();
       if (top.length === 0) lines.push("§7Nobody yet!");
-      top.forEach((e, i) => lines.push(`${medal(i)} §f${e.name} §7- §a${fmtDuration(e.seconds)}`));
+      top.forEach((e, i) => {
+        const prof = allProfiles().find((q) => q.id === e.id);
+        lines.push(`${medal(i)} §f${e.name}${prof ? boardTitle(prof) : ""} §7- §a${fmtDuration(e.seconds)}`);
+      });
       return lines.join("\n");
     }
     case "tiers": {
@@ -336,6 +354,7 @@ export function refreshNpcs() {
   for (const e of existing) {
     try {
       if (e.hasTag(PODIUM_TAG)) continue; // podium mannequins: refreshPodiums()
+      if (e.hasTag("tpvp_flash")) continue; // V2.4 Victory Flash preview stand-in (flash.js removes it)
       if (!LOBBY2_NPCS.some((n) => e.hasTag(`${NPC_TAG}_${n.id}`))) e.remove();
     } catch {}
   }

@@ -407,6 +407,7 @@ async function previewImport(player, g) {
     ...conflicts.slice(0, 8).map((i) => `§7  ${i.incoming.name}: here §f${i.existing?.elo} Elo/${i.existing?.games ?? 0} games§7, import §f${i.incoming.elo} Elo/${i.incoming.games} games`),
     conflicts.length > 8 ? `§7  ...and ${conflicts.length - 8} more` : "",
     `§7Playtime: ${plan.counts.playtime} player(s) get more time (the larger value is kept, never lowered).`,
+    plan.counts.unlocks ? `§7Quests / titles / flashes: ${plan.counts.unlocks} kept player(s) get unlocks merged in (union - nothing removed, stats untouched).` : "",
     "",
     "§7Arenas, maps and this world's other settings are not touched.",
     ...(v.warnings ?? []).slice(0, 6).map((w) => `§8${w}`),
@@ -429,12 +430,12 @@ async function previewImport(player, g) {
   /** @type {any} */
   const policy = POLICIES[typeof pi === "number" ? pi : 0]?.id ?? "skip";
   const final = T.planImport(exp, destination(), { policy, eloCfg: CONFIG.elo });
-  const writes = final.items.filter((i) => i.action === "new" || i.action === "fill" || i.action === "replace").length;
+  const writes = final.items.filter((i) => i.action === "new" || i.action === "fill" || i.action === "replace" || i.unlocks).length;
   const c = await showForm(
     player,
     new MessageFormData()
       .title("§lConfirm import")
-      .body(`§fWrite §e${writes}§f profile(s): ${final.counts.new} new, ${final.counts.fill} filled, ${final.counts.replace} replaced. ${final.counts.keep} kept as they are here.\n§fPlaytime raised for ${final.counts.playtime}.${withSettings && st ? "\n§fServer settings: imported." : ""}\n\n§7A backup ('Before last import') is saved first.`)
+      .body(`§fWrite §e${writes}§f profile(s): ${final.counts.new} new, ${final.counts.fill} filled, ${final.counts.replace} replaced. ${final.counts.keep} kept as they are here${final.counts.unlocks ? ` (${final.counts.unlocks} get V2.4 unlocks merged)` : ""}.\n§fPlaytime raised for ${final.counts.playtime}.${withSettings && st ? "\n§fServer settings: imported." : ""}\n\n§7A backup ('Before last import') is saved first.`)
       .button1("§2Import")
       .button2("§0Cancel")
   );
@@ -470,7 +471,7 @@ export function applyImport(by, exp, plan, withSettings) {
   for (const item of plan.items) {
     const p = T.profileToWrite(item, exp.id, new Date(t).toISOString());
     if (p) {
-      if (item.action === "new") p.imp.created = true;
+      if (item.action === "new" && p.imp) p.imp.created = true;
       importProfile(p);
       written++;
     }

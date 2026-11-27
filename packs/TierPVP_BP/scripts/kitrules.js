@@ -1,6 +1,8 @@
 // =============================================================================
 //  Kit mechanics added in V2.1:
-//   * Mace kit elytra budget (anti-running): ~20 s of gliding per life.
+//   * Mace kit elytra (V2.4 variants): PERMA ELY repaired, FIREWORKS wears
+//     out after ~25 s of flight (restored by legit kills), NO ELY none.
+//     The old ~20 s budget (enforceElytra) stays for any other elytra kit.
 //   * Animal kits: spawn-egg ownership, owner safety, kill credit, cleanup.
 //   * Trapper: a block journal so every block a Trapper places or mines is
 //     restored when the Trapper's life in that arena ends (death, /spawn,
@@ -70,6 +72,46 @@ function enforceElytra(player, s) {
   } catch {}
 }
 
+/**
+ * V2.4 FIREWORKS variant: durability that must remain after `glideTicks` of
+ * gliding so a FULL elytra lasts `seconds` of continuous flight.
+ * Real numbers: vanilla elytra max durability 432, -1 per second of gliding,
+ * unusable at 1 left -> 431 usable points. 431 / 25 s = 17.24 per second in
+ * total (vanilla's 1 + 16.24 from the script). Like the old budget this only
+ * ever LOWERS durability, so vanilla wear is part of the total, not added
+ * on top of it.
+ */
+export function fireworkAllowedLeft(glideTicks, maxDurability = 432, seconds = CONFIG.v24.mace.fireworksFlightSeconds) {
+  const perSecond = (maxDurability - 1) / seconds;
+  const used = Math.ceil((Math.max(0, glideTicks) / 20) * perSecond - 1e-9);
+  return Math.max(1, maxDurability - used);
+}
+
+/** PERMA ELY: repair once this much wear has built up (rare re-equips). */
+export const PERMA_REPAIR_AT = 60;
+
+function wearElytra(player, s, variant) {
+  try {
+    const eq = player.getComponent("minecraft:equippable");
+    const chest = eq?.getEquipment(EquipmentSlot.Chest);
+    if (chest?.typeId !== "minecraft:elytra") return;
+    const dur = chest.getComponent("minecraft:durability");
+    if (!dur) return;
+    if (variant === "perma") {
+      if (dur.damage >= PERMA_REPAIR_AT) {
+        dur.damage = 0;
+        eq.setEquipment(EquipmentSlot.Chest, chest);
+      }
+      return;
+    }
+    const allowed = fireworkAllowedLeft(s.glideTicks ?? 0, dur.maxDurability);
+    if (dur.maxDurability - dur.damage > allowed) {
+      dur.damage = dur.maxDurability - allowed;
+      eq.setEquipment(EquipmentSlot.Chest, chest);
+    }
+  } catch {}
+}
+
 system.runInterval(() => {
   for (const p of world.getAllPlayers()) {
     const kit = activeKit(p);
@@ -80,7 +122,11 @@ system.runInterval(() => {
       gliding = p.isGliding;
     } catch {}
     if (gliding) s.glideTicks = (s.glideTicks ?? 0) + 4;
-    enforceElytra(p, s);
+    if (kit.rules.maceVariants) {
+      // V2.4 variants (s.maceVariant is set by applyKit from the profile).
+      const v = s.maceVariant ?? CONFIG.v24.mace.defaultVariant;
+      if (v === "perma" || v === "fireworks") wearElytra(p, s, v);
+    } else enforceElytra(p, s);
   }
 }, 4);
 
@@ -316,12 +362,35 @@ export function repairBoxFor(z, arena) {
 }
 
 /** Queue a blueprint repair for one ended Trapper life. */
+// -----------------------------------------------------------------------------
+//  V2.4: fresh blocks / liquids of OTHER living players (bucket bug part 2)
+// -----------------------------------------------------------------------------
+/**
+ * protection.js registers its placed-block tracker here (no import cycle).
+ * guard(key, arenaId, exceptOwnerId) -> true if a living player (other than
+ * the Trapper whose life ended) placed something there recently: the
+ * Trapper cleanup / blueprint repair must not delete it.
+ * liquids(arenaId, exceptOwnerId) -> those players' fresh liquid sources.
+ * @type {{guard:(k:string, a:string, o?:string)=>boolean, liquids:(a:string, o?:string)=>{x:number,y:number,z:number}[]} | undefined}
+ */
+let placedGuard;
+export function setPlacedGuard(g) {
+  placedGuard = g;
+}
+function guarded(k, arenaId, exceptOwner) {
+  try {
+    return !!placedGuard?.guard(k, arenaId, exceptOwner);
+  } catch {
+    return false;
+  }
+}
+
 function queueRepair(z) {
   const arena = arenaById(z.a);
   if (!arena) return;
   const box = repairBoxFor(z, arena);
   if (!box) return;
-  repairQueue.push({ a: z.a, min: box.min, max: box.max });
+  repairQueue.push({ a: z.a, min: box.min, max: box.max, o: z.o });
   journalDirty = true;
 }
 
@@ -381,6 +450,7 @@ function* repairJob(r, done) {
         const k = key(x, y, z);
         if (trapperKeeps(k)) continue;
         if (live.some((b) => inBox(b, x, y, z))) continue;
+        if (guarded(k, r.a, r.o)) continue; // V2.4: another living player's fresh block / liquid
         let block;
         try {
           block = d.getBlock({ x, y, z });
@@ -562,7 +632,7 @@ function endedZone(z) {
   const arena = arenaById(z.a);
   const box = arena && padBox(z, K.trapperRepairPad, innerBounds(arena));
   if (box) {
-    const job = { a: z.a, min: box.min, max: box.max };
+    const job = { a: z.a, min: box.min, max: box.max, o: z.o };
     let ok = false;
     try {
       ok = cleanLiquids(job);
@@ -643,6 +713,18 @@ function cleanLiquids(r) {
     live.push(j);
     liveAt.set(k, j);
   }
+  // V2.4 bucket fix: liquids other LIVING players just placed with a bucket
+  // (not journaled - they are not Trappers) count as "live" too, so a
+  // Trapper dying nearby never deletes them (or their flow).
+  try {
+    for (const c of placedGuard?.liquids(r.a, r.o) ?? []) {
+      const k = key(c.x, c.y, c.z);
+      if (liveAt.has(k)) continue;
+      const e = { x: c.x, y: c.y, z: c.z, o: ["placer"], l: "placer" };
+      live.push(e);
+      liveAt.set(k, e);
+    }
+  } catch {}
   const area = (r.max.x - r.min.x + 1) * (r.max.z - r.min.z + 1);
   const step = Math.max(1, Math.floor(32768 / Math.max(1, area)));
   let bp;
@@ -730,6 +812,52 @@ export function trackTrapperBucket(ownerId, arenaId, c) {
   };
   system.run(check);
   system.runTimeout(check, 4);
+}
+
+/** Blocks with gravity a Trapper can place (V2.4: sand). */
+export const GRAVITY_BLOCKS = new Set(["minecraft:sand", "minecraft:red_sand", "minecraft:gravel"]);
+const FALL_CHECKS = [2, 6, 12, 25, 50, 100];
+
+/**
+ * V2.4 sand: a placed gravity block may fall. The cells of the column below
+ * are remembered as they are now; whenever one of them later turns into the
+ * falling block, that cell is journaled with its ORIGINAL state, so the
+ * restore removes the sand where it landed (not just where it was placed).
+ * @returns {{x:number,y:number,z:number}[]} the column that is watched
+ */
+export function trackFallingBlock(ownerId, arenaId, loc) {
+  const d = dim();
+  const arena = arenaById(arenaId);
+  const bottom = arena ? arena.floorY - K.trapperDigDepth : loc.y - 40;
+  const col = [];
+  for (let y = loc.y - 1; y >= bottom && col.length < 48; y--) {
+    const c = { x: loc.x, y, z: loc.z };
+    let b;
+    try {
+      b = d.getBlock(c);
+    } catch {}
+    if (!b) break;
+    col.push({ loc: c, perm: b.permutation, id: b.typeId });
+    if (!b.isAir && !b.isLiquid && !/grass|fern|flower|torch|snow_layer|vine|bush|sapling/.test(b.typeId)) break; // it cannot fall further
+  }
+  const check = () => {
+    for (const cd of col) {
+      try {
+        const b = d.getBlock(cd.loc);
+        if (!b || !GRAVITY_BLOCKS.has(b.typeId) || GRAVITY_BLOCKS.has(cd.id)) continue;
+        const k = key(cd.loc.x, cd.loc.y, cd.loc.z);
+        if (zones.has(zoneKey(ownerId, arenaId))) {
+          if (!journal.get(k)?.o.includes(ownerId)) journalChange(ownerId, arenaId, cd.loc, cd.perm);
+          cd.id = b.typeId;
+        } else if (!trapperKeeps(k)) {
+          d.setBlockPermutation(cd.loc, cd.perm); // their life already ended
+          cd.id = cd.perm?.type?.id ?? cd.id;
+        }
+      } catch {}
+    }
+  };
+  for (const t of FALL_CHECKS) system.runTimeout(check, t);
+  return col.map((c) => c.loc);
 }
 
 /**
@@ -859,6 +987,28 @@ export function bucketTarget(block, face) {
   } catch {
     return undefined;
   }
+}
+
+/** Blocks a water bucket waterlogs instead of filling the cell in front (V2.4). */
+const WATERLOGGABLE = /stairs|_slab|fence|_wall$|leaves|trapdoor|glass_pane|iron_bars|chain|lantern|scaffolding|_sign|ladder|coral|kelp|seagrass|lightning_rod|campfire|hopper|cauldron|copper_grate|dripleaf|_door$/;
+
+/**
+ * Every cell an emptied bucket may fill (V2.4): the clicked block when it is
+ * replaceable (plants...) or - for water - waterloggable, and the cell in
+ * front of the clicked face. The first entry is the most likely one.
+ * @returns {{x:number,y:number,z:number}[]}
+ */
+export function bucketCandidates(block, face, bucketId = "minecraft:water_bucket") {
+  const out = [];
+  try {
+    const t = block.typeId;
+    if (REPLACEABLE.test(t)) return [block.location];
+    const water = bucketId === "minecraft:water_bucket";
+    const front = bucketTarget(block, face);
+    if (water && WATERLOGGABLE.test(t)) out.push({ x: block.x, y: block.y, z: block.z });
+    if (front) out.push(front);
+  } catch {}
+  return out;
 }
 
 /** Why this player can't empty a bucket here (undefined = allowed). */

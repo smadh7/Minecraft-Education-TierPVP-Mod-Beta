@@ -36,6 +36,13 @@
  * @property {number} [hudSlot]      V2.2: hotbar slot seen by the HUD loop (item-name popup detection)
  * @property {number} [hudShownTick] V2.2: last tick the stats line was sent
  * @property {number} [formsOpen]    V2.2: server forms currently open for this player
+ * @property {string} [maceVariant]  V2.4: Mace variant of the kit given last (perma | fireworks | noely)
+ * @property {number[]} [lifeKillTicks] V2.4: ticks of the kills in this arena life (quests: chains / streaks)
+ * @property {number} [flashUntil]   V2.4: inside a Victory Flash until this tick (protected, frozen)
+ * @property {{kitId:string, variant?:string, since:number}} [layoutEdit] V2.4: kit layout editor open
+ * @property {number} [titleBusyUntil] V2.4: a real title is on screen until this tick (quest tracker waits)
+ * @property {string} [questHud]     V2.4: last quest tracker text sent
+ * @property {number} [questHudTick] V2.4: tick it was sent
  */
 
 /** @type {Map<string, Session>} */

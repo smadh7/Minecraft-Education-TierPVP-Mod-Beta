@@ -6,6 +6,38 @@ import { cmd } from "./util.js";
 import { session } from "./state.js";
 import { getKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
 import { CONFIG } from "./config.js";
+import { profileOf } from "./data.js";
+import { variantItems, hasVariants, maceVariantOf, layoutKey, resolveSlots, effectsToKeep } from "./loadout.js";
+import { eventOwnsEffect } from "./eventhooks.js";
+
+/** V2.4: called with the player right before their inventory is wiped (the layout editor saves first). */
+const beforeResetFns = [];
+export function onBeforeInventoryReset(fn) {
+  beforeResetFns.push(fn);
+}
+function runBeforeReset(player) {
+  for (const fn of beforeResetFns) {
+    try {
+      fn(player);
+    } catch (e) {
+      console.warn(`[TierPvP] before-reset hook: ${e}`);
+    }
+  }
+}
+
+/**
+ * Game mode a player gets. V2.4 bucket fix: before, EVERY player with the
+ * admin build-mode tag kept their current mode, so an admin who came from
+ * the lobby (Adventure) fought in Adventure mode - where Bedrock rejects
+ * every block and bucket placement server-side (the liquid shows for one
+ * tick, then vanishes and the bucket comes back). Now only an admin who is
+ * actually in Creative (building) is left alone.
+ */
+export function shouldSetGameMode(current, wanted, isAdminTagged) {
+  if (current === wanted) return false;
+  if (isAdminTagged && current === GameMode.Creative) return false;
+  return true;
+}
 
 /** Durability left on a freshly handed-out elytra: N seconds of gliding (+1, it stops at 1). */
 export function elytraDurabilityLeft() {
@@ -49,6 +81,7 @@ export function makeItem(id, count = 1, ench = undefined, name = undefined, extr
 
 /** Wipe inventory, armor, effects, fire; full health & food. */
 export function resetPlayer(player, gameMode = GameMode.Survival) {
+  runBeforeReset(player);
   try {
     player.getComponent("minecraft:inventory")?.container?.clearAll();
     const eq = player.getComponent("minecraft:equippable");
@@ -62,9 +95,18 @@ export function resetPlayer(player, gameMode = GameMode.Survival) {
   } catch {}
   heal(player);
   try {
-    if (player.getGameMode() !== gameMode && !player.hasTag("tpvp_admin")) player.setGameMode(gameMode);
+    if (shouldSetGameMode(player.getGameMode(), gameMode, player.hasTag("tpvp_admin"))) player.setGameMode(gameMode);
   } catch {}
   cmd("clear @s", player); // also clears the cursor slot
+}
+
+/** Effects to carry over a kill refill (see loadout.js effectsToKeep). */
+function snapshotEffects(player, kit) {
+  let list = [];
+  try {
+    list = player.getEffects().map((e) => ({ id: e.typeId, duration: e.duration, amplifier: e.amplifier }));
+  } catch {}
+  return effectsToKeep(list, { kitEffects: (kit.effects ?? []).map((e) => e.id), eventOwned: (id) => eventOwnsEffect(player, id) });
 }
 
 export function heal(player) {
@@ -80,13 +122,28 @@ export function heal(player) {
  * @param {"ffa"|"duel"|"practice"} [opts.mode] items limited to other modes are skipped
  * @param {boolean} [opts.keepGlide] keep the elytra flight already used (farmed kill)
  * @param {string} [opts.animal] Animal kit: which mob's spawn eggs (defaults to the player's saved choice)
+ * @param {boolean} [opts.keepEffects] V2.4 kill refill: potion effects keep their exact remaining time
  */
 export function applyKit(player, kitId, opts = {}) {
   const kit = getKit(kitId);
   if (!kit) return false;
+  // V2.4: snapshot effects BEFORE the reset wipes them (kill refills only).
+  const keep = opts.keepEffects ? snapshotEffects(player, kit) : [];
   resetPlayer(player, GameMode.Survival);
   const s = session(player);
   if (!opts.keepGlide) s.glideTicks = 0; // fresh elytra budget for this life / after a legit kill
+  // V2.4: Mace variant + the player's own layout for this kit.
+  let profile;
+  try {
+    profile = profileOf(player);
+  } catch {}
+  const variant = hasVariants(kit) ? maceVariantOf(profile) : undefined;
+  s.maceVariant = variant;
+  const items = variantItems(kit, variant);
+  const eggSlot = 1;
+  const defaultSlots = [...new Set([...items.map((i) => i.slot), ...(kit.rules.animal ? [eggSlot] : [])])];
+  const slotOf = resolveSlots(defaultSlots, profile?.layouts?.[layoutKey(kit.id, variant)]);
+  const to = (slot) => slotOf.get(slot) ?? slot;
   const inv = player.getComponent("minecraft:inventory")?.container;
   const eq = player.getComponent("minecraft:equippable");
 
@@ -99,16 +156,17 @@ export function applyKit(player, kitId, opts = {}) {
   }
   if (kit.offhand && eq) eq.setEquipment(EquipmentSlot.Offhand, makeItem(kit.offhand.id, kit.offhand.count ?? 1, kit.offhand.ench));
 
-  for (const item of kit.items) {
+  for (const item of items) {
     if (item.modes && opts.mode && !item.modes.includes(opts.mode)) continue;
+    const slot = to(item.slot);
     if (item.data !== undefined) {
       // Potions: aux data value via /replaceitem (stable API has no potion constructor).
-      const slotArg = item.slot < 9 ? `slot.hotbar ${item.slot}` : `slot.inventory ${item.slot - 9}`;
+      const slotArg = slot < 9 ? `slot.hotbar ${slot}` : `slot.inventory ${slot - 9}`;
       cmd(`replaceitem entity @s ${slotArg} ${item.id} ${item.count} ${item.data}`, player);
       continue;
     }
     try {
-      inv?.setItem(item.slot, makeItem(item.id, item.count, item.ench, item.name, item));
+      inv?.setItem(slot, makeItem(item.id, item.count, item.ench, item.name, item));
     } catch (e) {
       console.warn(`[TierPvP] kit ${kit.id}: cannot create ${item.id}: ${e}`);
     }
@@ -117,7 +175,7 @@ export function applyKit(player, kitId, opts = {}) {
     const animal = animalById(opts.animal ?? s.animal ?? DEFAULT_ANIMAL) ?? animalById(DEFAULT_ANIMAL);
     s.animal = animal.id;
     try {
-      inv?.setItem(1, makeItem(spawnEggOf(animal.id), CONFIG.kits.animalEggs, undefined, `§a${animal.name} Egg`, { lore: [`§7${animal.desc}`, "§7Your own mobs never hurt you."] }));
+      inv?.setItem(to(eggSlot), makeItem(spawnEggOf(animal.id), CONFIG.kits.animalEggs, undefined, `§a${animal.name} Egg`, { lore: [`§7${animal.desc}`, "§7Your own mobs never hurt you."] }));
     } catch (e) {
       console.warn(`[TierPvP] animal kit: cannot create ${animal.id} egg: ${e}`);
     }
@@ -125,6 +183,12 @@ export function applyKit(player, kitId, opts = {}) {
   for (const e of kit.effects ?? []) {
     try {
       player.addEffect(e.id, e.dur, { amplifier: e.amp, showParticles: false });
+    } catch {}
+  }
+  // V2.4: potion effects from before the refill, exact remaining time + level.
+  for (const e of keep) {
+    try {
+      player.addEffect(e.id, e.duration, { amplifier: e.amplifier, showParticles: true });
     } catch {}
   }
   try {
@@ -145,7 +209,7 @@ export const LOBBY_ITEMS = {
   afk: { slot: 5, id: "minecraft:cherry_sapling", name: "§d§lAFK Garden §r§7(use)" },
   hud: { slot: 6, id: "minecraft:spyglass", name: "§b§lStats HUD on/off §r§7(use)" },
   leave: { slot: 7, id: "minecraft:red_dye", name: "§c§lLeave Queue §r§7(use)" },
-  help: { slot: 8, id: "minecraft:book", name: "§f§lHelp & Settings §r§7(use)" },
+  help: { slot: 8, id: "minecraft:book", name: "§6§lQuests & Cosmetics §r§7/ §fHelp §r§7(use)" },
 };
 
 /** Map an item name back to a lobby menu action. */
@@ -201,6 +265,7 @@ export function purgeFightItems(player, deep = false) {
     if (player.hasTag("tpvp_admin") && player.getGameMode() === GameMode.Creative) return 0;
     const mode = session(player).mode;
     if (mode !== "lobby" && mode !== "afk") return 0;
+    if (session(player).layoutEdit) return 0; // V2.4: the kit layout editor's items (inventory-locked, saved on any reset)
     const inv = player.getComponent("minecraft:inventory")?.container;
     if (inv) {
       for (let i = 0; i < inv.size; i++) {

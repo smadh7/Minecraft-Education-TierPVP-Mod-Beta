@@ -25,6 +25,10 @@ import { tierOf, kitTierOf, tierBadge } from "./tiers.js";
 import { setupWorld } from "./setup.js";
 import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
 import { exportMenu, importMenu } from "./transferui.js";
+import { QUEST_IDS, questById } from "./questlogic.js";
+import { startQuestFor, cancelQuestFor, progressText, questListText } from "./quests.js";
+import { questMenu, layoutsMenu, toggleQuestHud } from "./v24ui.js";
+import { finishInventoryEdit } from "./layout.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -157,6 +161,35 @@ export function registerCommands(reg) {
   );
 
   reg.registerCommand(def("tiers", "Show the tier ladder."), playerCmd((player) => tierLadderForm(player)));
+
+  // ---- V2.4: quests + kit layouts ---------------------------------------------
+  reg.registerEnum("tpvp:questaction", ["start", "progress", "cancel", "list", "hud"]);
+  reg.registerEnum("tpvp:questid", QUEST_IDS.filter((id) => !questById(id)?.secret));
+  reg.registerCommand(
+    def("quest", "Quests: /quest (book), /quest start <id>, /quest progress, /quest cancel, /quest list, /quest hud.", {
+      opt: [P("tpvp:questaction", CustomCommandParamType.Enum), P("tpvp:questid", CustomCommandParamType.Enum)],
+    }),
+    playerCmd((player, action, id) => {
+      const p = profileOf(player);
+      if (!action) return session(player).mode === "lobby" ? questMenu(player) : msg(player, progressText(p));
+      if (action === "start") {
+        if (!id) return msg(player, `§7Quests:\n${questListText(p)}\n§7Use §e/quest start <id>§7.`);
+        return startQuestFor(player, id);
+      }
+      if (action === "cancel") return cancelQuestFor(player);
+      if (action === "list") return player.sendMessage(`§6§lQuests\n${questListText(p)}`);
+      if (action === "hud") {
+        const on = toggleQuestHud(player);
+        return msg(player, `§7Quest tracker ${on ? "§aon" : "§coff"}§7.`);
+      }
+      return player.sendMessage(progressText(p));
+    })
+  );
+  reg.registerEnum("tpvp:layoutaction", ["edit", "done"]);
+  reg.registerCommand(
+    def("layout", "Kit layout editor: /layout (menu), /layout done (save + finish the drag & drop editor).", { opt: [P("tpvp:layoutaction", CustomCommandParamType.Enum)] }),
+    playerCmd((player, action) => (action === "done" ? finishInventoryEdit(player) : layoutsMenu(player)))
+  );
 
   reg.registerCommand(def("practice", "Practice against AI opponents (never changes Elo)."), playerCmd((player) => practiceMenu(player)));
 

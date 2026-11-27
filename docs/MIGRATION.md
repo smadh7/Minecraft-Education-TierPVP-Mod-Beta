@@ -1,3 +1,37 @@
+# Upgrading to V2.4: what happens to player data
+
+**Short version:** install `TierPVP-v2.4.0.mcaddon` over v2.3.0 or v2.2.x. It uses the same pack UUIDs, version 2.4.0; remove older packs if the world still lists them. Keep using the same world. **Nothing is reset.**
+
+1. **Backup first.** On the first start, before any profile is touched, every profile is written to the backup **`pre_v2_4`** (restorable from `/admin` → Backups like the earlier ones). It is written once, only if some profile still needs the V2.4 fields.
+2. **Versioned, additive migration** (`dataVersion: 24`). Each profile gets these fields only where missing:
+
+   | Field | Default | What it is |
+   |---|---|---|
+   | `cos` | `{title:"", flash:"", titles:[], flashes:[]}` | equipped title / Victory Flash and unlocked ones |
+   | `quests` | `{active:"", prog:{}, done:[], claimed:[], started:{}}` | quest progress, completions, rewards already granted |
+   | `layouts` | `{}` | kit layouts, key `"<kit>"` or `"mace:<variant>"` → `{defaultSlot: slot}` |
+   | `secret` | `{buttons:[]}` | secret-quest progress |
+   | `mace` | *(not written until the player picks)* | Mace variant (`perma` / `fireworks` / `noely`; missing = PERMA ELY) |
+   | `settings.questHud`, `settings.watchFlashes` | missing = on | quest tracker; whether you appear in your killer's flash |
+
+   - Elo, per-kit Elo, tiers, kills, deaths, wins, streaks, practice stats, playtime, preferences, maps and the server settings are **not changed**.
+   - A field with a damaged type is kept as `legacy_<name>` and replaced by its default, never silently dropped.
+   - **Idempotent:** running it again changes nothing (tested).
+3. **Rewards repair on join.** Achievement titles (Centurion, Gladiator, Unstoppable) are granted from existing stats on the next join. A quest marked done whose reward is missing gets it once. The `claimed` list makes sure nothing is ever granted twice.
+4. **New world keys:**
+   - `tpvp:flashtmp`: only while a Victory Flash with a temporary block runs, so a restart can remove it.
+   - `tpvp:buttons`: the secret lobby buttons' positions, so they are cleaned up and moved.
+5. **Going back to v2.3.0 is safe:** it ignores the new fields and keys. Profiles keep them for when you update again.
+
+## Export / import with V2.4
+
+- **V2.4 exports** carry the new fields. **V2.3 exports still import**, and their players get the V2.4 defaults.
+- Unknown quest, title or flash ids, broken layouts and the dynamic titles (#1 Champion, Veteran…) are dropped on import. Dynamic titles always follow *this* world's leaderboard.
+- **Never a silent overwrite.** For a player who already exists here, imported **unlocks are merged** (union of titles, flashes, completed quests and secret progress; quest progress takes the higher value). The destination's own choices always win: equipped title and flash, Mace variant, layouts and active quest.
+  - This also happens when their stats are identical or kept. The preview shows "unlocks merged" for them.
+- **Repeat-safe:** importing the same export again writes nothing.
+- **Undo** puts back the `before_import` backup, which also reverts unlock merges.
+
 # Upgrading to V2.3: what happens to player data
 
 **Short version:** install `TierPVP-v2.3.0.mcaddon` over v2.2.x (same pack

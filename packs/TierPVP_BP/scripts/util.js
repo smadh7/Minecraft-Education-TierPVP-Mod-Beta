@@ -42,6 +42,19 @@ export function actionbar(player, text) {
 export function title(player, main, sub = "", fadeIn = 0, stay = 20, fadeOut = 5) {
   try {
     player.onScreenDisplay.setTitle(main, { subtitle: sub, fadeInDuration: fadeIn, stayDuration: stay, fadeOutDuration: fadeOut });
+    // V2.4: the top-right quest tracker shares the title channel - it waits
+    // until this title is gone before it draws itself again.
+    session(player).titleBusyUntil = system.currentTick + fadeIn + stay + fadeOut + 2;
+  } catch {}
+}
+
+/** V2.4 quest tracker marker (three invisible colour codes; the RP moves such titles top-right). */
+export const HUD_MARK = "§j§t§q";
+
+/** Draw / clear the top-right quest tracker (resource pack ui/hud_screen.json). */
+export function trackerTitle(player, text) {
+  try {
+    player.onScreenDisplay.setTitle(HUD_MARK + (text ?? ""), { fadeInDuration: 0, stayDuration: 200, fadeOutDuration: 0, subtitle: "" });
   } catch {}
 }
 
@@ -141,4 +154,23 @@ export function fmtDelta(n) {
 
 export function kd(k, d) {
   return d === 0 ? k.toFixed(2) : (k / d).toFixed(2);
+}
+
+/** V2.4: health as a fraction 0..1 (1 if unknown). */
+export function healthFraction(player) {
+  try {
+    const h = player.getComponent("minecraft:health");
+    return h && h.effectiveMax > 0 ? Math.max(0, Math.min(1, h.currentValue / h.effectiveMax)) : 1;
+  } catch {
+    return 1;
+  }
+}
+
+/** V2.4: type id of the item in the player's selected hotbar slot ("" if none). */
+export function heldItemId(player) {
+  try {
+    return player.getComponent("minecraft:inventory")?.container?.getItem(player.selectedSlotIndex)?.typeId ?? "";
+  } catch {
+    return "";
+  }
 }

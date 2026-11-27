@@ -19,6 +19,12 @@ import { settings } from "./settings.js";
 import { playtimeText } from "./playtime.js";
 import { displayBadge } from "./titles.js";
 import { hudEnabled, toggleHud } from "./lobby.js";
+import { v24Menu, pickMaceVariant, toggleQuestHud } from "./v24ui.js";
+import { hasVariants } from "./loadout.js";
+import { questHudOn } from "./quests.js";
+import { titleTag, equippedFlash } from "./cosmetics.js";
+import { dynHolders } from "./titlefx.js";
+import { questsOf, QUESTS } from "./questlogic.js";
 
 export async function openLobbyMenu(player, action) {
   switch (action) {
@@ -36,7 +42,8 @@ export async function openLobbyMenu(player, action) {
     case "leave":
       return leaveQueue(player);
     case "help":
-      return helpMenu(player);
+      // V2.4: the book opens the Quests & Cosmetics hub (Help & Settings is inside).
+      return v24Menu(player, () => helpMenu(player));
     case "practice":
       return practiceMenu(player);
     case "afk":
@@ -115,7 +122,12 @@ export async function pickKit(player, titleText, kits = KITS, extra = (k) => "")
     }
     const res = await showForm(player, form);
     if (!res || res.canceled || res.selection === undefined) return undefined;
-    if (res.selection < normal.length) return normal[res.selection].id;
+    if (res.selection < normal.length) {
+      const k = normal[res.selection];
+      // V2.4: the Mace kit asks for its variant (saved; Back = choose again).
+      if (hasVariants(k) && !(await pickMaceVariant(player))) continue;
+      return k.id;
+    }
     const k = pages[res.selection - normal.length];
     if (!k) return undefined;
     if (kitPage(k) === "animal") {
@@ -236,6 +248,8 @@ export function profileText(p) {
     `§fDuels §a${p.wins}W §c${p.losses}L §8| §fStreak §e${p.streak} §7(best ${p.bestStreak})`,
     `§fPlaytime §b${playtimeText(p.id)}${p.combatLogs ? ` §8| §cCombat logs ${p.combatLogs}` : ""}`,
     `§fPractice §a${p.practice?.w ?? 0}W §c${p.practice?.l ?? 0}L §8| §fBoss kills §4${p.practice?.boss ?? 0}`,
+    // V2.4: title, quests, flash
+    `§fTitle ${titleTag(p, dynHolders()) || "§8none"} §8| §fQuests §e${questsOf(p).done.length}§7/${QUESTS.length} §8| §fFlash §d${equippedFlash(p)?.name ?? "§8none"}`,
     "",
     "§6Per-kit tiers:",
   ];
@@ -311,6 +325,12 @@ export async function helpMenu(player) {
     "§e/stats [player] §7/ §e/leaderboard [kit] §7/ §e/tiers",
     "§e/c <message> §7- chat with your tier tag",
     "§e/hud §7- show / hide your stats bar (top of the screen)",
+    "§e/quest §7[start <id> | progress | cancel | hud] §7- quests",
+    "§e/layout §7[done] §7- kit layout editor",
+    "",
+    "§6§lV2.4",
+    "§7Victory Flash: §fSNEAK§7 within 2 s after a legit kill.",
+    "§7Mace variants, layouts, quests, titles: the §6Quests & Cosmetics§7 book.",
     "",
     "§6§lAttribute swapping",
     "§7Like Java: switch hotbar slot and hit within ~1 tick.",
@@ -325,6 +345,7 @@ export async function helpMenu(player) {
     .button(`§0Swap hints: ${p.settings.hints ? "§2ON" : "§4OFF"}\n§8Action-bar note when a swap lands`)
     .button(`§0Stats HUD: ${hudEnabled(player) ? "§2ON" : "§4OFF"}\n§8Rank, Elo, K/D at the top of the screen`)
     .button("§0Tier Ladder")
+    .button(`§0Quest tracker: ${questHudOn(p) ? "§2ON" : "§4OFF"}\n§8Active quest, top right of the screen`)
     .button("§0Close");
   const res = await showForm(player, form);
   if (!res || res.canceled) return;
@@ -336,6 +357,10 @@ export async function helpMenu(player) {
     const on = toggleHud(player);
     msg(player, `§7Stats HUD ${on ? "§aon" : "§coff"}§7. (Also: /hud or the spyglass in your hotbar.)`);
   } else if (res.selection === 2) await tierLadderForm(player);
+  else if (res.selection === 3) {
+    const on = toggleQuestHud(player);
+    msg(player, `§7Quest tracker ${on ? "§aon" : "§coff"}§7.`);
+  }
 }
 
 // ---------------------------------------------------------------------------

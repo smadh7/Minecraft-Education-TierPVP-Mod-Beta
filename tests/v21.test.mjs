@@ -91,14 +91,15 @@ test("every kit item and enchantment exists in vanilla 1.26.x", () => {
   }
 });
 
-test("Mace kit: elytra limited to ~20 s, density/breach maces, wind charges", () => {
+test("Mace kit (V2.4): diamond armour, elytra variants, density/breach maces, wind charges", () => {
   const mace = getKit("mace");
   const ely = mace.items.find((i) => i.id === "minecraft:elytra");
-  assert.ok(ely, "mace kit needs an elytra");
-  assert.equal(ely.durabilityLeft, -1); // = elytraDurabilityLeft() at give time
-  assert.ok(mace.rules.elytra);
-  assert.equal(CONFIG.kits.elytraSeconds, 20);
-  assert.equal(elytraDurabilityLeft(), 21); // 1 durability per second of gliding, stops at 1
+  assert.ok(ely, "mace kit needs an elytra (PERMA ELY / FIREWORKS)");
+  assert.equal(ely.durabilityLeft, undefined, "V2.4: full durability, the variant decides the wear");
+  assert.ok(mace.rules.elytra && mace.rules.maceVariants);
+  assert.equal(mace.armor.chest.id, "minecraft:diamond_chestplate");
+  assert.equal(CONFIG.kits.elytraSeconds, 20); // still used by the legacy budget helpers below
+  assert.equal(elytraDurabilityLeft(), 21);
   assert.ok(mace.items.filter((i) => i.id === "minecraft:mace").length >= 2);
 });
 

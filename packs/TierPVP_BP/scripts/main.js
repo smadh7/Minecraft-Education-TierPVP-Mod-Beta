@@ -29,8 +29,15 @@ import { msg } from "./util.js";
 import "./combat.js";
 import "./protection.js";
 import "./events.js";
+// V2.4: quests, Victory Flashes, secret buttons, lobby menus.
+import { questJoinCheck } from "./quests.js";
+import { flashJoinCleanup, flashStartupSweep, setFlashSendHome } from "./flash.js";
+import { victimHeld } from "./v24hooks.js";
+import { refreshSecretButtons } from "./buttons.js";
+import { refreshDynamicTitles } from "./titlefx.js";
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
+setFlashSendHome((p) => sendToLobby(p, true));
 
 // ---- commands (must be registered during startup) ---------------------------
 system.beforeEvents.startup.subscribe((ev) => {
@@ -54,8 +61,11 @@ function init() {
   // Builds anything missing (first run, or after a config/version change) and
   // keeps spawn loaded so the leaderboards stay alive.
   setupWorld(false);
+  flashStartupSweep(); // V2.4: a restart in the middle of a Victory Flash
   for (const p of world.getAllPlayers()) onJoin(p, true);
   system.runTimeout(() => refreshNpcs(), 100);
+  system.runTimeout(() => refreshSecretButtons(), 140);
+  system.runTimeout(() => refreshDynamicTitles(), 60);
   console.log(`[TierPvP] loaded (Script API stable). ${world.getAllPlayers().length} player(s) online.`);
 }
 world.afterEvents.worldLoad.subscribe(() => init());
@@ -71,6 +81,7 @@ function onJoin(player, reload = false) {
   try {
     player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
   } catch {}
+  flashJoinCleanup(player); // V2.4: camera / movement after a disconnect or restart mid-flash
   if (isLobbyBuilt() || inLobby(player.location)) sendToLobby(player, true);
   else {
     // V2.2: the lobby is still (re)building (first run / lobby update): they
@@ -80,6 +91,7 @@ function onJoin(player, reload = false) {
     giveLobbyItems(player);
     system.runTimeout(() => purgeFightItems(player, true), 20);
   }
+  questJoinCheck(player); // V2.4: rewards of completed quests are granted (exactly once)
   updateNameTag(player);
   if (!reload) {
     const t = tierOf(p);
@@ -94,6 +106,11 @@ function onJoin(player, reload = false) {
       p.seenV22 = true;
       save(p);
       msg(player, "§6TierPvP V2.2: §7your stats bar is now at the §ftop§7 of the screen. Hide/show it with the §bspyglass§7, §e/hud§7 or Help & Settings.");
+    }
+    if (!p.seenV24) {
+      p.seenV24 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.4: §7Mace variants, a kit §flayout editor§7, §equests§7, titles and §dVictory Flashes§7 (SNEAK right after a kill). Open the §6Quests & Cosmetics§7 book in your hotbar or type §e/quest§7.");
     }
     if (!p.seenV23) {
       p.seenV23 = true;
@@ -115,6 +132,7 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
     // pit for the next round; everything else -> back to spawn, clean.
     system.run(() => {
       if (session(player).mode === "practice" && respawnInPractice(player)) return;
+      if (victimHeld(player)) return; // V2.4: watching the killer's Victory Flash first
       sendToLobby(player, true);
     });
   }

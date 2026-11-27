@@ -10,7 +10,8 @@ import { getKit, ALL_KITS } from "./kits.js";
 import { MAPS } from "./maps.js";
 import { reserveDuelArena, releaseDuelArena } from "./arenas.js";
 import { applyKit, giveLobbyItems } from "./kitapply.js";
-import { msg, now, teleport, title, sound, actionbar, playerById, fmtDelta, isValid } from "./util.js";
+import { msg, now, teleport, title, sound, actionbar, playerById, fmtDelta, isValid, healthFraction, heldItemId } from "./util.js";
+import { emitV24, flashBusy } from "./v24hooks.js";
 import { recordResult } from "./ranking.js";
 import { sendToLobby } from "./lobby.js";
 import { profileOf } from "./data.js";
@@ -316,6 +317,12 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
     const secs = Math.max(0, Math.round((now() - duel.startTick) / 20));
     const summary = `§6Duel over §8| §a${duel.names[wi]} §7beat §c${duel.names[li]} §7in §f${kit.name} §8(${reason}, ${secs}s)`;
     for (const p of players) if (p) p.sendMessage(summary);
+    // V2.4: quests count duels won by finishing the fight (kill, knock-off,
+    // boxing hits - never forfeits / disconnects / time limits); the Victory
+    // Flash needs a real kill (the loser died).
+    const finished = reason === "kill" || reason === "knocked off" || / hits$/.test(String(reason));
+    if (w && finished) emitV24({ type: "duelWin", killer: w, mode: "duel", kitId: duel.kitId, farm: r.farm });
+    if (w && l && reason === "kill") emitV24({ type: "kill", killer: w, victim: l, mode: "duel", kitId: duel.kitId, farm: r.farm, health: healthFraction(w), weapon: heldItemId(w), where: l.location });
     if (w) {
       msg(w, `§aVictory! ${fmtDelta(r.gain)} Elo${r.farm < 1 ? " §8(reduced: repeat opponent)" : ""}`);
       title(w, "§a§lVICTORY", `${fmtDelta(r.gain)} Elo`, 0, 50, 10);
@@ -330,7 +337,12 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
   }
 
   // Send survivors home after a short celebration, then rebuild the arena.
-  system.runTimeout(() => {
+  // V2.4: a winner inside a Victory Flash goes home right after it.
+  const sendHome = (tries) => {
+    if (tries > 0 && duel.ids.some((id) => flashBusy(id))) {
+      system.runTimeout(() => sendHome(tries - 1), 10);
+      return;
+    }
     for (const id of duel.ids) {
       const p = playerById(id);
       if (!p) continue;
@@ -342,7 +354,8 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
     }
     duels.delete(duel.id);
     if (duel.arena) system.runTimeout(() => releaseDuelArena(duel.arena), 20);
-  }, 60);
+  };
+  system.runTimeout(() => sendHome(16), 60);
 }
 
 /** A duel participant died. */

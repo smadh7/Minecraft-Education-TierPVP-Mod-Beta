@@ -8,7 +8,8 @@ import { getKit } from "./kits.js";
 import { ffaArena, buildArena } from "./arenas.js";
 import { MAPS } from "./maps.js";
 import { applyKit, heal } from "./kitapply.js";
-import { msg, now, teleport, actionbar, sound, fmtDelta, dist2, isValid } from "./util.js";
+import { msg, now, teleport, actionbar, sound, fmtDelta, dist2, isValid, healthFraction, heldItemId } from "./util.js";
+import { emitV24 } from "./v24hooks.js";
 import { recordResult, recordUnratedDeath } from "./ranking.js";
 import { leaveQueue } from "./duels.js";
 import { profileOf } from "./data.js";
@@ -101,11 +102,13 @@ export function onFfaDeath(victim, killer) {
       p.sendMessage(`§c${victim.name} ${vt} §7was killed by §a${killer.name} ${kt} §8[${fmtDelta(r.gain)}§8/${fmtDelta(-r.loss)}§8]${farmNote}`);
     }
     msg(victim, `§7Killed by §f${killer.name}§7. ${fmtDelta(-r.loss)} Elo`);
+    // V2.4: quests + Victory Flash (health / weapon measured BEFORE the refill).
+    if (isValid(killer)) emitV24({ type: "kill", killer, victim, mode: "ffa", kitId: ks.kitId ?? kitId, farm: r.farm, health: healthFraction(killer), weapon: heldItemId(killer), where: victim.location });
     // Reward: full heal + kit refill, like Java FFA servers.
     if (isValid(killer)) {
       // A farmed kill (anti-farm factor 0) refills the kit but never the
       // Mace kit's elytra budget: only legitimate kills restore flight.
-      applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: r.farm <= 0 });
+      applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: r.farm <= 0, keepEffects: true });
       heal(killer);
       ks.lastAttacker = undefined;
       // (the Elo toast from ranking.js already shows +Elo; add the refill note)
@@ -117,7 +120,7 @@ export function onFfaDeath(victim, killer) {
     if (killer && rule.unrated && ks?.mode === "ffa" && ks.arenaId === vs.arenaId) {
       for (const p of ffaPlayers(vs.arenaId)) p.sendMessage(`§c${victim.name} §7was killed by §a${killer.name} §8(${rule.note ?? "event"}§8: no Elo)`);
       if (isValid(killer) && !rule.noRefill) {
-        applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: true });
+        applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: true, keepEffects: true });
         heal(killer);
       }
     }

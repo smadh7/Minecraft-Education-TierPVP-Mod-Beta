@@ -13,6 +13,8 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
   - an **/admin panel**;
   - a **playtime** tracker;
   - **rank-up effects**.
+- **V2.3:** `/export` + `/import` between worlds and 8 FFA minigame events.
+- **V2.4:** **quests** and questlines, equippable **titles** (including live #1/#2/#3 and Veteran), cosmetic **Victory Flashes**, 3 **Mace variants**, a **kit layout editor**, potion effects that survive kill refills, Trapper sand + netherrack and a real fix for the bucket bug.
 - Uses **only stable Script APIs**: `@minecraft/server` 2.6.0 and `@minecraft/server-ui` 2.0.0. It needs **no experiments**, no Beta APIs and no `graphics.pbr`.
 
 ![Colosseum](docs/maps/colosseum.png) ![Forest Ruins](docs/maps/forest.png) ![Nether Citadel](docs/maps/citadel.png)
@@ -27,12 +29,12 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.3.0.mcaddon`](releases/v2.3.0/TierPVP-v2.3.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.3.0.mcpack`](releases/v2.3.0/TierPVP_BP-v2.3.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.3.0.mcpack`](releases/v2.3.0/TierPVP_RP-v2.3.0.mcpack) | Resource pack only (needed by the BP; it also moves the stats bar to the top) |
-| [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
+| [`TierPVP-v2.4.0.mcaddon`](releases/v2.4.0/TierPVP-v2.4.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.4.0.mcpack`](releases/v2.4.0/TierPVP_BP-v2.4.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.4.0.mcpack`](releases/v2.4.0/TierPVP_RP-v2.4.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right) |
+| [`releases/v2.3.0/`](releases/v2.3.0/), [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
-**Updating from v2.2.x?** Install the v2.3.0 `.mcaddon` and open the same world: nothing is migrated or reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Updating from v2.3.0 or v2.2.x?** Install the v2.4.0 `.mcaddon` and open the same world. A `pre_v2_4` backup is written first, then the new V2.4 fields (quests, titles, flashes, layouts, Mace variant) are only *added*; nothing is reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 1. Open the file on GitHub and click **Download raw file** (the ⤓ button).
    - The file is already a proper `.mcaddon` / `.mcpack`. Don't unzip or rename it.
@@ -64,7 +66,7 @@ At spawn you get a few menu items. Use them like any item (right-click, or long-
 | Nether star | Profile, per-kit stats, leaderboards |
 | Spyglass | Show / hide your **stats bar** (rank, Elo, K/D, W/L, playtime at the top of the screen). Saved per player |
 | Red dye | Leave the queue |
-| Book | Help & Settings: swap hints and stats bar toggles |
+| Book | **V2.4 menu**: Quests, Titles, Victory Flashes, Mace Variant, Kit Layouts, Help & Settings (every page has Back) |
 | Cherry sapling | **AFK garden** (`/afk`). Inside, the clock takes you back |
 
 ### Commands
@@ -95,6 +97,8 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/export [label]` *(MADHUP)* | **V2.3.** Export all TierPvP data as a portable code (books / copy boxes / content log). Never changes the world. See [Moving data between worlds](#moving-data-between-worlds-v23) |
 | `/import` *(MADHUP)* | **V2.3.** Import an export from another world: preview, conflict choice, confirmation, backup first, undo |
 | `/event` *(MADHUP)* | **V2.3.** Minigame events: on / off, start any event now, stop the current one |
+| `/quest` | **V2.4.** Quest Book. `/quest start <id>`, `/quest progress`, `/quest cancel`, `/quest list`, `/quest hud` (tracker on / off) |
+| `/layout [edit\|done]` | **V2.4.** Kit layout editor (lobby only). `done` saves and ends drag-and-drop editing |
 
 Names with spaces need quotes: `/setelo "Some Name" 1200`. A partial name works; if several players match, a list opens.
 
@@ -282,7 +286,54 @@ Every **5–10 minutes** (random) one event starts in the **busiest FFA arena**,
 
 Event Elo uses the normal rules: no event Elo during placement, a floor of 0, and anti-farm applies. Every reward is paid at most once. On a crash or restart mid-event, the next start removes the bunker, lava, Warden and projectiles and unfreezes the Cosmic player.
 
+## Quests, titles and Victory Flashes (V2.4)
+
+Open the **book** in the lobby (or `/quest`).
+
+**Quests.** One quest is active at a time. Progress is saved in your profile and survives death, disconnects, kit changes, restarts and updates. A small tracker in the **top right** shows it; turn it off with `/quest hud`.
+
+| Line | Quests | Rewards |
+|---|---|---|
+| Starter | First Blood (1 kill), Duelist (3 duels won by kill), Sparring Partner (5 practice wins) | titles Rookie, Duelist, Sparring Partner |
+| **THE ONE WHO LEFT IT ALL BEHIND** | Shed the Weight (3 kills each within 8 s of the last), No Wasted Motion (8 FFA kills above 50% health), The Contract (a 5-kill FFA life + 3 duels won by kill) | flashes Afterimage Blitz, Severing Clash, Domain Breaker + title **Hired Killer** |
+| **CLOCKED OUT** | Clock In (15 kills), Structural Weak Point (6 axe / mace kills), Overtime (a chain of 4 kills each within 15 s + a 7-kill life) | flashes RATIO TECHNIQUE, COLLAPSE, **FOUR BLACK FLASHES** + title Overtime |
+| REDACTED | REDACTED | REDACTED |
+
+**Anti-exploit:**
+- Only rated kills count (farmed or repeat-opponent kills with no Elo don't).
+- The same victim counts once per 2 minutes.
+- Duels count only when won by finishing the fight.
+- Every reward is granted exactly once.
+
+The questlines are original content inspired by the brief: no copied scenes, dialogue, models or likenesses.
+
+**Titles** come from quests and achievements (Centurion: 100 kills, Gladiator: 25 wins, Unstoppable: a 10-kill streak). **Dynamic titles** are #1 Champion, #2 Contender and #3 Challenger (Elo) and Veteran (most playtime). They update every ~10 s, ties follow the leaderboard order, and a title is lost together with the position. Your equipped title shows on a small line above your tier tag, in your profile and on the boards.
+
+**Victory Flashes (cosmetic only).**
+- **How to trigger:** after a legit kill in FFA or Duels, **sneak within 2 seconds**. The stable API can only read Jump and Sneak, so a specific controller button such as B can't be used.
+- **What happens:** a 2.5–4 s camera cinematic plays for you and your victim. Nearby players see the effects but keep their own camera.
+- **Fairness:** both of you are untouchable and can't attack meanwhile. One flash runs per arena at a time.
+- **Safety:** camera, movement and items always come back, even after death, a disconnect or a restart.
+- **Settings:** preview any flash from the lobby. Turn off "watch Victory Flashes" to be replaced by a mannequin in other people's flashes.
+
+## Mace variants and kit layouts (V2.4)
+
+**Mace** has enchanted diamond armour and the same maces in every variant. You pick the variant when choosing Mace (change it any time from the book):
+- **PERMA ELY:** the elytra never breaks.
+- **FIREWORKS:** 64 rockets, and the elytra lasts about 25 s of gliding. A legit kill restores it.
+- **NO ELY:** no elytra.
+
+**Kit layouts** (book → Kit Layouts, or `/layout`):
+- **Drag and drop:** your kit appears in your inventory. Arrange it, and it autosaves. Sneak twice or `/layout done` to finish.
+- **Menu:** pick an item, then a slot.
+
+RESTORE DEFAULTS resets a kit. Layouts are per kit (Mace: per variant) and are used on every kit give and kill refill. Event items, armour and the offhand never move.
+
+**Potion effects you drank survive kill refills** with their exact remaining time; they are never refreshed or extended.
+
 ## Moving data between worlds (V2.3)
+
+*V2.4: exports also carry quests, titles, flashes, layouts and the Mace variant. V2.3 exports still import. For players who already exist, imported unlocks are merged and never overwrite local choices. Details in [`docs/MIGRATION.md`](docs/MIGRATION.md).*
 
 `/export` and `/import` (MADHUP only) move **all TierPvP data**: every profile with its Elo, per-kit Elo, tiers, kills, deaths, wins and streaks, plus practice stats, preferences, playtime and the server settings. Exports carry a format version, the export date and a checksum.
 
@@ -373,7 +424,12 @@ The lobby and maps are protected from breaking.
   - Lava, fire and Warden behaviour follow vanilla rules apart from the replaced lava damage.
   - The Warden picks its own targets.
   - The bunker, lava and black hole only work in loaded chunks (FFA arenas with players in them always are).
-- **V2.1 was tried by the owner on a copy of a world. V2.2, v2.2.1 and V2.3 have not been tested in-game.** V1 was confirmed working in Education 26.32. V2.3 (transfers and all 8 events) is only checked in Node, without the game:
+- **V2.4 limits:**
+  - **Victory Flashes:** actors are moved by teleports, with no custom animations. Scripts can't copy a player's skin, so absent or opted-out victims and practice bots are shown as a plain mannequin. Only the killer's and victim's cameras are taken over.
+  - **Trigger:** the flash uses Sneak. The stable API can't read the B button.
+  - **Quest tracker:** its top-right position is a resource-pack UI override (JSON UI is unofficial and being phased out). On a client that ignores it, the tracker shows as a normal title instead.
+  - **Layout editor:** drag and drop shows potions as plain potion items.
+- **V2.1 was tried by the owner on a copy of a world. V2.2, v2.2.1, V2.3 and V2.4 have not been tested in-game.** V2.4 is checked only in Node: typecheck, the validator and 204 automated tests with simulated APIs, including flashes interrupted by disconnect, death or restart, simultaneous flashes, a kit change mid-quest, reward exploits, cross-world import of V2.4 data and falling Trapper sand. V1 was confirmed working in Education 26.32. V2.3 (transfers and all 8 events) is only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,
   - the static validator: blocks, items, kits, textures and imports,
   - 166 unit and simulation tests, including the full export -> import -> repeat -> first-join path on a simulated world, every bunker orientation and every event Elo rule, plus a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.

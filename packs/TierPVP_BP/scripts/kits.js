@@ -17,7 +17,10 @@
 //   * every normal kit fills at least half of the 36 inventory slots with
 //     items it actually uses — except Sumo and Boxing, whose rules forbid
 //     weapons/healing (they get only knockback utility);
-//   * the Mace kit's elytra is limited to CONFIG.kits.elytraSeconds of flight.
+//   * V2.4: the Mace kit wears enchanted DIAMOND armour (better Wind Burst
+//     launches) and has 3 variants chosen per player (loadout.js):
+//     PERMA ELY, FIREWORKS (64 rockets, elytra wears out after ~25 s of
+//     flight) and NO ELY.
 //  Inspiration: Ash Blast's Bedrock PvP maps (one-click kits, Elytra Mace,
 //  Spear, NethPot loadouts) and Java practice networks — adapted, not copied.
 //
@@ -89,11 +92,11 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {{id:string,count?:number,ench?:Record<string,number>}} [offhand]
  * @property {KitItem[]} items
  * @property {{id:string,amp:number,dur:number}[]} [effects]
- * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean}} rules
+ * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean}} rules
  */
 
-/** Elytra handed out by the Mace kit: exactly enough durability for CONFIG.kits.elytraSeconds (set in kitapply.js). */
-const ELYTRA = { slot: 4, id: "minecraft:elytra", count: 1, name: "§bWinged Elytra §7(20s)", lore: ["§7About 20 seconds of flight.", "§7Fully restored only by a kill."], durabilityLeft: -1 };
+/** Elytra handed out by the Mace kit (V2.4: full durability; the variant decides how it wears - see loadout.js / kitrules.js). */
+const ELYTRA = { slot: 4, id: "minecraft:elytra", count: 1, name: "§bWinged Elytra §7(permanent)", lore: ["§7Permanent flight.", "§7Never runs out."] };
 
 /** @type {Kit[]} */
 export const KITS = [
@@ -314,8 +317,8 @@ export const KITS = [
     icon: "textures/items/mace",
     category: "tier",
     role: "Sky Striker",
-    desc: "Elytra Mace: Density/Breach maces, 3 stacks of wind charges, 20s elytra.",
-    armor: netherite(),
+    desc: "Elytra Mace: Density/Breach maces, 3 stacks of wind charges, diamond armour. Pick PERMA ELY, FIREWORKS or NO ELY.",
+    armor: armor("diamond", P(4)),
     offhand: { id: "minecraft:totem_of_undying" },
     items: [
       it(0, "netherite_sword", 1, { sharpness: 5, unbreaking: 3 }),
@@ -337,7 +340,7 @@ export const KITS = [
       pot(18, POTION.SLOW_FALLING, false),
     ],
     effects: [SAT],
-    rules: { ffa: true, elytra: true, preferMap: "colosseum" },
+    rules: { ffa: true, elytra: true, maceVariants: true, preferMap: "colosseum" },
   },
 
   // ============================ Practice kits ================================
@@ -711,6 +714,9 @@ export const SPECIAL_KITS = [
       it(30, "stone_button", 4),
       it(31, "target", 2),
       it(32, "redstone_block", 2),
+      // V2.4: sand (falls - its landing cell is journaled too) and netherrack.
+      it(33, "sand", 64),
+      it(34, "netherrack", 64),
     ],
     effects: [SAT],
     rules: { ffa: true, build: true, water: true, trapper: true, preferMap: "forest" },
@@ -763,6 +769,7 @@ export function kitPreview(k) {
   if (weapon) parts.push(weapon.id.replace("minecraft:", "").replace(/_/g, " "));
   const wind = k.items.filter((i) => i.id === "minecraft:wind_charge").reduce((n, i) => n + i.count, 0);
   if (wind) parts.push(`${wind} wind`);
-  if (k.rules.elytra) parts.push("elytra 20s");
+  if (k.rules.maceVariants) parts.push("elytra variants");
+  else if (k.rules.elytra) parts.push("elytra");
   return parts.join(" · ");
 }

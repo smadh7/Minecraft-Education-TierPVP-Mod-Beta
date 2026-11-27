@@ -29,7 +29,7 @@ import { adjustElo, bonusWin } from "./ranking.js";
 import { updateNameTag } from "./lobby.js";
 import { settings, updateSettings } from "./settings.js";
 import { onArenaExit } from "./hooks.js";
-import { setKillRule, setTagLine, setEventProtection, setLiquidHold } from "./eventhooks.js";
+import { setKillRule, setTagLine, setEventProtection, setLiquidHold, setEffectOwner } from "./eventhooks.js";
 import { liveTrapperCells } from "./kitrules.js";
 import * as L from "./eventlogic.js";
 
@@ -492,6 +492,17 @@ setEventProtection((loc, arenaId) => {
 });
 
 setLiquidHold((arenaId) => !!cur && cur.kind === "lava" && cur.arenaId === arenaId);
+
+// V2.4: effects an event grants itself are left to the event on a kill
+// refill (it re-applies them for exactly the time the event has left).
+setEffectOwner((player, effectId) => {
+  const ev = cur;
+  if (!ev || !player || player.id !== ev.special) return false;
+  if (ev.kind === "murderer") return effectId === "strength";
+  if (ev.kind === "sniper") return effectId === "jump_boost";
+  if (ev.kind === "cosmic") return COSMIC_EFFECTS.includes(effectId);
+  return false;
+});
 
 onArenaExit((e) => {
   const ev = cur;

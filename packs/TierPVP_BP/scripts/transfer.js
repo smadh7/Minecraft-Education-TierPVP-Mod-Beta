@@ -22,6 +22,10 @@
 //  Nothing in here touches the world: transferui.js does the I/O.
 // =============================================================================
 
+import { TITLES, FLASHES } from "./cosmetics.js";
+import { QUESTS } from "./questlogic.js";
+import { MACE_VARIANTS, MAX_SLOT } from "./loadout.js";
+
 export const TRANSFER_FORMAT = "tierpvp-export";
 /** Format version written by this build. Imports accept 1..TRANSFER_VERSION. */
 export const TRANSFER_VERSION = 1;
@@ -539,6 +543,9 @@ export function validateProfile(raw, eloCfg) {
   }
   const st = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
   p.settings = { hints: typeof st.hints === "boolean" ? st.hints : true, hud: typeof st.hud === "boolean" ? st.hud : true };
+  // V2.4 settings (optional: V2.3 exports simply don't have them).
+  if (typeof st.questHud === "boolean") p.settings.questHud = st.questHud;
+  if (typeof st.watchFlashes === "boolean") p.settings.watchFlashes = st.watchFlashes;
   if (typeof st.animal === "string" && /^[a-z0-9_]{1,32}$/.test(st.animal)) p.settings.animal = st.animal;
   if (isCount(raw.combatLogs)) p.combatLogs = raw.combatLogs;
   if (Array.isArray(raw.clTimes)) p.clTimes = raw.clTimes.filter((t) => typeof t === "number" && Number.isFinite(t)).slice(-20);
@@ -551,10 +558,164 @@ export function validateProfile(raw, eloCfg) {
   if (Number.isInteger(raw.bestRank) && raw.bestRank >= 0 && raw.bestRank <= 20) p.bestRank = raw.bestRank;
   p.schema = Number.isInteger(raw.schema) ? raw.schema : 2;
   p.placed = typeof raw.placed === "boolean" ? raw.placed : true;
-  for (const k of ["seenV21", "seenV22", "seenV23"]) if (raw[k] === true) p[k] = true;
+  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24"]) if (raw[k] === true) p[k] = true;
+  Object.assign(p, cleanV24Fields(raw, name, notes));
   if (typeof raw.legacyStartElo === "number") p.legacyStartElo = raw.legacyStartElo;
   if (typeof raw.migratedFrom === "string") p.migratedFrom = raw.migratedFrom.slice(0, 16);
   return { ok: true, profile: p, notes };
+}
+
+const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
+const uniqStr = (v, ok) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string" && ok(x)))] : []);
+
+/**
+ * V2.4 fields of an imported profile (all optional; V2.3 exports have none).
+ * Only known ids survive; anything damaged is dropped with a note, never
+ * guessed. Dynamic titles (#1-#3, Veteran) are never imported - they are
+ * recomputed from this world's leaderboard.
+ * @returns {Record<string, any>}
+ */
+export function cleanV24Fields(raw, name = "?", notes = []) {
+  const out = {};
+  if (raw.mace !== undefined) {
+    if (typeof raw.mace === "string" && MACE_VARIANTS[raw.mace]) out.mace = raw.mace;
+    else notes.push(`${name}: unknown Mace variant dropped`);
+  }
+  if (raw.cos && typeof raw.cos === "object" && !Array.isArray(raw.cos)) {
+    const c = raw.cos;
+    const titles = uniqStr(c.titles, (t) => !!TITLES[t] && !TITLES[t].dynamic);
+    const flashes = uniqStr(c.flashes, (f) => !!FLASHES[f] && !FLASHES[f].free);
+    out.cos = {
+      title: typeof c.title === "string" && TITLES[c.title] ? c.title : "",
+      flash: typeof c.flash === "string" && FLASHES[c.flash] ? c.flash : "",
+      titles,
+      flashes,
+    };
+  }
+  if (raw.quests && typeof raw.quests === "object" && !Array.isArray(raw.quests)) {
+    const q = raw.quests;
+    const known = (id) => QUEST_BY_ID.has(id);
+    const prog = {};
+    if (q.prog && typeof q.prog === "object") {
+      for (const [qid, obj] of Object.entries(q.prog)) {
+        const def = QUEST_BY_ID.get(qid);
+        if (!def || !obj || typeof obj !== "object") continue;
+        const keys = new Set(def.objectives.map((o) => o.key));
+        const clean = {};
+        for (const [k, v] of Object.entries(obj)) if (keys.has(k) && isCount(v)) clean[k] = v;
+        if (Object.keys(clean).length) prog[qid] = clean;
+      }
+    }
+    const started = {};
+    if (q.started && typeof q.started === "object") for (const [qid, t] of Object.entries(q.started)) if (known(qid) && typeof t === "number" && Number.isFinite(t)) started[qid] = t;
+    const done = uniqStr(q.done, known);
+    out.quests = {
+      active: typeof q.active === "string" && known(q.active) && !QUEST_BY_ID.get(q.active).secret && !done.includes(q.active) ? q.active : "",
+      prog,
+      done,
+      claimed: uniqStr(q.claimed, known).filter((id) => done.includes(id)),
+      started,
+    };
+  }
+  if (raw.layouts && typeof raw.layouts === "object" && !Array.isArray(raw.layouts)) {
+    const layouts = {};
+    for (const [key, lay] of Object.entries(raw.layouts)) {
+      if (!/^[a-z0-9_]{1,32}(:[a-z]{1,16})?$/.test(key) || !lay || typeof lay !== "object" || Array.isArray(lay)) continue;
+      const clean = {};
+      const used = new Set();
+      for (const [from, to] of Object.entries(lay)) {
+        const f = Number(from);
+        if (!Number.isInteger(f) || f < 0 || f > MAX_SLOT || !Number.isInteger(to) || to < 0 || to > MAX_SLOT || used.has(to)) continue;
+        clean[String(f)] = to;
+        used.add(to);
+      }
+      if (Object.keys(clean).length) layouts[key] = clean;
+    }
+    out.layouts = layouts;
+  }
+  if (raw.secret && typeof raw.secret === "object" && !Array.isArray(raw.secret)) out.secret = { buttons: uniqStr(raw.secret.buttons, (b) => ["red", "green", "blue"].includes(b)) };
+  if (Number.isInteger(raw.dataVersion) && raw.dataVersion > 0 && raw.dataVersion < 1000) out.dataVersion = raw.dataVersion;
+  return out;
+}
+
+/**
+ * Import merge for V2.4 data (destination player already exists): unlocks,
+ * completed quests, claimed rewards and secret progress are UNIONED (nothing
+ * a player earned in either world is lost, nothing is granted twice);
+ * quest progress takes the higher count; the destination's own choices
+ * (equipped title / flash, Mace variant, layouts, active quest) win.
+ */
+export function mergeV24(incoming, existing) {
+  const p = incoming;
+  const e = existing ?? {};
+  const union = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
+  if (e.cos || p.cos) {
+    const ec = e.cos ?? {};
+    const ic = p.cos ?? {};
+    p.cos = { title: ec.title || ic.title || "", flash: ec.flash || ic.flash || "", titles: union(ec.titles, ic.titles), flashes: union(ec.flashes, ic.flashes) };
+  }
+  if (e.quests || p.quests) {
+    const eq = e.quests ?? {};
+    const iq = p.quests ?? {};
+    const prog = JSON.parse(JSON.stringify(iq.prog ?? {}));
+    for (const [qid, obj] of Object.entries(eq.prog ?? {})) {
+      prog[qid] = prog[qid] ?? {};
+      for (const [k, v] of Object.entries(obj ?? {})) if (typeof v === "number") prog[qid][k] = Math.max(prog[qid][k] ?? 0, v);
+    }
+    const done = union(eq.done, iq.done);
+    p.quests = { active: eq.active || iq.active || "", prog, done, claimed: union(eq.claimed, iq.claimed).filter((id) => done.includes(id)), started: { ...(iq.started ?? {}), ...(eq.started ?? {}) } };
+    if (p.quests.active && done.includes(p.quests.active)) p.quests.active = "";
+  }
+  if (e.layouts || p.layouts) p.layouts = { ...(p.layouts ?? {}), ...(e.layouts ?? {}) };
+  if (typeof e.mace === "string") p.mace = e.mace;
+  if (e.secret || p.secret) p.secret = { buttons: union(e.secret?.buttons, p.secret?.buttons) };
+  if (e.settings && p.settings) {
+    for (const k of ["questHud", "watchFlashes"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
+  }
+  if (typeof e.dataVersion === "number") p.dataVersion = Math.max(e.dataVersion, p.dataVersion ?? 0);
+  return p;
+}
+
+const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace"];
+
+/** JSON with sorted object keys and sorted string arrays (order-insensitive compare). */
+function canon(v) {
+  if (Array.isArray(v)) return `[${(v.every((x) => typeof x === "string") ? [...v].sort() : v).map(canon).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
+
+/**
+ * For a player whose stats are NOT replaced (identical / kept): the V2.4
+ * unlocks and quest completions from the import that this world's profile
+ * lacks, merged in (union - nothing removed, stats untouched).
+ * @returns {Record<string, any>|undefined} the profile to write, or undefined if nothing is new
+ */
+export function v24Additions(existing, incoming) {
+  if (!existing || !incoming) return undefined;
+  const inc = {};
+  for (const k of V24_KEYS) if (incoming[k] !== undefined) inc[k] = JSON.parse(JSON.stringify(incoming[k]));
+  if (!Object.keys(inc).length) return undefined;
+  const merged = mergeV24(inc, existing);
+  // A kept player's own choices never change (only unlocks / progress are added).
+  if (merged.cos && existing.cos) {
+    merged.cos.title = existing.cos.title ?? "";
+    merged.cos.flash = existing.cos.flash ?? "";
+  }
+  if (merged.quests && existing.quests) {
+    const act = existing.quests.active ?? "";
+    merged.quests.active = act && !merged.quests.done.includes(act) ? act : "";
+  }
+  const out = JSON.parse(JSON.stringify(existing));
+  let changed = false;
+  for (const k of V24_KEYS) {
+    if (merged[k] === undefined) continue;
+    if (canon(merged[k]) !== canon(existing[k])) {
+      out[k] = merged[k];
+      changed = true;
+    }
+  }
+  return changed ? out : undefined;
 }
 
 const SETTINGS_SPEC = {
@@ -693,6 +854,7 @@ export function isEmptyProfile(p, eloCfg) {
  * @property {string} targetId     destination storage id that will be written / kept
  * @property {number} [playtimeFrom] current destination seconds
  * @property {number} [playtimeTo]   seconds after the import (max of both, never lowered)
+ * @property {boolean} [unlocks]    V2.4: identical / kept player who gets quest + cosmetic unlocks merged in
  */
 
 /**
@@ -751,12 +913,13 @@ export function planImport(exp, dest, opts) {
     else action = "keep";
     const ptFrom = Math.floor(dest.playtime[targetId] ?? 0);
     const ptIn = Math.floor(exp.playtime[inc.id] ?? 0);
-    items.push({ action, incoming: inc, existing, matchedBy, targetId, playtimeFrom: ptFrom, playtimeTo: Math.max(ptFrom, ptIn) });
+    const unlocks = (action === "same" || action === "keep") && !!v24Additions(existing, inc);
+    items.push({ action, incoming: inc, existing, matchedBy, targetId, playtimeFrom: ptFrom, playtimeTo: Math.max(ptFrom, ptIn), unlocks });
   }
   const count = (a) => items.filter((i) => i.action === a).length;
   return {
     items,
-    counts: { new: count("new"), fill: count("fill"), same: count("same"), keep: count("keep"), replace: count("replace"), playtime: items.filter((i) => (i.playtimeTo ?? 0) > (i.playtimeFrom ?? 0)).length },
+    counts: { new: count("new"), fill: count("fill"), same: count("same"), keep: count("keep"), replace: count("replace"), playtime: items.filter((i) => (i.playtimeTo ?? 0) > (i.playtimeFrom ?? 0)).length, unlocks: items.filter((i) => i.unlocks).length },
     policy,
   };
 }
@@ -768,13 +931,16 @@ export function planImport(exp, dest, opts) {
  * this world (their player id here may differ from the source world).
  */
 export function profileToWrite(item, exportId, at) {
-  if (item.action === "same" || item.action === "keep") return undefined;
+  // V2.4: stats stay as they are here, but unlocks / completed quests from
+  // the other world are merged in (union; repeat imports add nothing).
+  if (item.action === "same" || item.action === "keep") return v24Additions(item.existing, item.incoming);
   const p = JSON.parse(JSON.stringify(item.incoming));
   p.id = item.targetId;
   if (item.existing) {
     if (item.existing.name && item.existing.name !== "?") p.name = item.existing.name;
     // Destination keeps its own once-only flags (welcome notes, celebrated titles).
-    for (const k of ["seenV21", "seenV22", "seenV23"]) if (item.existing[k]) p[k] = true;
+    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24"]) if (item.existing[k]) p[k] = true;
+    mergeV24(p, item.existing); // V2.4: unlocks / quests unioned, the destination's own choices kept
     if (typeof item.existing.bestRank === "number") p.bestRank = Math.max(item.existing.bestRank, p.bestRank ?? 0);
     p.imp = { x: exportId, t: at };
   } else {

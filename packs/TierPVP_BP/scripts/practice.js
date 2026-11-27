@@ -21,6 +21,7 @@ import { profileOf, save } from "./data.js";
 import { getKit } from "./kits.js";
 import { settings } from "./settings.js";
 import { bar } from "./format.js";
+import { emitV24 } from "./v24hooks.js";
 
 const BOT_TAG = "tpvp_bot";
 const FREE_TAG = "tpvp_freebot";
@@ -55,6 +56,7 @@ const BYPASS = new Set([EntityDamageCause.magic, EntityDamageCause.wither, Entit
  * @property {number} losses
  * @property {boolean} dirty      player changed blocks -> rebuild pit on release
  * @property {number} gen         incremented on every (re)spawn; stale timers check it
+ * @property {boolean} [keepEffects] V2.4: the next round follows a won round (potion effects are kept)
  */
 
 /** @type {Map<string, PracticeRun>} */
@@ -136,6 +138,7 @@ export async function startPractice(player, opts) {
     losses: 0,
     dirty: false,
     gen: 0,
+    keepEffects: false,
   };
   runs.set(player.id, run);
   s.mode = "practice";
@@ -148,7 +151,10 @@ export async function startPractice(player, opts) {
 }
 
 function placePlayer(player, run) {
-  applyKit(player, run.kitId, { mode: "practice" });
+  // V2.4: after a WON round (a kill) potion effects keep their remaining time.
+  const keepEffects = run.keepEffects === true;
+  run.keepEffects = false;
+  applyKit(player, run.kitId, { mode: "practice", keepEffects });
   heal(player);
   const sp = run.arena.duelSpawns[0];
   teleport(player, sp.pos, sp.look);
@@ -415,6 +421,7 @@ export function onPracticePlayerDeath(player) {
   msg(player, `§c${type.name} won this round${left}. §7Next round in ${CONFIG.practice.respawnSeconds}s...`);
   removeBot(run);
   run.state = "respawning";
+  run.keepEffects = false; // a lost round starts clean
   run.gen++;
   return true;
 }
@@ -455,8 +462,10 @@ function onBotDeath(bot) {
       particleAt(p.location, "minecraft:totem_particle", 3);
     }
     msg(p, `§aYou beat §f${type.name} ${difficultyLabel(run.diffId)} §ain §f${secs}s§a! §8(${run.wins}W/${run.losses}L this session, no Elo change)`);
+    emitV24({ type: "practiceWin", killer: p, mode: "practice", kitId: run.kitId });
   }
   run.state = "respawning";
+  run.keepEffects = true;
   const gen = ++run.gen;
   system.runTimeout(() => {
     if (run.gen !== gen || !runs.has(run.playerId)) return;

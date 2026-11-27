@@ -88,6 +88,73 @@ export function applyV22Defaults(p) {
   return changed;
 }
 
+/** V2.4 data version (additive fields; PROFILE_SCHEMA itself is unchanged). */
+export const DATA_VERSION = 24;
+
+/** Fresh V2.4 sub-objects (new copies every call). */
+export function v24Defaults() {
+  return {
+    cos: { title: "", flash: "", titles: [], flashes: [] },
+    quests: { active: "", prog: {}, done: [], claimed: [], started: {} },
+    layouts: {},
+    secret: { buttons: [] },
+  };
+}
+
+const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * V2.4 additive migration: adds cosmetics (titles / Victory Flashes),
+ * quest progress, kit layouts and secret-quest progress where missing.
+ * Never removes or changes stats. A field with a damaged type is kept
+ * under `legacy_<name>` and replaced by its default. The Mace variant
+ * (`mace`) is only written once the player picks one.
+ * Idempotent: a second run changes nothing.
+ * @returns {boolean} whether anything was added / repaired
+ */
+export function applyV24Defaults(p) {
+  if (!isObj(p)) return false;
+  let changed = false;
+  const d = v24Defaults();
+  for (const k of /** @type {const} */ (["cos", "quests", "layouts", "secret"])) {
+    if (p[k] === undefined) {
+      p[k] = d[k];
+      changed = true;
+    } else if (!isObj(p[k])) {
+      if (p[`legacy_${k}`] === undefined) p[`legacy_${k}`] = p[k];
+      p[k] = d[k];
+      changed = true;
+    }
+  }
+  const fill = (obj, defs) => {
+    for (const [k, v] of Object.entries(defs)) {
+      const want = Array.isArray(v) ? "array" : typeof v === "object" ? "object" : typeof v;
+      const have = Array.isArray(obj[k]) ? "array" : obj[k] === null ? "null" : typeof obj[k];
+      if (have !== want) {
+        obj[k] = v;
+        changed = true;
+      }
+    }
+  };
+  fill(p.cos, d.cos);
+  fill(p.quests, d.quests);
+  fill(p.secret, d.secret);
+  if (p.mace !== undefined && typeof p.mace !== "string") {
+    delete p.mace;
+    changed = true;
+  }
+  if (p.dataVersion !== DATA_VERSION && !(typeof p.dataVersion === "number" && p.dataVersion > DATA_VERSION)) {
+    p.dataVersion = DATA_VERSION;
+    changed = true;
+  }
+  return changed;
+}
+
+/** Does this stored profile still need the V2.4 migration? */
+export function needsV24(p) {
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION && isObj(p.cos) && isObj(p.quests) && isObj(p.layouts) && isObj(p.secret));
+}
+
 /**
  * Split a list of JSON strings into chunks that each fit in one dynamic
  * property (limit 32 767 chars; we stay well under it).

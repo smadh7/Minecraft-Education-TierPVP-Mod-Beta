@@ -553,6 +553,7 @@ async function rebuildMenu(player) {
 const BACKUPS = [
   { label: "pre_v2_1", name: "Before V2.1 update", auto: true },
   { label: "pre_v2_2", name: "Before V2.2 update", auto: true },
+  { label: "pre_v2_4", name: "Before V2.4 update", auto: true },
   { label: "manual", name: "Manual backup" },
   { label: "before_restore", name: "Before last restore", auto: true },
   { label: "before_import", name: "Before last import", auto: true },

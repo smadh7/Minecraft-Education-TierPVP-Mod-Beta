@@ -9,6 +9,7 @@ import { getKit } from "./kits.js";
 import { arenaById, inLobby } from "./arenas.js";
 import { now, playerById, actionbar, teleport, isValid, sound } from "./util.js";
 import { swapDamageDelta, inSwapWindow, isSlotSpam, pruneSlotChanges } from "./swapmath.js";
+import { flashBusy } from "./v24hooks.js";
 import { onFfaDeath } from "./ffa.js";
 import { duelOf, onDuelDeath, onBoxingHit, onSumoFall } from "./duels.js";
 import { profileOf } from "./data.js";
@@ -159,6 +160,13 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
 
   // Lobby + AFK garden: nobody gets hurt (void handled separately).
   if (vs.mode === "lobby" || vs.mode === "afk") {
+    ev.cancel = true;
+    return;
+  }
+  // V2.4 Victory Flash: the killer is frozen for <= 4.5 s - they can't be
+  // hurt and can't hurt anyone (no advantage either way). Our own void kill
+  // (selfDestruct) still goes through.
+  if ((flashBusy(victim.id) || (attacker && flashBusy(attacker.id))) && ev.damageSource.cause !== EntityDamageCause.selfDestruct) {
     ev.cancel = true;
     return;
   }

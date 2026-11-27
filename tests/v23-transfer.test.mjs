@@ -232,6 +232,9 @@ test("size: realistic profiles compress to well under 200 characters each", () =
 const snapshotProfiles = () => Object.fromEntries([...store].filter(([k]) => k.startsWith("tpvp:p:")).map(([k, v]) => [k, JSON.parse(v)]));
 
 test("collectExport (the /export code) does not change world storage", () => {
+  // V2.4: loading the profiles runs the one-time, additive V2.4 migration
+  // (world load, not the export) - load first, then check the export itself.
+  data.allProfiles();
   const before = new Map(store);
   const exp = ui.collectExport("MADHUP", "B");
   assert.equal(exp.profiles.length, 3);

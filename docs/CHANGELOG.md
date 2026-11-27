@@ -1,5 +1,67 @@
 # Changelog
 
+## v2.4.0 "Quests, Victory Flashes & Kit Control"
+
+### Data (first priority)
+- Versioned, additive, idempotent migration (`dataVersion: 24`) with a `pre_v2_4` backup first. New profile fields: `cos`, `quests`, `layouts`, `secret`, `mace`, plus `settings.questHud` and `settings.watchFlashes`. Damaged fields are kept as `legacy_*`. See MIGRATION.md.
+- `restoreBackup` and `importProfile` also apply the V2.4 defaults, so restoring a V2.3-era backup gives complete profiles.
+- Export/import:
+  - The new fields are exported, and V2.3 exports still import.
+  - Imports are cleaned: unknown ids and dynamic titles are dropped, and layouts are validated (slots 0–35, no duplicate targets).
+  - Unlocks are merged for existing players, while local choices win.
+  - Repeat imports write nothing, and Undo reverts the merges.
+
+### Mace kit
+- Enchanted diamond armour on every variant. Same maces, enchantments and abilities.
+- Variants:
+  - **PERMA ELY:** the elytra is repaired before it can break, with no rockets and no "20s" label.
+  - **FIREWORKS:** 64 rockets and a full elytra. The drain is calculated so the whole bar lasts 25 s of gliding (`(432-1)/25 ≈ 17.2`/s, vanilla 1/s plus script). A legit kill restores it; farmed kills don't.
+  - **NO ELY.**
+- You choose the variant when picking Mace. It can be changed in the lobby, is stored per player and is restored after death, reset and every refill.
+
+### Kits
+- **Layout editor** per kit and per Mace variant:
+  - Inventory drag and drop: items are locked to the inventory, autosave every 40 ticks, finish by double-sneaking, `/layout done`, `/spawn` or joining a game. It times out after 5 min.
+  - Or a pick-item → pick-slot menu.
+  - RESTORE DEFAULTS. No duplicate slots. Applied on every give and refill. Event items, armour and the offhand are never moved, and the fight-item purge skips the editor.
+- **Potion effects survive kill refills** with their exact remaining time. Duplicates are not stacked, and instant effects and kit-owned effects are not copied. Event-owned effects (Murderer Strength, Sniper Jump Boost) are excluded and stay the event's job.
+- **Trapper:** sand and netherrack added. Falling sand is journalled at its landing cell (`trackFallingBlock`), so cleanup on death, disconnect, combat log, forfeit, leave and restart removes it where it landed. Another living Trapper's cells are never touched, and the v2.2.1 lava fix is unchanged.
+
+### Bucket bug (root cause)
+- Admins entering a fight from the lobby stayed in Adventure mode, so Bedrock rejected the liquid and returned the bucket. `shouldSetGameMode` now switches them to the fight's game mode; only admins in Creative are left alone.
+- `bucketCandidates` judges every cell Bedrock may fill (replaceable plants in place, waterloggable blocks for water only, the clicked face).
+- A short "fresh placement" guard stops the Trapper repair loop from reverting new placements.
+- Players are told why a denied bucket was denied. Liquid cleanup is **not** disabled: placements are still tracked per owner.
+
+### Quests
+- 10 quests in 4 lines: starter, THE ONE WHO LEFT IT ALL BEHIND, CLOCKED OUT, and the secret REDACTED (BUTTON LOVER).
+- **Interface:** the lobby Quest Book (available, locked, active, done, with objectives and progress); `/quest`, `/quest start <id>`, `/quest progress`, `/quest cancel`; and a top-right tracker (RP UI override, best effort) that can be turned off.
+- **Anti-exploit:**
+  - Only rated kills count, and the same victim counts at most once per 120 s.
+  - Duels count only when finished by kill, knock-off or boxing hits.
+  - Rewards are granted exactly once (`claimed`), including through imports.
+- **Persistence:** progress is stored in the profile and survives death, disconnect, restart, kit change and updates.
+
+### Titles and cosmetics
+- Quest and achievement titles. Dynamic **#1 Champion / #2 Contender / #3 Challenger** (Elo) and **Veteran** (playtime), refreshed every 10 s with leaderboard tie order and lost with the position.
+- Titles show on a line above the tier tag, in profiles, in the lobby and on the boards.
+- **Victory Flashes:**
+  - **Trigger:** sneak within 2 s of a legit kill in FFA or Duels.
+  - **Cinematic:** a camera sequence for killer and victim; nearby players see the world effects.
+  - **Fairness:** one flash per arena, and both players are untouchable and unable to attack. There is a hard timeout.
+  - **Recovery:** a journal plus startup sweep and join cleanup.
+  - **Flashes (8):** Final Spark (free), Afterimage Blitz, Severing Clash, Domain Breaker, RATIO TECHNIQUE, COLLAPSE, FOUR BLACK FLASHES and OOH A BUTTON. All are original.
+- **Secret lobby buttons** (red, green, blue) are placed at random free spots in different lobby areas and journalled. Pressing all three completes BUTTON LOVER, rewarding the title BUTTON MAN and the flash OOH A BUTTON.
+
+### Menus
+- The lobby book opens the **V2.4 hub**: Quests, Titles, Victory Flashes, Mace Variant, Kit Layouts and Help & Settings. Every page has Back. The profile shows title, quests and flash.
+
+### Unchanged
+- Everything from V2.3.0, including the 8 events, export/import, Trapper restore, the lava fix, Elo, tiers, leaderboards, podiums, HUD, NPCs, bots and admin tools.
+
+### Tests
+- 204 automated tests (38 new: `tests/v24.test.mjs`, `tests/v24-transfer.test.mjs`, plus 2 sand cases in `tests/v221.test.mjs`). Typecheck and validator clean. All are simulated with stubbed APIs; none are in-game.
+
 ## v2.3.0 "Portable Save Transfers & Minigame Events"
 
 ### New: `/export` and `/import` (MADHUP only, re-checked on every step)

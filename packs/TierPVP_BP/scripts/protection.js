@@ -19,7 +19,7 @@ import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit } from "./kits.js";
 import { arenaAt, inLobby, inAfk, FFA_ARENAS, arenaBounds, innerBounds, onArenaRebuild } from "./arenas.js";
-import { isTrapper, trapperMayEdit, journalChange, trackTrapperBucket, trapperKeeps, BUCKETS, bucketTarget, bucketBlockReason, spawnEggBlockReason, noteEggUse } from "./kitrules.js";
+import { isTrapper, trapperMayEdit, journalChange, trackTrapperBucket, trapperKeeps, BUCKETS, bucketTarget, bucketCandidates, bucketBlockReason, spawnEggBlockReason, noteEggUse, setPlacedGuard, GRAVITY_BLOCKS, trackFallingBlock } from "./kitrules.js";
 import { isAfkLeaveItem, leaveAfk } from "./afk.js";
 import { key, now, dim, isValid, msg } from "./util.js";
 import { lobbyActionFor } from "./kitapply.js";
@@ -28,8 +28,27 @@ import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
 
-/** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?} */
+/** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?, owner?, trapper?} */
 const placed = new Map();
+
+/**
+ * V2.4 bucket fix (part 2): a Trapper's cleanup / blueprint repair must not
+ * delete what OTHER living players just placed (their water clutch, their
+ * blocks). Trapper placements are excluded here - the journal owns those.
+ */
+function freshFor(info, arenaId, exceptOwner) {
+  if (!info || info.arenaId !== arenaId || info.trapper || !info.owner || info.owner === exceptOwner) return false;
+  if (session(info.owner).arenaId !== arenaId) return false; // that player's life there is over
+  return !arenaId.startsWith("ffa_") || now() - info.tick < CONFIG.combat.ffaBlockDecayTicks;
+}
+setPlacedGuard({
+  guard: (k, arenaId, exceptOwner) => freshFor(placed.get(k), arenaId, exceptOwner),
+  liquids: (arenaId, exceptOwner) => {
+    const out = [];
+    for (const info of placed.values()) if (info.liquid && freshFor(info, arenaId, exceptOwner)) out.push({ x: info.x, y: info.y, z: info.z });
+    return out;
+  },
+});
 
 function canBuildHere(player) {
   try {
@@ -81,12 +100,16 @@ world.afterEvents.playerPlaceBlock.subscribe((ev) => {
     system.run(() => dim().setBlockType(b.location, "minecraft:air"));
     return;
   }
-  if (isTrapper(ev.player) && session(ev.player).arenaId === arena.id) {
+  const trapper = isTrapper(ev.player) && session(ev.player).arenaId === arena.id;
+  if (trapper) {
     // Trapper blocks last until the Trapper's life ends (then restored).
-    if (trapperMayEdit(ev.player, b.location, b.typeId)) journalChange(ev.player.id, arena.id, b.location, undefined);
-    else system.run(() => dim().setBlockType(b.location, "minecraft:air"));
+    if (trapperMayEdit(ev.player, b.location, b.typeId)) {
+      journalChange(ev.player.id, arena.id, b.location, undefined);
+      // V2.4: sand falls - journal the cell it lands in too.
+      if (GRAVITY_BLOCKS.has(b.typeId)) trackFallingBlock(ev.player.id, arena.id, b.location);
+    } else system.run(() => dim().setBlockType(b.location, "minecraft:air"));
   }
-  placed.set(k, { tick: now(), arenaId: arena.id, x: b.x, y: b.y, z: b.z });
+  placed.set(k, { tick: now(), arenaId: arena.id, x: b.x, y: b.y, z: b.z, owner: ev.player.id, trapper });
   if (arena.kind === "practice") markPracticeDirty(arena.id);
 });
 
@@ -98,40 +121,45 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
   const player = ev.player;
   const loc = ev.block.location;
   if (BUCKETS.has(id)) {
-    const why = inLobby(loc) || inAfk(loc) ? "§cNot here." : bucketBlockReason(player);
-    const arena = arenaAt(loc);
+    // V2.4 bucket fix. Every refusal now tells the player why (before, a
+    // few refusals were silent and looked like the liquid "vanished"), and
+    // the placement is judged on every cell Bedrock may really fill (the
+    // clicked block for waterloggable / replaceable blocks, else the cell
+    // in front of the clicked face) instead of a single guess.
     const s = session(player);
-    if (why || !arena || arena.id !== s.arenaId) {
+    const deny = (why) => {
       ev.cancel = true;
-      if (ev.isFirstEvent && why) system.run(() => msg(player, why));
-      return;
-    }
-    const target = bucketTarget(ev.block, ev.blockFace);
-    if (!target) return;
-    if (eventProtects(target, arena.id)) {
-      ev.cancel = true;
-      return;
-    }
+      if (ev.isFirstEvent) system.run(() => msg(player, why));
+    };
+    if (inLobby(loc) || inAfk(loc)) return deny("§cNot here.");
+    const kitWhy = bucketBlockReason(player);
+    if (kitWhy) return deny(kitWhy);
+    const arena = arenaAt(loc);
+    if (!arena || arena.id !== s.arenaId) return deny("§cBuckets only work inside your own arena.");
     const ib = innerBounds(arena);
-    if (target.x < ib.min.x || target.x > ib.max.x || target.z < ib.min.z || target.z > ib.max.z || target.y > ib.max.y - 1) {
-      ev.cancel = true;
-      return;
+    const trapper = isTrapper(player);
+    const inBox = (c) => c.x >= ib.min.x && c.x <= ib.max.x && c.z >= ib.min.z && c.z <= ib.max.z && c.y <= ib.max.y - 1;
+    const cands = bucketCandidates(ev.block, ev.blockFace, id);
+    if (cands.length === 0) return;
+    const legal = cands.filter((c) => inBox(c) && !eventProtects(c, arena.id) && (!trapper || trapperMayEdit(player, c, "")));
+    if (legal.length === 0) {
+      if (cands.some((c) => eventProtects(c, arena.id))) return deny("§cThe event structure is protected.");
+      if (trapper && cands.some(inBox)) return deny("§cToo deep / outside your trap area.");
+      return deny("§cNo liquids at the arena wall.");
     }
-    const k = key(target.x, target.y, target.z);
-    if (isTrapper(player)) {
-      if (!trapperMayEdit(player, target, "")) {
-        ev.cancel = true;
-        return;
+    if (!ev.isFirstEvent) return; // held button: the first event already tracked it
+    if (trapper) {
+      for (const c of legal) {
+        let perm;
+        try {
+          perm = dim().getBlock(c)?.permutation;
+        } catch {}
+        journalChange(player.id, arena.id, c, perm);
       }
-      let perm;
-      try {
-        perm = dim().getBlock(target)?.permutation;
-      } catch {}
-      journalChange(player.id, arena.id, target, perm);
-      // V2.2.1: `target` is only a guess; journal the cell that really gets the liquid.
+      // V2.2.1: journal the cell that REALLY gets the liquid.
       trackTrapperBucket(player.id, arena.id, ev.block.location);
     }
-    placed.set(k, { tick: now(), arenaId: arena.id, x: target.x, y: target.y, z: target.z, liquid: true });
+    for (const c of legal) placed.set(key(c.x, c.y, c.z), { tick: now(), arenaId: arena.id, x: c.x, y: c.y, z: c.z, liquid: true, owner: player.id, trapper });
     if (arena.kind === "practice") markPracticeDirty(arena.id);
     return;
   }

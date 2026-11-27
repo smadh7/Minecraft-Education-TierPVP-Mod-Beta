@@ -73,3 +73,18 @@ export function eventHoldsLiquids(arenaId) {
     return false;
   }
 }
+
+/** @type {((player:any, effectId:string) => boolean) | undefined} */
+let effectOwnerFn;
+/** V2.4: events that (re-)grant their own effects (Murderer, Sniper, Cosmic). */
+export function setEffectOwner(fn) {
+  effectOwnerFn = fn;
+}
+/** Does a running event manage this effect for this player? (kill refills leave it to the event) */
+export function eventOwnsEffect(player, effectId) {
+  try {
+    return !!effectOwnerFn?.(player, effectId);
+  } catch {
+    return false;
+  }
+}

@@ -7,7 +7,7 @@ import { world, DisplaySlotId, ObjectiveSortOrder } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
 import { tierOf, tierBadge } from "./tiers.js";
-import { migrateProfile, applyV22Defaults, chunkJson, PROFILE_SCHEMA } from "./migrate.js";
+import { migrateProfile, applyV22Defaults, applyV24Defaults, needsV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -26,7 +26,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} streak
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
- * @property {{hints:boolean, animal?:string, hud?:boolean}} settings  hud: stats HUD shown (V2.2, default on)
+ * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on)
  * @property {number} [combatLogs]
  * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
  * @property {{w:number,l:number,boss:number,best:Record<string,number>}} [practice]
@@ -36,6 +36,13 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {boolean} [seenV21]    saw the V2.1 welcome note
  * @property {boolean} [seenV22]    saw the V2.2 welcome note
  * @property {boolean} [seenV23]    saw the V2.3 welcome note
+ * @property {boolean} [seenV24]    saw the V2.4 welcome note
+ * @property {string} [mace]        V2.4: Mace variant (perma | fireworks | noely), written when picked
+ * @property {{title:string, flash:string, titles:string[], flashes:string[]}} [cos]  V2.4 cosmetics (equipped + unlocked)
+ * @property {{active:string, prog:Record<string, Record<string, number>>, done:string[], claimed:string[], started:Record<string, number>}} [quests]  V2.4 quests
+ * @property {Record<string, Record<string, number>>} [layouts]  V2.4 kit layouts (default slot -> chosen slot)
+ * @property {{buttons:string[]}} [secret]  V2.4 secret quest progress
+ * @property {number} [dataVersion]  V2.4 additive data version (24)
  * @property {{x:string,t:string,created?:boolean,link?:boolean}} [imp]  V2.3: written by /import (x = export id; link = waiting to be linked to the player by name)
  */
 
@@ -60,6 +67,8 @@ function blank(id, name) {
     settings: { hints: CONFIG.attributeSwap.defaultHints, hud: true },
     placed: false,
     schema: PROFILE_SCHEMA,
+    ...v24Defaults(),
+    dataVersion: DATA_VERSION,
   };
 }
 
@@ -97,11 +106,21 @@ function loadAll() {
     const n = writeBackup("pre_v2_1", raws.map(([, r]) => JSON.stringify(r)));
     console.log(`[TierPvP] backed up ${n} player profiles before the V2.1 migration`);
   }
+  // V2.4 safety copy (written once per world, before V2.4 adds its fields).
+  if (raws.some(([, r]) => needsV24(r)) && !backupExists("pre_v2_4")) {
+    const n = writeBackup("pre_v2_4", raws.map(([, r]) => JSON.stringify(r)));
+    if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.4 update`);
+  }
   let migrated = 0;
   for (const [k, r] of raws) {
     const res = migrateProfile(r, CONFIG.elo);
-    const p = Object.assign(blank(k.slice(KEY_PREFIX.length), "?"), res.profile);
-    const added = applyV22Defaults(p);
+    const base = blank(k.slice(KEY_PREFIX.length), "?");
+    // V2.4 fields come from applyV24Defaults (so damaged ones are kept as legacy_*), not from blank().
+    for (const f of ["cos", "quests", "layouts", "secret", "dataVersion"]) delete base[f];
+    const p = Object.assign(base, res.profile);
+    const a22 = applyV22Defaults(p);
+    const a24 = applyV24Defaults(p);
+    const added = a22 || a24;
     cache.set(p.id, p);
     if (res.changed || added) {
       migrated++;
@@ -183,6 +202,7 @@ export function restoreBackup(label) {
     const res = migrateProfile(r, CONFIG.elo);
     const p = Object.assign(blank(r.id, r.name ?? "?"), res.profile);
     applyV22Defaults(p);
+    applyV24Defaults(p); // a pre_v2_4 backup holds V2.3-shaped profiles
     cache.set(p.id, p);
     save(p);
   }
@@ -280,7 +300,9 @@ export function allProfiles() {
 export function topByElo(n = CONFIG.leaderboardSize) {
   return allProfiles()
     .filter((p) => p.games > 0 || p.kills > 0)
-    .sort((a, b) => b.elo - a.elo || b.kills - a.kills)
+    // V2.4: final tie-break on the id, so equal players always get the same
+    // order (the #1-#3 titles use exactly this order: cosmetics.js eloOrder).
+    .sort((a, b) => b.elo - a.elo || b.kills - a.kills || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .slice(0, n);
 }
 
@@ -309,7 +331,9 @@ export function resetProfile(p) {
   // combat-log history (anti-abuse) and already-celebrated titles.
   // Playtime lives in its own storage and is never touched here.
   fresh.settings = p.settings;
-  for (const k of ["practice", "clTimes", "bestRank"]) if (p[k] !== undefined) fresh[k] = p[k];
+  // V2.4: unlocked cosmetics, quest progress, layouts and the Mace variant are
+  // earned / chosen by the player, not stats: also kept.
+  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace"]) if (p[k] !== undefined) fresh[k] = p[k];
   cache.set(p.id, fresh);
   save(fresh);
   return fresh;
@@ -324,6 +348,7 @@ export function importProfile(data) {
   loadAll();
   const p = Object.assign(blank(data.id, data.name), data);
   applyV22Defaults(p);
+  applyV24Defaults(p); // V2.3 exports carry no V2.4 fields
   cache.set(p.id, p);
   save(p);
   return p;

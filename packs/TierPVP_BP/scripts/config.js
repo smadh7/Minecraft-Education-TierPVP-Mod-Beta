@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.3.0";
+export const ADDON_VERSION = "2.4.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -331,6 +331,45 @@ export const CONFIG = {
     cutscenes: true,
     /** Length of the title presentation in ticks. */
     cutsceneTicks: 100,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  V2.4: Mace variants, quests, Victory Flashes, titles, kit layouts
+  // ---------------------------------------------------------------------------
+  v24: {
+    mace: {
+      /** Variant used until a player picks one ("perma" | "fireworks" | "noely"). */
+      defaultVariant: "perma",
+      /**
+       * FIREWORKS variant: seconds of continuous flight from a full elytra.
+       * Vanilla elytra: 432 durability, -1 per second of gliding, stops at 1
+       * left. The script adds wear so the whole bar lasts this long:
+       * total wear = (432 - 1) / 25 = 17.24 per second (vanilla 1 + script
+       * 16.24), i.e. ~3.45 per 4-tick check. See kitrules.js fireworkWear().
+       */
+      fireworksFlightSeconds: 25,
+      fireworkRockets: 64,
+    },
+    flash: {
+      /** Ticks the killer has to press SNEAK (B on controller) after a legit kill. */
+      windowTicks: 40,
+      /** Hard cap for any Victory Flash (safety restore after this many ticks). */
+      maxTicks: 90,
+      /** Players within this many blocks also see / hear the flash (they are in the same world anyway). */
+      audienceRadius: 32,
+      /** Only one flash per arena at a time (keeps fights readable). */
+      perArena: 1,
+    },
+    quests: {
+      /** A kill only counts for quests if the same victim was not counted in the last N seconds. */
+      sameVictimCooldownSeconds: 120,
+      /** Top-right quest tracker refresh (ticks). */
+      hudEveryTicks: 40,
+    },
+    buttons: {
+      /** Secret lobby buttons (BUTTON LOVER). Positions are picked from these offsets around the lobby centre. */
+      count: 3,
+    },
   },
 
   /** Global leaderboard size. */

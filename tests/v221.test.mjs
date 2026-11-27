@@ -5,7 +5,7 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { world, system } from "@minecraft/server";
-import { journalChange, trackTrapperBucket, trapperKeeps, keepLiquid, pendingLiquidCleanups, bucketTarget } from "../packs/TierPVP_BP/scripts/kitrules.js";
+import { journalChange, trackTrapperBucket, trapperKeeps, keepLiquid, pendingLiquidCleanups, bucketTarget, trackFallingBlock } from "../packs/TierPVP_BP/scripts/kitrules.js";
 import { fireArenaExit } from "../packs/TierPVP_BP/scripts/hooks.js";
 import { FFA_ARENAS, DUEL_ARENAS, PRACTICE_ARENAS, arenaPlan } from "../packs/TierPVP_BP/scripts/arenas.js";
 import { blueprintRegion, specId } from "../packs/TierPVP_BP/scripts/blueprint.js";
@@ -20,7 +20,7 @@ const put = (x, y, z, id, depth = 0) => blocks.set(key(x, y, z), { id, depth });
 const typeAt = (x, y, z) => blocks.get(key(x, y, z))?.id ?? "minecraft:air";
 const fakeBlock = (loc) => {
   const b = blocks.get(key(loc.x, loc.y, loc.z)) ?? { id: "minecraft:air", depth: 0 };
-  return { typeId: b.id, x: loc.x, y: loc.y, z: loc.z, location: { x: loc.x, y: loc.y, z: loc.z }, permutation: perm(b.id, b.depth) };
+  return { typeId: b.id, x: loc.x, y: loc.y, z: loc.z, location: { x: loc.x, y: loc.y, z: loc.z }, permutation: perm(b.id, b.depth), isAir: b.id === "minecraft:air", isLiquid: /water|lava/.test(b.id) };
 };
 const fakeDim = {
   isChunkLoaded: () => loaded,
@@ -242,4 +242,48 @@ test("every way a life ends reaches the Trapper cleanup", () => {
   const kr = read("kitrules.js");
   assert.match(kr, /onArenaExit\(\(e\) => \{\s*removePets\(e\.playerId\);\s*releaseTrapper\(e\.playerId, e\.arenaId\);/);
   assert.match(read("protection.js"), /trackTrapperBucket\(player\.id, arena\.id, ev\.block\.location\)/, "every Trapper bucket is tracked exactly");
+});
+
+// ------------------------------------------------------------------- V2.4 sand
+test("V2.4: a Trapper's sand that FELL is removed where it landed when their life ends", () => {
+  const arena = FFA_ARENAS[0];
+  const owner = `sand${uid++}`;
+  const { x, z } = arena.center;
+  const y = arena.floorY + 4;
+  put(x, y - 3, z, "minecraft:stone"); // the sand lands on this
+  journalChange(owner, arena.id, { x, y, z }, perm("minecraft:air")); // protection.js: the placement
+  put(x, y, z, "minecraft:sand");
+  const timers = [];
+  const orig = system.runTimeout;
+  system.runTimeout = (fn, t) => (timers.push([t, fn]), timers.length);
+  let col;
+  try {
+    col = trackFallingBlock(owner, arena.id, { x, y, z });
+  } finally {
+    system.runTimeout = orig;
+  }
+  assert.deepEqual(col.map((c) => c.y), [y - 1, y - 2, y - 3], "watched column stops at the first solid block");
+  // gravity: the sand falls two blocks
+  blocks.delete(key(x, y, z));
+  put(x, y - 2, z, "minecraft:sand");
+  for (const [, fn] of timers.sort((a, b) => a[0] - b[0])) fn();
+  fireArenaExit({ playerId: owner, playerName: owner, arenaId: arena.id, kitId: "trapper", reason: "death" });
+  assert.equal(typeAt(x, y - 2, z), "minecraft:air", "landed sand removed");
+  assert.equal(typeAt(x, y, z), "minecraft:air");
+  assert.equal(typeAt(x, y - 3, z), "minecraft:stone", "the map block below untouched");
+});
+
+test("V2.4: another living Trapper's cells are never touched by a dead Trapper's sand cleanup", () => {
+  const arena = FFA_ARENAS[0];
+  const dead = `sd${uid++}`;
+  const alive = `sa${uid++}`;
+  const { x, z } = arena.center;
+  const y = arena.floorY + 2;
+  journalChange(alive, arena.id, { x: x + 1, y, z }, perm("minecraft:air"));
+  put(x + 1, y, z, "minecraft:netherrack");
+  journalChange(dead, arena.id, { x, y, z }, perm("minecraft:air"));
+  put(x, y, z, "minecraft:sand");
+  fireArenaExit({ playerId: dead, playerName: dead, arenaId: arena.id, kitId: "trapper", reason: "leave" });
+  assert.equal(typeAt(x, y, z), "minecraft:air");
+  assert.equal(typeAt(x + 1, y, z), "minecraft:netherrack", "the living Trapper's block stays");
 });

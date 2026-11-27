@@ -1,0 +1,222 @@
+// =============================================================================
+//  V2.4 quests runtime: feeds kills / duel wins / practice wins / secret
+//  buttons to questlogic.js, announces completions, draws the top-right
+//  quest tracker and backs the /quest command.
+//  Anti-exploit: only RATED, non-farmed results count (anti-farm factor > 0),
+//  the same victim counts at most once every 2 minutes, kills during
+//  unrated events never reach this file (ffa.js only reports rated kills),
+//  practice wins are their own objective type (bots never count as kills).
+// =============================================================================
+import { world, system } from "@minecraft/server";
+import { CONFIG } from "./config.js";
+import { session } from "./state.js";
+import { profileOf, save } from "./data.js";
+import { onV24, flashBusy } from "./v24hooks.js";
+import { onArenaExit } from "./hooks.js";
+import { msg, title, sound, now, trackerTitle, isValid } from "./util.js";
+import { applyQuestEvent, questsOf, questById, startQuest, cancelQuest, objectiveLine, questName, QUESTS, questStatus, repairRewards } from "./questlogic.js";
+import { grantAchievements, TITLES, FLASHES } from "./cosmetics.js";
+
+const Q = CONFIG.v24.quests;
+/** "killer|victim" -> tick the kill last counted */
+const recent = new Map();
+
+/** Did this victim already count for this killer recently? (and remember it) */
+export function victimCooldownOk(killerId, victimId, tick, cooldownTicks = Q.sameVictimCooldownSeconds * 20) {
+  const k = `${killerId}|${victimId}`;
+  const last = recent.get(k);
+  if (last !== undefined && tick - last < cooldownTicks) return false;
+  recent.set(k, tick);
+  if (recent.size > 2000) for (const [kk, t] of recent) if (tick - t > cooldownTicks) recent.delete(kk);
+  return true;
+}
+
+/** Tell the player what they completed / unlocked. */
+function announce(player, res) {
+  if (!isValid(player)) return;
+  for (const def of res.completed) {
+    msg(player, `§6§lQUEST COMPLETE: §r§e${def.name}`);
+    title(player, "§6§lQUEST COMPLETE", `§e${def.name}`, 4, 40, 10);
+    sound(player, "random.levelup", 1.1);
+    sound(player, "firework.twinkle", 1);
+  }
+  for (const t of res.unlocked.titles) msg(player, `§7Title unlocked: ${TITLES[t].color}${TITLES[t].name}§r §8(equip it: Quests & Cosmetics book)`);
+  for (const f of res.unlocked.flashes) msg(player, `§7Victory Flash unlocked: §d${FLASHES[f].name}§r §8(equip it: Quests & Cosmetics book)`);
+  if (res.completed.length || res.unlocked.titles.length || res.unlocked.flashes.length) session(player).questHud = undefined; // redraw
+}
+
+/** Feed one event to a player's profile; saves + announces. */
+export function feed(player, ev) {
+  const p = profileOf(player);
+  const res = applyQuestEvent(p, ev);
+  const ach = grantAchievements(p);
+  if (ach.length) res.unlocked.titles.push(...ach);
+  if (res.changed || ach.length) save(p);
+  announce(player, res);
+  return res;
+}
+
+onV24((e) => {
+  const player = e.killer;
+  if (!player || !isValid(player)) return;
+  if (e.type === "practiceWin") {
+    feed(player, { type: "practiceWin" });
+    return;
+  }
+  if (!(typeof e.farm === "number" && e.farm > 0)) return; // farmed / unrated: never counts
+  if (e.type === "duelWin") {
+    feed(player, { type: "duelWin" });
+    return;
+  }
+  if (e.type !== "kill" || !e.victim) return;
+  const s = session(player);
+  const t = now();
+  const ticks = (s.lifeKillTicks ??= []);
+  const sinceLast = ticks.length ? t - ticks[ticks.length - 1] : undefined;
+  ticks.push(t);
+  if (ticks.length > 50) ticks.splice(0, ticks.length - 50);
+  if (!victimCooldownOk(player.id, e.victim.id, t)) {
+    // Same victim again too soon: the life streak still grows (it is real),
+    // but nothing is counted for quests.
+    return;
+  }
+  feed(player, { type: "kill", mode: e.mode, health: e.health, weapon: e.weapon, sinceLast, lifeKills: ticks.length, killTicks: [...ticks] });
+});
+
+// A new arena life starts from zero (chains / "kills in one life").
+onArenaExit((e) => {
+  const s = session(e.playerId);
+  s.lifeKillTicks = [];
+});
+
+/** Secret buttons (buttons.js). @returns {boolean} new button */
+export function pressSecretButton(player, color) {
+  const p = profileOf(player);
+  if (!p.secret || typeof p.secret !== "object") p.secret = { buttons: [] };
+  if (!Array.isArray(p.secret.buttons)) p.secret.buttons = [];
+  const isNew = !p.secret.buttons.includes(color);
+  if (isNew) p.secret.buttons.push(color);
+  save(p);
+  feed(player, { type: "buttons", buttons: p.secret.buttons.length });
+  return isNew;
+}
+
+/** Join: grant anything a completed quest / achievement should have given (never twice). */
+export function questJoinCheck(player) {
+  const p = profileOf(player);
+  const r = repairRewards(p);
+  const ach = grantAchievements(p);
+  if (r.titles.length || r.flashes.length || ach.length) {
+    save(p);
+    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: r.flashes } });
+  }
+  session(player).questHud = undefined;
+}
+
+// -----------------------------------------------------------------------------
+//  Commands / menus
+// -----------------------------------------------------------------------------
+export function startQuestFor(player, id) {
+  const p = profileOf(player);
+  const r = startQuest(p, id, now());
+  if (!r.ok) {
+    msg(player, `§c${r.error}`);
+    return false;
+  }
+  save(p);
+  const def = questById(id);
+  msg(player, `§aQuest started: §e${def.name}§a. §7${def.desc}`);
+  for (const o of def.objectives) msg(player, `§8- §7${objectiveLine(p, def, o)}`);
+  sound(player, "random.orb", 1.2);
+  session(player).questHud = undefined;
+  return true;
+}
+
+export function cancelQuestFor(player) {
+  const p = profileOf(player);
+  const was = cancelQuest(p);
+  if (!was) {
+    msg(player, "§7You have no active quest.");
+    return false;
+  }
+  save(p);
+  msg(player, `§7Stopped §e${questById(was)?.name ?? was}§7. Your progress is kept - start it again any time.`);
+  session(player).questHud = undefined;
+  return true;
+}
+
+/** Text for /quest progress. */
+export function progressText(p) {
+  const q = questsOf(p);
+  const def = q.active ? questById(q.active) : undefined;
+  const lines = [];
+  if (def) {
+    lines.push(`§6Active: §e${def.name}`);
+    for (const o of def.objectives) lines.push(`§8- §7${objectiveLine(p, def, o)}`);
+  } else lines.push("§7No active quest. §8(/quest start <id> or the Quests & Cosmetics book)");
+  lines.push(`§7Completed: §f${q.done.filter((id) => questById(id)).length}§7/${QUESTS.length}`);
+  return lines.join("\n");
+}
+
+/** Short list for /quest. */
+export function questListText(p) {
+  const icon = { done: "§a✔", active: "§e►", available: "§f○", locked: "§8✖", hidden: "§8?" };
+  return QUESTS.map((d) => {
+    const st = questStatus(p, d);
+    return `${icon[st]} §7${d.secret && st !== "done" ? "§8REDACTED" : `§f${d.name} §8(${d.id})`}`;
+  }).join("\n");
+}
+
+export function questHudOn(p) {
+  return p?.settings?.questHud !== false;
+}
+
+export function setQuestHud(player, on) {
+  const p = profileOf(player);
+  p.settings = { ...(p.settings ?? { hints: true }), questHud: !!on };
+  save(p);
+  if (!on) trackerTitle(player, "");
+  session(player).questHud = undefined;
+  return !!on;
+}
+
+// -----------------------------------------------------------------------------
+//  Top-right quest tracker (resource pack: ui/hud_screen.json)
+// -----------------------------------------------------------------------------
+/** Tracker text for a profile ("" = nothing to show). */
+export function trackerText(p) {
+  const q = questsOf(p);
+  const def = q.active ? questById(q.active) : undefined;
+  if (!def || !questHudOn(p)) return "";
+  const lines = [`§6§l${questName(p, def)}`];
+  for (const o of def.objectives) lines.push(`§7${objectiveLine(p, def, o)}`);
+  return lines.join("\n");
+}
+
+system.runInterval(() => {
+  const t = now();
+  for (const pl of world.getAllPlayers()) {
+    const s = session(pl);
+    if ((s.titleBusyUntil ?? 0) > t || flashBusy(pl.id) || (s.flashUntil ?? 0) > t) {
+      if (s.questHud) s.questHud = undefined; // redraw as soon as the screen is free
+      continue;
+    }
+    let text = "";
+    try {
+      text = trackerText(profileOf(pl));
+    } catch {}
+    if (!text) {
+      if (s.questHud) {
+        trackerTitle(pl, "");
+        s.questHud = "";
+      }
+      continue;
+    }
+    // Redraw when it changed, and every ~5 s (the title channel may have been reused).
+    if (text !== s.questHud || t - (s.questHudTick ?? 0) >= 100) {
+      trackerTitle(pl, text);
+      s.questHud = text;
+      s.questHudTick = t;
+    }
+  }
+}, Q.hudEveryTicks);
