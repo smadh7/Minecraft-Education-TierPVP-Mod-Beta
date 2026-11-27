@@ -1,57 +1,20 @@
-# Tier PvP v2.2.0 "Playtest Feedback & Improvements"
+# Tier PvP v2.2.1 "Trapper lava fix"
 
-**Install:** download **`TierPVP-v2.2.0.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
-- The separate `TierPVP_BP` / `TierPVP_RP` `.mcpack` files are attached too. Keep the resource pack on: it moves the stats bar to the top.
-- `CHANGELOG.md` and `MIGRATION.md` are attached as well.
-- No Node, no unzipping, no experiments. Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0), no `graphics.pbr`.
+**Install:** download **`TierPVP-v2.2.1.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
+- The separate `TierPVP_BP` / `TierPVP_RP` `.mcpack` files, `CHANGELOG.md` and `MIGRATION.md` are attached too.
+- No Node, no unzipping, no experiments. Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0).
 
-**Your data is safe.** Nothing is reset. Elo, per-kit ratings, K/D, W/L, streaks, tiers, placement, practice record and playtime all carry over.
-- A full backup (`pre_v2_2`) is saved inside the world before anything changes.
-- The only profile change is a new "stats bar on" setting. It is added, never overwritten.
-- The lobby is updated **in place**: only the boards and the podium change, with no full rebuild. Arenas are not rebuilt.
-- Details: [MIGRATION.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.2.0/docs/MIGRATION.md).
+**Your data is safe.** Nothing is reset and nothing in storage changes: no new backup, no profile changes, no lobby or arena rebuild. Coming from v2.1.0 or older, everything from v2.2.0 (including the `pre_v2_2` backup) still applies.
 
-## Highlights
-- **Admin Elo editing, offline too (MADHUP only).** Use */admin → Edit Elo* or a player's page:
-  - search a username;
-  - choose overall or one kit's Elo;
-  - set an exact value, or add / subtract an amount.
-  - Input is validated (0–5000). A confirmation shows *before → after* and the tier change, and leaderboards update instantly.
-  - Commands: `/setelo`, the new `/addelo` and `/resetstats` now work for offline players and confirm first.
-- **Podium mannequins.** The current top 3 stand on the #1/#2/#3 podium:
-  - Steve/Alex skin, gold / iron / copper armour;
-  - live names and Elo;
-  - click one to see that player's profile.
-- **Readable leaderboards.** Every board was lowered to eye level (lowest line about 2.5 blocks up instead of 9–14) and moved closer to its backdrop. The backdrops were lowered too.
-- **Stats bar at the top** of the screen, away from the sword's *Duels (use)* label and the hotbar.
-  - It hides while menus are open.
-  - Turn it on/off with the **spyglass** (slot 7), `/hud` or *Help & Settings*. Your choice is remembered.
-- **Trapper lava-bucket bug fixed.** Lobby and AFK inventories may only hold lobby items. Kit items are removed after every death, `/spawn`, forfeit, disconnect, combat log and restart, then re-checked every second.
-- **Trapper redstone:** sticky pistons, pistons and observers now work in **FFA** too. Comparators, buttons, target blocks and redstone blocks were added.
-  - When a Trapper's life ends, FFA maps are repaired block for block from the map's own build plan. This includes piston-moved blocks and lava/water cobblestone.
+## Fixed: a Trapper's lava stayed in the arena after they died
+- **Exact bucket tracking.** The cell that *really* became lava / water / powder snow is journaled, not a guess. Before, on some plants, waterloggable blocks or faces the guess was wrong: that lava survived the Trapper's death, and in FFA the sweeper could even remove a living Trapper's lava.
+- **Immediate cleanup in every mode: FFA, Duels and Practice.** When a Trapper dies, disconnects, combat-logs, forfeits, uses `/spawn`, leaves or switches FFA arena, their lava (source *and* flowing lava), water and powder snow are removed at once.
+- **Other Trappers are safe.** A *living* Trapper's lava, its flow, their water and their blocks stay until their own life ends. The map's own water (ponds) is never touched.
+- **Practice:** the Trapper's area is also repaired between rounds, not only when you leave.
+- If the area isn't loaded, the cleanup is saved in the world and runs as soon as it is (also after a restart).
 
-Full list: [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.2.0/docs/CHANGELOG.md).
+## Tested
+- 114 automated tests (22 new). The new ones drive the real Trapper code against a simulated world: every mode × every exit, the original bug, two Trappers next to each other, a shared cell, the map's pond and unloaded chunks.
+- Not yet tested in-game with real players. Please report anything odd.
 
-## Testing status (honest)
-- **Automated checks pass:** 92 tests, the type check and pack validation. They check:
-  - Elo edit search, validation and maths;
-  - podium and board positions against the real lobby build;
-  - the in-place lobby update (same result as the full V2.2 lobby, block for block);
-  - the blueprint repair against the real FFA maps;
-  - the lobby inventory guard;
-  - the HUD rules;
-  - end-to-end data migration.
-- **Not verified in-game:** V2.2 has **not** been played in Minecraft Education 26.32. In particular, these depend on live engine behaviour:
-  - the stats-bar position (resource-pack UI file);
-  - podium mannequin skins and armour;
-  - piston / observer traps and the repair afterwards;
-  - whether the lava bucket really stays gone.
-  Please report anything odd.
-- **Multiplayer:** not verified with multiple real Education players.
-
-## Known limitations
-- **Stats bar position** uses a resource-pack UI file. The Script API can't place text, and UI files are not an official API, so a client could ignore it. In that case the bar stays in the old spot, but it still pauses during menus and hotbar switches.
-- **Hologram text size** can't be changed (name tags have a fixed size), so boards were made readable by moving them.
-- **Slime / honey blocks and TNT** are not in the Trapper kit. Piston flying machines can carry blocks across the whole arena, beyond any bounded repair area, and TNT explodes.
-- **Podium skins** are the built-in Steve / Alex. Players' real skins can't be read by any stable API.
-- FFA repairs need the map's chunks loaded. If nobody is near an FFA map, the repair waits and runs when the map loads again.
+Full details: [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.2.1/docs/CHANGELOG.md) · [MIGRATION.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.2.1/docs/MIGRATION.md)

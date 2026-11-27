@@ -19,7 +19,7 @@ import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit } from "./kits.js";
 import { arenaAt, inLobby, inAfk, FFA_ARENAS, arenaBounds, innerBounds, onArenaRebuild } from "./arenas.js";
-import { isTrapper, trapperMayEdit, journalChange, trapperKeeps, BUCKETS, bucketTarget, bucketBlockReason, spawnEggBlockReason, noteEggUse } from "./kitrules.js";
+import { isTrapper, trapperMayEdit, journalChange, trackTrapperBucket, trapperKeeps, BUCKETS, bucketTarget, bucketBlockReason, spawnEggBlockReason, noteEggUse } from "./kitrules.js";
 import { isAfkLeaveItem, leaveAfk } from "./afk.js";
 import { key, now, dim, isValid, msg } from "./util.js";
 import { lobbyActionFor } from "./kitapply.js";
@@ -117,6 +117,8 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
         perm = dim().getBlock(target)?.permutation;
       } catch {}
       journalChange(player.id, arena.id, target, perm);
+      // V2.2.1: `target` is only a guess; journal the cell that really gets the liquid.
+      trackTrapperBucket(player.id, arena.id, ev.block.location);
     }
     placed.set(k, { tick: now(), arenaId: arena.id, x: target.x, y: target.y, z: target.z, liquid: true });
     if (arena.kind === "practice") markPracticeDirty(arena.id);

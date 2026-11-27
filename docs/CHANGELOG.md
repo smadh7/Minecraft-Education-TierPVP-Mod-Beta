@@ -1,5 +1,36 @@
 # Changelog
 
+## v2.2.1 "Trapper lava fix"
+
+### Fixed: a Trapper's lava stayed in the arena after they died
+- **Exact bucket tracking.** The bucket event can only *guess* where the
+  liquid lands; on plants the guess doesn't know (dry grass and similar),
+  waterloggable blocks or odd faces, the real lava cell was never journaled.
+  It then survived the Trapper's death, and in FFA the sweeper could even
+  remove a *living* Trapper's lava. Now the clicked block and its neighbours
+  are checked right after the placement and the cell that really became lava
+  / water / powder snow is journaled. If the Trapper's life already ended in
+  that moment, the liquid is undone straight away.
+- **Immediate liquid cleanup in every mode.** When a Trapper's life ends, all
+  lava, water and powder snow around everything they touched is removed at
+  once: sources *and* flowing lava, so nothing slowly drips on. This runs in
+  **FFA, Duels and Practice** for every way a life can end: death,
+  disconnect, combat log, forfeit, `/spawn`, leaving, switching FFA arena.
+  (Duel arenas are still also rebuilt after the match.)
+- **Owner-aware.** Another *living* Trapper's lava (exact cell), the lava
+  flowing from it, their water and their blocks are kept until their own life
+  ends. If both Trappers changed the same cell, the dead one's lava there is
+  removed and the cell stays the living one's. The map's own water (ponds) is
+  never removed.
+- **Practice:** between rounds (same pit) the Trapper's area now also gets
+  the blueprint repair, not only when you leave practice.
+- If the area isn't loaded the cleanup is queued, saved in the world and run
+  as soon as it is (also after a restart).
+- 22 new tests (`tests/v221.test.mjs`) drive the real Trapper code against a
+  simulated world: every mode × every exit, the original wrong-guess bug, two
+  Trappers side by side, a shared cell, the map's pond and unloaded chunks.
+  114 tests in total.
+
 ## v2.2.0 "Playtest Feedback & Improvements"
 
 ### Admin: edit any player's Elo, online or offline (MADHUP only)

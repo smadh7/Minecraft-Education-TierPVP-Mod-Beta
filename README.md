@@ -27,9 +27,9 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.2.0.mcaddon`](releases/v2.2.0/TierPVP-v2.2.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.2.0.mcpack`](releases/v2.2.0/TierPVP_BP-v2.2.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.2.0.mcpack`](releases/v2.2.0/TierPVP_RP-v2.2.0.mcpack) | Resource pack only (needed by the BP; it also moves the stats bar to the top) |
+| [`TierPVP-v2.2.1.mcaddon`](releases/v2.2.1/TierPVP-v2.2.1.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.2.1.mcpack`](releases/v2.2.1/TierPVP_BP-v2.2.1.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.2.1.mcpack`](releases/v2.2.1/TierPVP_RP-v2.2.1.mcpack) | Resource pack only (needed by the BP; it also moves the stats bar to the top) |
 | [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
 **Updating from V2.1 (or V2)?** Install the V2.2 `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
@@ -190,7 +190,8 @@ A fresh elytra comes only from a new life or a legitimate FFA kill. A farmed kil
 **Trapper:** you can place blocks and mine the map inside your own arena, down to 1 block below the floor.
 Every change is recorded in a journal, and the arena is restored when your life there ends: death, `/spawn`, disconnect, combat log, or map/kit switch.
 The journal is saved in the world, so a crash or restart restores the blocks on the next start. Two Trappers in one arena never undo each other's live traps.
-**Blueprint repair (V2.2):** pistons, observers and lava + water (cobblestone/obsidian) change blocks without a player event, so in FFA (never rebuilt) the area around everything a Trapper touched is compared with the map's own build plan when their life ends, and every block that differs is put back, spread over a few ticks. Duel and practice arenas are rebuilt from the plan anyway.
+**Blueprint repair (V2.2):** pistons, observers and lava + water (cobblestone/obsidian) change blocks without a player event, so in FFA (never rebuilt) the area around everything a Trapper touched is compared with the map's own build plan when their life ends, and every block that differs is put back, spread over a few ticks. Duel arenas are rebuilt from the plan after every match; practice pits are repaired between rounds (V2.2.1) and rebuilt when you leave.
+**Lava cleanup (V2.2.1), every mode:** the moment a Trapper's life ends (death, disconnect, combat log, forfeit, /spawn, leaving, switching FFA arena), their lava, water and powder snow are removed: the sources *and* the flowing lava, in FFA, Duels and Practice. Buckets are tracked exactly (the cell that really got the liquid is journaled, not a guess). The cleanup is owner-aware: another **living** Trapper's lava, water and blocks are kept until *their* life ends, and the map's own water (ponds) is never touched. If the area isn't loaded, the cleanup waits (saved in the world) and runs as soon as it is.
 Not in the kit on purpose: slime / honey blocks (flying machines could carry blocks out of the repair area) and TNT (explosions).
 Kit items never survive into the lobby: everything that isn't a lobby item (e.g. the lava bucket) is removed after a death, `/spawn`, forfeit, disconnect/combat log or restart, re-checked a few ticks later and then every second.
 Limit: 600 changed blocks per life.
@@ -330,7 +331,7 @@ The lobby and maps are protected from breaking.
 - **V2.1 was tried by the owner on a copy of a world; V2.2 has not been tested in-game.** V1 was confirmed working in Education 26.32. V2.2 is only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,
   - the static validator: blocks, items, kits, textures and imports,
-  - 92 unit and simulation tests, including a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.
+  - 114 unit and simulation tests, including a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.
 
   Multiplayer behaviour (duels, combat logging, Trapper restore, admin permissions) has **not** been tested with real players yet.
 

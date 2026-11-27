@@ -6,6 +6,20 @@ streaks, tiers, placement, practice record, settings and playtime all carry
 over unchanged. Before V2.2 changes anything it saves a full copy of every
 profile inside the world (`pre_v2_2`).
 
+## Updating from v2.2.0 to v2.2.1 (Trapper lava fix)
+
+- Download `TierPVP-v2.2.1.mcaddon` and double-click it, then open the same
+  world (same pack UUIDs, version 2.2.1; remove the 2.2.0 packs if the world
+  still lists them).
+- **Nothing in storage changes**: no new backup, no profile changes, no lobby
+  or arena rebuild. Player data is never reset.
+- The saved Trapper state (`tpvp:trapj:*`) is read as before. `tpvp:trapj:zr`
+  gains an optional `l` list (liquid cleanups waiting for their chunks to
+  load); v2.2.0 data without it loads fine. Trapper lives that were open when
+  the world closed are cleaned up (liquids + repair) on the next start.
+- Coming from v2.1.0 or older: follow the V2.2 steps below with the 2.2.1 file;
+  everything there applies unchanged.
+
 ## How to update
 
 1. Download `TierPVP-v2.2.0.mcaddon` from the release and double-click it.

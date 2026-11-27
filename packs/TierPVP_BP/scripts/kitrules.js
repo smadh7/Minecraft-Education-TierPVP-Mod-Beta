@@ -12,9 +12,13 @@
 //     FFA arena (which is never rebuilt), the area around everything they
 //     touched is compared with the map's own build plan and every block that
 //     differs is put back. This is what makes pistons / observers safe in FFA.
+//   * V2.2.1: exact bucket tracking + immediate, owner-aware liquid cleanup
+//     in EVERY mode (FFA, Duels, Practice) when a Trapper's life ends, so a
+//     dead Trapper's lava never stays in the arena, while a living Trapper's
+//     traps are left alone.
 //  Stable @minecraft/server APIs only (Education 26.32, no experiments).
 // =============================================================================
-import { world, system, Player, BlockPermutation, EquipmentSlot } from "@minecraft/server";
+import { world, system, Player, BlockPermutation, BlockVolume, EquipmentSlot } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit, animalById } from "./kits.js";
@@ -207,7 +211,8 @@ system.runInterval(() => {
  * Original = the block before the FIRST Trapper change at that position.
  * A block is restored when its last owning Trapper's life ends, so two
  * Trappers in the same arena never undo each other's live traps.
- * @type {Map<string, {a:string,x:number,y:number,z:number,t:string,s:Record<string,any>,o:string[]}>}
+ * l = the owner who changed it last (V2.2).
+ * @type {Map<string, {a:string,x:number,y:number,z:number,t:string,s:Record<string,any>,o:string[],l?:string}>}
  */
 const journal = new Map();
 const JOURNAL_KEY = "tpvp:trapj";
@@ -268,6 +273,7 @@ export function journalChange(ownerId, arenaId, loc, perm) {
     journal.set(k, j);
   }
   if (!j.o.includes(ownerId)) j.o.push(ownerId);
+  j.l = ownerId; // who changed it last (V2.2: owner-aware liquid cleanup)
   noteZone(ownerId, arenaId, loc);
   journalDirty = true;
 }
@@ -505,28 +511,219 @@ function unstickPlayers(arenaId, keys) {
 /** A Trapper's life in an arena ended: restore everything only they were keeping. */
 export function releaseTrapper(ownerId, arenaId) {
   const restored = new Set();
+  const d = dim();
   for (const [k, j] of journal) {
     if (j.a !== arenaId || !j.o.includes(ownerId)) continue;
     j.o = j.o.filter((o) => o !== ownerId);
-    if (j.o.length > 0) continue;
+    journalDirty = true;
+    if (j.o.length > 0) {
+      // Another LIVING Trapper also changed this cell: it stays theirs. But if
+      // what is there now is THIS Trapper's liquid (they changed it last),
+      // that liquid goes now (V2.2).
+      if (j.l === ownerId) {
+        j.l = undefined;
+        try {
+          if (LIQUID_FAMILY.has(d.getBlock({ x: j.x, y: j.y, z: j.z })?.typeId ?? "")) {
+            d.setBlockType({ x: j.x, y: j.y, z: j.z }, "minecraft:air");
+            restored.add(k);
+          }
+        } catch {}
+      }
+      continue;
+    }
     journal.delete(k);
     if (restoreEntry(k, j)) restored.add(k);
   }
-  if (restored.size) {
-    journalDirty = true;
-    unstickPlayers(arenaId, restored);
-  }
-  // V2.2: FFA arenas are never rebuilt, so repair what the journal can't see
-  // (piston moves, lava/water cobblestone, observer clocks...). Duel and
-  // practice arenas are rebuilt from the plan after the match anyway.
+  if (restored.size) unstickPlayers(arenaId, restored);
   const zk = zoneKey(ownerId, arenaId);
   const z = zones.get(zk);
   if (z) {
     zones.delete(zk);
     journalDirty = true;
-    if (arenaId.startsWith("ffa_")) queueRepair(z);
+    endedZone(z);
   }
   return restored.size;
+}
+
+/**
+ * One Trapper life in one arena is over: clean up the area around everything
+ * they touched (V2.2).
+ *  * Every mode, immediately: lava / water / powder snow that isn't the map's
+ *    own and isn't a living Trapper's (cleanLiquids).
+ *  * FFA (never rebuilt) and practice (next round is in the same pit): full
+ *    blueprint repair for what liquids / pistons left behind (cobblestone,
+ *    obsidian, moved blocks). Duel arenas are rebuilt from the plan right
+ *    after the match anyway.
+ */
+function endedZone(z) {
+  const arena = arenaById(z.a);
+  const box = arena && padBox(z, K.trapperRepairPad, innerBounds(arena));
+  if (box) {
+    const job = { a: z.a, min: box.min, max: box.max };
+    let ok = false;
+    try {
+      ok = cleanLiquids(job);
+    } catch (e) {
+      console.warn(`[TierPvP] Trapper liquid cleanup failed in ${z.a}: ${e}`);
+    }
+    if (!ok) {
+      liquidQueue.push(job);
+      journalDirty = true;
+    }
+  }
+  if (z.a.startsWith("ffa_") || z.a.startsWith("practice_")) queueRepair(z);
+}
+
+// =============================================================================
+//  Liquid cleanup (V2.2): lava / water / powder snow left by a Trapper
+// =============================================================================
+const CLEAN_TYPES = ["minecraft:lava", "minecraft:flowing_lava", "minecraft:water", "minecraft:flowing_water", "minecraft:powder_snow"];
+const LIQUID_FAMILY = new Set(CLEAN_TYPES);
+/** Cleanups waiting for their chunks to load: {a, min, max}. */
+const liquidQueue = [];
+
+/** Liquid cleanups still waiting (admin / tests). */
+export function pendingLiquidCleanups() {
+  return liquidQueue.length;
+}
+
+/**
+ * Should the cleanup keep this liquid block? Pure (unit tested).
+ * `live` = journal entries in this arena that a LIVING Trapper owns.
+ *  * Exact owner check for sources: kept only if a living Trapper's journal
+ *    entry is at this very cell and they are the one who changed it last.
+ *  * Water can make new sources next to a live water source: kept within 2.
+ *  * Flowing liquid is kept only if it can be coming from a living
+ *    Trapper's cell (within 8 sideways, at or above it); everything else is
+ *    a dead Trapper's leftover flow and goes at once.
+ * @param {{x:number,y:number,z:number}} loc
+ * @param {boolean} source
+ * @param {string} typeId
+ * @param {Map<string, {x:number,y:number,z:number,o:string[],l?:string}>} liveAt key -> live entry
+ * @param {{x:number,y:number,z:number,o:string[],l?:string}[]} live
+ */
+export function keepLiquid(loc, source, typeId, liveAt, live) {
+  const own = liveAt.get(`${loc.x},${loc.y},${loc.z}`);
+  if (own && (own.l === undefined || own.o.includes(own.l))) return true;
+  const water = typeId.endsWith("water");
+  for (const e of live) {
+    const dx = Math.abs(e.x - loc.x);
+    const dz = Math.abs(e.z - loc.z);
+    const dy = e.y - loc.y;
+    if (source) {
+      if (water && dx <= 2 && dz <= 2 && Math.abs(dy) <= 1) return true;
+    } else if (dx <= 8 && dz <= 8 && dy >= 0 && dy <= 24) return true;
+  }
+  return false;
+}
+
+/**
+ * Remove every lava / water / powder-snow block in the box that is not part
+ * of the map and not a living Trapper's (sources AND flowing blocks, so the
+ * lava is gone at once instead of slowly drying up). Synchronous; returns
+ * false if part of the box isn't loaded (the whole box is retried: idempotent).
+ */
+function cleanLiquids(r) {
+  const arena = arenaById(r.a);
+  if (!arena || arena.building) return !arena;
+  const d = dim();
+  const corners = [r.min, r.max, { x: r.min.x, y: r.min.y, z: r.max.z }, { x: r.max.x, y: r.min.y, z: r.min.z }];
+  if (!corners.every((c) => d.isChunkLoaded(c))) return false;
+  /** @type {{x:number,y:number,z:number,o:string[],l?:string}[]} */
+  const live = [];
+  const liveAt = new Map();
+  for (const [k, j] of journal) {
+    if (j.a !== r.a || j.o.length === 0) continue;
+    live.push(j);
+    liveAt.set(k, j);
+  }
+  const area = (r.max.x - r.min.x + 1) * (r.max.z - r.min.z + 1);
+  const step = Math.max(1, Math.floor(32768 / Math.max(1, area)));
+  let bp;
+  let removed = 0;
+  const changed = new Set();
+  for (let y0 = r.min.y; y0 <= r.max.y; y0 += step) {
+    let found;
+    try {
+      const vol = new BlockVolume({ x: r.min.x, y: y0, z: r.min.z }, { x: r.max.x, y: Math.min(r.max.y, y0 + step - 1), z: r.max.z });
+      found = d.getBlocks(vol, { includeTypes: CLEAN_TYPES }, true);
+    } catch {
+      return false;
+    }
+    for (const loc of found.getBlockLocationIterator()) {
+      try {
+        const block = d.getBlock(loc);
+        if (!block || !LIQUID_FAMILY.has(block.typeId)) continue;
+        if (keepLiquid(loc, isSource(block), block.typeId, liveAt, live)) continue;
+        bp ??= blueprintRegion(arenaPlan(arena), r.min, r.max);
+        const spec = bp.at(loc.x, loc.y, loc.z);
+        if (spec !== undefined && sameBlockFamily(specId(spec), block.typeId)) continue; // the map's own water (a pond...)
+        d.setBlockType(loc, "minecraft:air");
+        changed.add(key(loc.x, loc.y, loc.z));
+        removed++;
+      } catch {}
+    }
+  }
+  if (changed.size) unstickPlayers(r.a, changed);
+  if (removed) console.log(`[TierPvP] Trapper cleanup: removed ${removed} liquid block(s) in ${r.a}`);
+  return true;
+}
+
+function isSource(block) {
+  try {
+    if (block.typeId === "minecraft:powder_snow") return true;
+    const depth = block.permutation.getState("liquid_depth");
+    return depth === undefined || depth === 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Exact bucket tracking (V2.2). The bucket before-event can only GUESS where
+ * Bedrock will put the liquid (waterloggable blocks, plants, odd faces...).
+ * This remembers the clicked block and its 6 neighbours, and right after the
+ * placement journals whichever of them really became a new lava / water /
+ * powder-snow source - so the Trapper's lava is always restored when their
+ * life ends, and the FFA sweeper never eats a living Trapper's lava.
+ * @param {string} ownerId
+ * @param {string} arenaId
+ * @param {{x:number,y:number,z:number}} c clicked block location
+ */
+export function trackTrapperBucket(ownerId, arenaId, c) {
+  const d = dim();
+  const cand = [];
+  for (const [dx, dy, dz] of [[0, 0, 0], [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+    const loc = { x: c.x + dx, y: c.y + dy, z: c.z + dz };
+    try {
+      const b = d.getBlock(loc);
+      if (b) cand.push({ loc, perm: b.permutation, id: b.typeId, src: LIQUID_FAMILY.has(b.typeId) && isSource(b) });
+    } catch {}
+  }
+  const check = () => {
+    for (const cd of cand) {
+      try {
+        const b = d.getBlock(cd.loc);
+        if (!b || !LIQUID_FAMILY.has(b.typeId) || !isSource(b)) continue;
+        if (cd.src && sameBlockFamily(cd.id, b.typeId)) continue; // it already was this liquid
+        cd.src = true;
+        cd.id = b.typeId;
+        const k = key(cd.loc.x, cd.loc.y, cd.loc.z);
+        if (zones.has(zoneKey(ownerId, arenaId))) {
+          const j = journal.get(k);
+          if (j?.o.includes(ownerId)) {
+            j.l = ownerId;
+            journalDirty = true;
+          } else journalChange(ownerId, arenaId, cd.loc, cd.perm);
+        } else if (!trapperKeeps(k)) {
+          // Their life ended in the meantime: undo it right away.
+          d.setBlockPermutation(cd.loc, cd.perm);
+        }
+      } catch {}
+    }
+  };
+  system.run(check);
+  system.runTimeout(check, 4);
 }
 
 /** The arena is being rebuilt from scratch: the journal for it is moot. */
@@ -535,6 +732,7 @@ function forgetArena(arenaId) {
   for (const [k, j] of pendingRestore) if (j.a === arenaId) pendingRestore.delete(k);
   for (const [zk, z] of zones) if (z.a === arenaId) zones.delete(zk);
   for (let i = repairQueue.length - 1; i >= 0; i--) if (repairQueue[i].a === arenaId) repairQueue.splice(i, 1);
+  for (let i = liquidQueue.length - 1; i >= 0; i--) if (liquidQueue[i].a === arenaId) liquidQueue.splice(i, 1);
   journalDirty = true;
 }
 onArenaRebuild(forgetArena);
@@ -563,8 +761,8 @@ function saveJournal() {
     for (let i = chunks.length; i < old; i++) world.setDynamicProperty(`${JOURNAL_KEY}:${i}`, undefined);
     world.setDynamicProperty(`${JOURNAL_KEY}:n`, chunks.length);
     // Zones + queued repairs (small: one box per Trapper life).
-    const zr = JSON.stringify({ z: [...zones.values()], r: repairQueue });
-    world.setDynamicProperty(`${JOURNAL_KEY}:zr`, zr.length < 30000 ? zr : JSON.stringify({ z: [], r: repairQueue.slice(0, 200) }));
+    const zr = JSON.stringify({ z: [...zones.values()], r: repairQueue, l: liquidQueue });
+    world.setDynamicProperty(`${JOURNAL_KEY}:zr`, zr.length < 30000 ? zr : JSON.stringify({ z: [], r: repairQueue.slice(0, 150), l: liquidQueue.slice(0, 50) }));
   } catch (e) {
     console.warn(`[TierPvP] trapper journal save failed: ${e}`);
   }
@@ -594,7 +792,8 @@ export function restoreSavedJournal() {
     if (typeof zr === "string") {
       const saved = JSON.parse(zr);
       for (const r of saved.r ?? []) if (r?.a && r.min && r.max) repairQueue.push(r);
-      for (const z of saved.z ?? []) if (z?.a && z.min && z.max) queueRepair(z);
+      for (const r of saved.l ?? []) if (r?.a && r.min && r.max) liquidQueue.push(r);
+      for (const z of saved.z ?? []) if (z?.a && z.min && z.max) endedZone(z);
       if (repairQueue.length) console.log(`[TierPvP] ${repairQueue.length} Trapper area repair(s) queued from the last session`);
     }
     journalDirty = true;
@@ -610,6 +809,12 @@ system.runInterval(() => {
       continue;
     }
     if (restoreEntry(k, j)) journalDirty = true;
+  }
+  for (const job of [...liquidQueue]) {
+    if (cleanLiquids(job)) {
+      liquidQueue.splice(liquidQueue.indexOf(job), 1);
+      journalDirty = true;
+    }
   }
   saveJournal();
 }, 100);

@@ -331,5 +331,5 @@ test("the repair never runs against a live Trapper and is persisted for restarts
   assert.match(src, /live\.some\(\(b\) => inBox\(b, x, y, z\)\)/, "other live Trappers' zones are skipped");
   assert.match(src, /JOURNAL_KEY\}:zr/, "zones + queued repairs are saved");
   assert.match(src, /world\.afterEvents\.pistonActivate\.subscribe/, "piston activity is tracked (stable event)");
-  assert.match(src, /arenaId\.startsWith\("ffa_"\)\) queueRepair/, "FFA arenas are repaired on every Trapper life end");
+  assert.match(src, /z\.a\.startsWith\("ffa_"\) \|\| z\.a\.startsWith\("practice_"\)\) queueRepair/, "FFA (and practice) arenas are repaired on every Trapper life end");
 });
