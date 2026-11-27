@@ -6,7 +6,7 @@
 import { CONFIG } from "./config.js";
 import { computeElo, farmFactor } from "./elo.js";
 import { getProfile, kitStats, save } from "./data.js";
-import { tierForElo } from "./tiers.js";
+import { tierOf, isPlaced } from "./tiers.js";
 import { broadcast, now, playerById } from "./util.js";
 import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
 import { eloToast, onTierChange } from "./rankfx.js";
@@ -44,23 +44,34 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const farm = farmFactor(priorPairCount(winnerId, loserId, mode), factors);
   recent.push({ w: winnerId, l: loserId, mode, tick: now() });
 
-  const oldWTier = tierForElo(W.elo);
-  const oldLTier = tierForElo(L.elo);
+  const oldWTier = tierOf(W);
+  const oldLTier = tierOf(L);
+
+  // Placement (V2.1): a player still in placement has their Elo frozen at the
+  // start value; an established opponent gets a reduced swing against them
+  // (their real strength is unknown yet).
+  const wPlaced = isPlaced(W);
+  const lPlaced = isPlaced(L);
+  const PS = CONFIG.elo.placementOpponentScale;
+  const wScale = winnerScale * (lPlaced ? 1 : PS);
+  const lScale = loserScale * (wPlaced ? 1 : PS);
 
   // Overall rating.
   const oldWElo = W.elo;
   const oldLElo = L.elo;
-  const res = computeElo({ winnerElo: W.elo, loserElo: L.elo, winnerGames: W.games, loserGames: L.games, mode, farm, winnerScale, loserScale, loserFarm: combatLog ? 1 : farm });
-  W.elo = res.newWinner;
-  L.elo = res.newLoser;
+  const res = computeElo({ winnerElo: W.elo, loserElo: L.elo, winnerGames: W.games, loserGames: L.games, mode, farm, winnerScale: wScale, loserScale: lScale, loserFarm: combatLog ? 1 : farm });
+  if (wPlaced) W.elo = res.newWinner;
+  else res.gain = 0;
+  if (lPlaced) L.elo = res.newLoser;
+  else res.loss = 0;
   W.peak = Math.max(W.peak, W.elo);
 
-  // Per-kit rating.
+  // Per-kit rating (frozen the same way during placement).
   const wk = kitStats(W, kitId);
   const lk = kitStats(L, kitId);
-  const kres = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode, farm, winnerScale, loserScale, loserFarm: combatLog ? 1 : farm });
-  wk.e = kres.newWinner;
-  lk.e = kres.newLoser;
+  const kres = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode, farm, winnerScale: wScale, loserScale: lScale, loserFarm: combatLog ? 1 : farm });
+  if (wPlaced) wk.e = kres.newWinner;
+  if (lPlaced) lk.e = kres.newLoser;
 
   // Stats. A combat log is a loss + death for the logger, but no kill for the winner.
   if (combatLog) {
@@ -88,6 +99,13 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const endedStreak = L.streak;
   L.streak = 0;
 
+  // Placement finished? (kills only count real kills, never combat logs)
+  let placedNow = false;
+  if (W.placed === false && W.kills >= CONFIG.elo.placementKills) {
+    W.placed = true;
+    placedNow = true;
+  }
+
   save(W);
   save(L);
 
@@ -97,8 +115,13 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   if (lp) updateNameTag(lp);
   if (wp) eloToast(wp, oldWElo, W.elo, note);
   if (lp) eloToast(lp, oldLElo, L.elo, note);
-  onTierChange(wp, W.name, oldWTier, tierForElo(W.elo));
-  onTierChange(lp, L.name, oldLTier, tierForElo(L.elo));
+  onTierChange(wp, W.name, oldWTier, tierOf(W));
+  onTierChange(lp, L.name, oldLTier, tierOf(L));
+  if (placedNow && wp) {
+    wp.sendMessage(`§a§lPlacement complete! §r§7Your rating starts at §e${W.elo} Elo§7. Reach §f900§7 for §fLT5§7 and your first title.`);
+  } else if (!wPlaced && wp) {
+    wp.sendMessage(`§8» §7Placement: §f${W.kills}§7/${CONFIG.elo.placementKills} kills §8(Elo starts counting after placement)`);
+  }
 
   // Streak call-outs, like Java FFA servers.
   if (mode === "ffa" && !combatLog && W.streak > 0 && W.streak % 5 === 0) broadcast(`§f${W.name} §6is on a §e${W.streak} kill streak§6!`);

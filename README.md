@@ -27,10 +27,12 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.0.0.mcaddon`](releases/v2.0.0/TierPVP-v2.0.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.0.0.mcpack`](releases/v2.0.0/TierPVP_BP-v2.0.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.0.0.mcpack`](releases/v2.0.0/TierPVP_RP-v2.0.0.mcpack) | Resource pack only (needed by the BP) |
-| [`releases/v1.0.0/`](releases/v1.0.0/) | The previous version (V1), kept as a backup |
+| [`TierPVP-v2.1.0.mcaddon`](releases/v2.1.0/TierPVP-v2.1.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.1.0.mcpack`](releases/v2.1.0/TierPVP_BP-v2.1.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.1.0.mcpack`](releases/v2.1.0/TierPVP_RP-v2.1.0.mcpack) | Resource pack only (needed by the BP) |
+| [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
+
+**Updating from V2?** Install the V2.1 `.mcaddon` and open the same world. All player data is kept, and a backup is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 1. Open the file on GitHub and click **Download raw file** (the ⤓ button).
    - The file is already a proper `.mcaddon` / `.mcpack`. Don't unzip or rename it.
@@ -62,6 +64,7 @@ At spawn you get a few menu items. Use them like any item (right-click, or long-
 | Nether star | Profile, per-kit stats, leaderboards |
 | Red dye | Leave the queue |
 | Book | Help, and the toggle for swap hints |
+| Cherry sapling | **AFK garden** (`/afk`). Inside, the clock takes you back |
 
 ### Commands
 
@@ -81,6 +84,7 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/c <message>` | Chat with your tier tag: `[HT3] Steve: gg` |
 | `/practice` | Practice against AI opponents (never changes Elo) |
 | `/playtime [player]` | Total time played (hours and minutes) |
+| `/afk` | Go to the protected AFK garden, or leave it. Not allowed in combat or while in a game |
 | `/admin` | **Admin panel.** Only for the admin username (`MADHUP`); checked on the server. For other operators it toggles build mode, as in V1 |
 | `/setup [force]` *(admin)* | Build or rebuild the lobby and arenas |
 | `/setelo <player> <elo>` *(admin)* | Set a player's Elo |
@@ -122,19 +126,22 @@ Kills by void, fall, lava, crystals or arrows are credited to your last attacker
 
 ### Tiers
 
-| Tier | Elo | Title |
+| Tier | Elo (V2.1) | Title |
 |---|---|---|
-| HT1 | 2200+ | Combat Grandmaster |
-| LT1 | 2000 | Combat Master |
-| HT2 | 1850 | Combat Ace |
-| LT2 | 1700 | Combat Elite |
-| HT3 | 1575 | Combat Specialist |
-| LT3 | 1450 | Combat Veteran |
-| HT4 | 1350 | Combat Cadet |
-| LT4 | 1250 | Combat Fighter |
-| HT5 | 1175 | Combat Novice |
-| LT5 | 1100 | Combat Rookie |
-| — | < 1100 | **Unranked** |
+| HT1 | 2000+ | Combat Grandmaster |
+| LT1 | 1800 | Combat Master |
+| HT2 | 1650 | Combat Ace |
+| LT2 | 1500 | Combat Elite |
+| HT3 | 1375 | Combat Specialist |
+| LT3 | 1250 | Combat Veteran |
+| HT4 | 1150 | Combat Cadet |
+| LT4 | 1050 | Combat Fighter |
+| HT5 | 975 | Combat Novice |
+| LT5 | 900 | Combat Rookie |
+| — | < 900 | **Unranked** |
+
+V2.1 moved every threshold down by exactly 200 Elo (LT5 now starts at 900), so nobody dropped a tier.
+New players are in **placement** until their first 10 kills: their tier shows as Unranked and their rating then starts at **750**.
 
 The titles follow MCTiers' title names.
 - Your tier and title appear **above your head** (name tag), on the **spawn leaderboard**, in kill and duel messages, in rank-up announcements and in `/c` chat.
@@ -142,28 +149,52 @@ The titles follow MCTiers' title names.
 
 ## Kits
 
-| Kit | Modes | Notes |
-|---|---|---|
-| Sword | FFA, Duel | Diamond gear and sword, nothing else |
-| Axe | FFA, Duel | Shield + axe + sword; the axe disables shields |
-| UHC | FFA, Duel | Golden Heads, lava, water, cobwebs, rod, blocks |
-| Pot | FFA, Duel | Splash Healing II, Strength, Speed, pearls |
-| NethOP | FFA, Duel | Netherite pot, totems, XP bottles |
-| SMP | FFA, Duel | Netherite, shield, axe, totems, webs |
-| Crystal | FFA, Duel | Crystals, anchors, glowstone, obsidian, totems |
-| Mace | FFA, Duel | Density and Breach maces, wind charges |
-| NoDebuff | FFA, Duel | Classic practice kit, insta-heal pots |
-| Debuff | FFA, Duel | NoDebuff plus poison and slowness |
-| BuildUHC | FFA, Duel | Building, lava, rod; placed blocks decay in FFA |
-| Gapple | FFA, Duel | Prot IV and golden apples |
-| Combo | FFA, Duel | Prot IV, spare armour and god apples, built for long combos |
-| Sumo | Duel only | Knock your opponent off the platform |
-| Boxing | Duel only | First to 100 hits wins; no damage |
-| Archer | FFA, Duel | Leather armour, Infinity bow |
-| Soup | FFA, Duel | Stews heal 3.5 hearts instantly |
-| Diamond SMP | FFA, Duel | SMP without netherite |
-| Spear | FFA, Duel | Lunge spear and sword |
-| Classic | FFA, Duel | Iron gear, bow, rod |
+Kits were redesigned in V2.1. Each kit has its own role and loadout, and every kit has wind charges.
+**Netherite armour is never enchanted. Diamond armour is always enchanted**, except on the Animal kits, which use plain diamond on purpose.
+The kit menu has three pages: **Normal kits**, **Animal Kits** and **Trapper**. Each button shows the kit's role and an equipment preview.
+
+| Kit | Modes | Role | Highlights |
+|---|---|---|---|
+| Sword | FFA, Duel | Duelist | Diamond P2, Sharpness II sword, snowballs, regen and speed |
+| Axe | FFA, Duel | Shield Breaker | Shield, axe, sword, crossbow and bow |
+| UHC | FFA, Duel | Survivalist | Golden Heads, lava, water, cobwebs, rod, blocks |
+| Pot | FFA, Duel | Potion Master | Diamond P4, a full inventory of Healing II, Strength II, Speed II |
+| NethOP | FFA, Duel | Netherite Brawler | Plain netherite, Fire Aspect netherite sword, totems, XP, pots |
+| SMP | FFA, Duel | SMP Veteran | Plain netherite, axe, shield, webs, totems, 3 stacks of wind charges |
+| Crystal | FFA, Duel | Crystal Demolitionist | Crystals, anchors, glowstone, obsidian, 10+ totems |
+| Mace | FFA, Duel | Sky Striker | Density and Breach maces, **Elytra (about 20 s of flight)**, 3 stacks of wind charges |
+| NoDebuff | FFA, Duel | Pot Classic | Prot II, insta-heal II pots, Fire Aspect |
+| Debuff | FFA, Duel | Debuffer | NoDebuff plus poison, slowness and weakness splashes |
+| BuildUHC | FFA, Duel | Builder | Blocks, lava, water, rod, bow |
+| Gapple | FFA, Duel | Tank | Prot IV, 64 gapples, two spare armour sets |
+| Combo | FFA, Duel | Combo Artist | God apples, spare armour, Speed |
+| Sumo | Duel only | Pusher | No weapons. Best of 3: fall off and you lose the round |
+| Boxing | Duel only | Boxer | First to **50** hits wins (admins can choose 30 or 50). No damage |
+| Archer | FFA, Duel | Marksman | Power III Infinity bow, quick-charge crossbow, leaping |
+| Soup | FFA, Duel | Soup Refiller | Stews heal 3.5 hearts instantly |
+| Diamond SMP | FFA, Duel | Diamond Survivor | SMP with enchanted diamond, 3 stacks of wind charges |
+| Spear | FFA, Duel | Lancer | Lunge spears, sword, shield, 3 stacks of wind charges |
+| Classic | FFA, Duel | Old-School | Iron gear, rod, bow, flint and steel |
+| **Trapper** | FFA, Duel, Practice | Trap Engineer | Blocks, pickaxe, redstone, tripwires, pressure plates, dispensers, webs, powder snow. Pistons and observers are given in Duels and Practice only. |
+| **Animal Kits** | FFA, Duel, Practice | Beast Tamer | Plain diamond armour, diamond sword, and spawn eggs of one mob you pick |
+
+**Mace elytra:** the elytra comes with exactly 21 durability. Vanilla elytras use 1 durability per second of gliding and stop at 1, so that is about 20 s of flight.
+The script also counts your gliding time and only ever *lowers* durability, so repairs, Mending and swapping elytras can't extend it.
+A fresh elytra comes only from a new life or a legitimate FFA kill. A farmed kill (anti-farm factor 0) refills the kit but not the flight time.
+
+**Trapper:** you can place blocks and mine the map inside your own arena, down to 1 block below the floor.
+Every change is recorded in a journal, and the arena is restored when your life there ends: death, `/spawn`, disconnect, combat log, or map/kit switch.
+The journal is saved in the world, so a crash or restart restores the blocks on the next start. Two Trappers in one arena never undo each other's live traps.
+Limit: 600 changed blocks per life.
+
+**Animal Kits:** pick from Wolf (tamed to you), Zombie, Husk, Drowned, Zombie Villager, Skeleton, Stray, Bogged, Parched, Pillager, Witch, Silverfish and Endermite. You get 2 eggs per life, with at most 3 mobs alive at once.
+- Your own mobs can never hurt you, and their kills count as yours.
+- Bosses and overpowered, exploding, flying or splitting mobs are excluded.
+- Limitation: hostile mobs choose their own target (the stable API can't aim them), so they may walk toward you. They just can't damage you.
+- Mobs are removed when your life ends.
+
+**Water and lava buckets:** these work only with kits that include them, and only inside your own arena. They never work in the lobby or the AFK garden.
+The sealed barrier box is liquid-tight. In FFA, liquid sources are cleared after 20 s, and flowing water dries up by itself. Duel and practice arenas are rebuilt.
 
 ## Practice vs AI
 
@@ -216,6 +247,8 @@ The panel can:
 - **Rebuild arenas:** run a full `/setup force`.
 - **Server stats:** players online, active games, tier spread, storage used and uptime.
 - **Build mode:** toggle it.
+- **Data & barriers (V2.1):** see the backups (`pre_v2_1`, manual, `before_restore`), **back up now**, **restore a backup** (the current data is saved first, and playtime is never touched), and **verify arena barriers** (finds and patches holes without a rebuild).
+- **Boxing hits:** in Game modes, choose 30 or 50 hits to win (default 50).
 
 ## Playtime
 
@@ -233,15 +266,16 @@ Bedrock doesn't have Java's attribute-swap quirk, so the add-on emulates it. On 
 The add-on reproduces this:
 
 - It tracks which item you've been holding and for how long. Charge follows Java's attack speeds and `0.2 + 0.8·c²` curve (sword 0.65 s, axe 1 s, mace 1.7 s).
-- If a melee hit lands **within 1 tick of a hotbar switch**, the damage is corrected to `(from-item base damage × its charge) − to-item base damage`. Bedrock still applies the to-item's enchantments, Breach, Density smash and shield disable natively.
-- The timing is as strict as Java's: 1 tick of tolerance covers Bedrock's packet timing.
+- If a melee hit lands **within 2 ticks (≤ 100 ms) of a hotbar switch**, the damage is corrected to `(from-item base damage × its charge) − to-item base damage`. Bedrock still applies the to-item's enchantments, Breach, Density smash and shield disable natively.
+- **V2.1 widened the window modestly**, from 1 to 2 ticks, after playtester feedback. It is still a tight, deliberate input.
   - Swapping late does nothing.
+  - **Slot-spam guard:** more than 2 hotbar changes within 6 ticks gives no swap bonus (penalties still apply).
   - Spamming swaps gives uncharged, weak hits.
   - Swapping from a non-weapon and hitting instantly deals *less*, just like Java.
 - Each swap applies to one hit only. Changing the item inside the same slot doesn't count.
 - An optional action-bar hint (on by default; toggle it with the book) tells you when a swap landed.
 
-The full explanation is in [`docs/ATTRIBUTE_SWAPPING.md`](docs/ATTRIBUTE_SWAPPING.md). It covers detection, the 1-tick window, the maths, how enchantments interact, how close this is to Java, the remaining limits, and the optional fidelity settings.
+The full explanation is in [`docs/ATTRIBUTE_SWAPPING.md`](docs/ATTRIBUTE_SWAPPING.md). It covers detection, the 2-tick window and spam guard, the maths, how enchantments interact, how close this is to Java, the remaining limits, and the optional fidelity settings.
 
 ## Maps and world
 
@@ -260,11 +294,15 @@ The edge has battlement walls and corner towers. There are also lamp posts and a
 - **Nether Citadel**: a blackstone courtyard around a nether-brick keep, with obsidian for crystal PvP.
 - **Sumo Platform**: a small round platform over the void (duels only).
 
+**AFK garden (V2.1):** a small cherry garden with a pond and lanterns, away from all arenas. Nobody can attack there.
+
+**Barriers (V2.1):** every arena sits inside a sealed, 2-block-thick barrier box: walls, corners, ceiling, and a floor 12 blocks under the arena. It is verified and patched after every build, so ender pearls can't escape into the void.
+
 FFA maps are shared. Every duel gets a **private copy** of its map, and the copy is rebuilt after each duel.
 
 In FFA:
 - placed blocks disappear after 20 s,
-- liquids, fire and webs are cleaned up,
+- liquids (including water from buckets), fire and webs are cleaned up,
 - explosions only break player-placed blocks.
 
 The lobby and maps are protected from breaking.
@@ -276,12 +314,14 @@ The lobby and maps are protected from breaking.
 - **Practice opponents are mobs, not players** (see above).
 - **NPCs** are custom entities that use the vanilla Steve/Alex/zombie skins. Custom skins would need texture files.
 - **Admin "glow"** is an animated rainbow name plus particles. Bedrock has no glowing outline effect for players without experiments.
-- **V2 has not been tested in-game.** V1 was confirmed working in Education 26.32. The V2 additions (lobby, practice, combat log, admin, playtime, effects) are only checked in Node, without the game:
+- **Lowfire** lowers the fire textures by 7 pixels. Fire blocks and burning mobs look lower too, because the stable API has no way to change only the first-person overlay. It is cosmetic only.
+- **Animal-kit hostile mobs** choose their own targets. The stable API can't aim them, but they can never hurt their owner.
+- **V2.1 has not been tested in-game.** V1 was confirmed working in Education 26.32. V2 and V2.1 are only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,
-  - the static validator: blocks, items, textures, sounds and imports,
-  - 35 unit and simulation tests, including a full module-load smoke test and a voxel simulation of every map.
+  - the static validator: blocks, items, kits, textures and imports,
+  - 69 unit and simulation tests, including a module-load smoke test, a barrier flood-fill of every map, and an end-to-end V2 → V2.1 data migration.
 
-  Multiplayer behaviour such as combat logging and admin permissions has **not** been tested with real players yet.
+  Multiplayer behaviour (duels, combat logging, Trapper restore, admin permissions) has **not** been tested with real players yet.
 
 ## Development
 

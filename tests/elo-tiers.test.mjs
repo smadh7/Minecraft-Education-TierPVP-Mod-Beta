@@ -57,13 +57,18 @@ test("tier ladder HT1 > LT1 > ... > LT5, Unranked below", () => {
   for (let i = 1; i < TIERS.length; i++) assert.ok(TIERS[i - 1].min > TIERS[i].min);
   assert.equal(tierForElo(CONFIG.elo.start).id, "Unranked"); // new players start unranked
   assert.equal(isRanked(tierForElo(CONFIG.elo.start)), false);
-  assert.equal(tierForElo(1100).id, "LT5");
+  // V2.1 ladder: LT5 starts at 900 (V2 thresholds minus 200).
+  assert.equal(TIERS.at(-1).min, 900);
+  assert.equal(tierForElo(899).id, "Unranked");
+  assert.equal(tierForElo(900).id, "LT5");
+  assert.equal(tierForElo(975).id, "HT5");
+  assert.equal(tierForElo(1100).id, "LT4");
   assert.equal(isRanked(tierForElo(1100)), true);
   assert.equal(tierForElo(5000).id, "HT1");
-  assert.match(nameTagFor("Steve", tierForElo(1600)), /HT3.*\n.*Steve/);
-  assert.match(nameTagFor("Steve", tierForElo(900)), /Unranked/);
-  assert.equal(nextTier(1000).tier.id, "LT5");
-  assert.equal(nextTier(1000).needed, 100);
+  assert.match(nameTagFor("Steve", tierForElo(1400)), /HT3.*\n.*Steve/);
+  assert.match(nameTagFor("Steve", tierForElo(899)), /Unranked/);
+  assert.equal(nextTier(800).tier.id, "LT5");
+  assert.equal(nextTier(800).needed, 100);
 });
 
 test("progression feels right: new player reaches LT5 in a handful of wins", () => {

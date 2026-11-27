@@ -8,6 +8,9 @@
 //    2. Forest Ruins   — rolling grass hills, trees, crumbling walls, tower
 //    3. Nether Citadel — blackstone courtyard, nether-brick keep, obsidian
 //    +  Sumo Platform  — tiny ring floating in the void (Sumo kit only)
+//    +  Training Pit   — private practice ring
+//    +  AFK Garden     — small protected island for /afk (V2.1)
+//  Every arena sits in a sealed, 2-thick barrier box (V2.1, see shell()).
 //    +  Spawn Lobby    — leaderboards, tier ladder, info boards
 // =============================================================================
 import { Plan } from "./builder.js";
@@ -27,16 +30,34 @@ const leaves = (type) => ({ id: `minecraft:${type}_leaves`, states: { persistent
  * @property {string} name
  * @property {string} icon
  * @property {string} desc
+ * @property {number} pad   sealed box half-size = R + pad
+ * @property {number} [height] ceiling height above the floor
  * @property {(c:V3, R:number, variant:"ffa"|"duel") => {ffa:Spawn[], duel:[Spawn,Spawn], floorY:number}} layout
  * @property {(p:Plan, c:V3, R:number, variant:"ffa"|"duel") => void} build
  */
 
-/** Clear the footprint and add an invisible barrier box (open bottom = void). */
-function shell(p, c, R, pad = 5, height = 34) {
+/** Depth of the sealed basin below the floor surface (kill plane sits above it). */
+export const SHELL_DEPTH = 12;
+
+/**
+ * Clear the footprint and enclose the whole arena in a SEALED barrier box
+ * (V2.1). Inner air volume: |dx|,|dz| <= R+pad, from floor-12 up to
+ * floor+height. The shell is 2 blocks thick on all six sides (floor basin,
+ * ceiling, walls, every edge and corner) and is placed after all decoration
+ * and verified after the build (builder.js verifySeals).
+ * Anything that falls off the playable floor lands in the basin, below the
+ * kill plane (CONFIG.combat.voidDepth), so it is a normal void death — there
+ * is no way out of the box, not even with pearls or wind charges.
+ */
+function shell(p, c, R, pad, height = 34) {
   const r = R + pad;
-  p.box(c.x - r - 1, c.y - 14, c.z - r - 1, c.x + r + 1, c.y + height + 1, c.z + r + 1, AIR);
-  p.walls(c.x - r, c.y - 3, c.z - r, c.x + r, c.y + height, c.z + r, BARRIER);
-  p.box(c.x - r, c.y + height, c.z - r, c.x + r, c.y + height, c.z + r, BARRIER);
+  p.box(c.x - r - 2, c.y - SHELL_DEPTH - 2, c.z - r - 2, c.x + r + 2, c.y + height + 2, c.z + r + 2, AIR);
+  p.seal(c.x - r, c.y - SHELL_DEPTH, c.z - r, c.x + r, c.y + height, c.z + r, 2);
+}
+
+/** Inner half-size of a map's sealed box. */
+export function shellHalf(map, R) {
+  return R + map.pad;
 }
 
 function ringSpawns(c, radius, count, y) {
@@ -67,14 +88,32 @@ const colosseum = {
   name: "Colosseum",
   icon: "textures/blocks/sandstone_carved",
   desc: "Open sandstone arena with pillars for cover. Great for sword & pot.",
+  pad: 6,
   layout(c, R) {
     const y = c.y + 1;
     return { ffa: ringSpawns(c, Math.floor(R * 0.78), 8, y), duel: duelPair(c, Math.floor(R * 0.7), y), floorY: c.y };
   },
   build(p, c, R, variant) {
     const r = rng(1337 + R);
-    shell(p, c, R, 5);
+    shell(p, c, R, this.pad);
     const y = c.y;
+    const H = R + this.pad;
+    // Solid ground under the whole sealed box: no void anywhere in the
+    // colosseum, the stands and corner gardens are all walkable.
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:sandstone");
+    p.box(c.x - H, y, c.z - H, c.x + H, y, c.z + H, "minecraft:smooth_sandstone");
+    // Corner gardens (outside the stands): grass, flowers, palm-like trees.
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const gx = c.x + sx * (H - 2);
+      const gz = c.z + sz * (H - 2);
+      p.box(gx - 1, y, gz - 1, gx + 1, y, gz + 1, "minecraft:grass_block");
+      p.set(gx, y + 1, gz, "minecraft:jungle_log");
+      p.set(gx, y + 2, gz, "minecraft:jungle_log");
+      p.set(gx, y + 3, gz, "minecraft:jungle_log");
+      p.box(gx - 1, y + 4, gz - 1, gx + 1, y + 4, gz + 1, leaves("jungle"));
+      p.set(gx + sx * -1, y + 1, gz, "minecraft:poppy");
+      p.set(gx, y + 1, gz + sz * -1, "minecraft:dandelion");
+    }
     // Floor: 3 thick, concentric decorative rings on top.
     p.disc(c.x, c.z, y - 2, y - 1, R, "minecraft:sandstone");
     p.disc(c.x, c.z, y, y, R, "minecraft:smooth_sandstone");
@@ -96,6 +135,17 @@ const colosseum = {
     // Decorative seating tiers behind the wall.
     p.ring(c.x, c.z, y + 7, y + 8, R + 3, R + 4, "minecraft:smooth_sandstone");
     p.ring(c.x, c.z, y + 9, y + 10, R + 5, R + 5, "minecraft:cut_sandstone");
+    // Stands are solid down to the ground (no hollow pockets under them).
+    p.ring(c.x, c.z, y + 1, y + 6, R + 3, R + 5, "minecraft:sandstone");
+    p.ring(c.x, c.z, y + 7, y + 8, R + 5, R + 5, "minecraft:sandstone");
+    // Red sandstone accent band + lanterns on the arena wall.
+    p.ring(c.x, c.z, y + 3, y + 3, R + 1, R + 1, "minecraft:cut_red_sandstone");
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const lx = Math.round(c.x + Math.cos(a) * (R + 3));
+      const lz = Math.round(c.z + Math.sin(a) * (R + 3));
+      p.set(lx, y + 9, lz, { id: "minecraft:lantern", states: { hanging: false } });
+    }
 
     // Pillars.
     const pillars = variant === "ffa" ? 8 : 6;
@@ -107,6 +157,7 @@ const colosseum = {
       p.box(px, y + 1, pz, px + 1, y + 5, pz + 1, "minecraft:quartz_block");
       p.box(px, y + 6, pz, px + 1, y + 6, pz + 1, "minecraft:chiseled_stone_bricks");
       p.box(px, y + 1, pz, px + 1, y + 1, pz + 1, "minecraft:stone_bricks");
+      p.set(px, y + 7, pz, { id: "minecraft:lantern", states: { hanging: false } });
     }
     // Low cover walls on the diagonals.
     const cr = Math.floor(R * 0.32);
@@ -142,6 +193,7 @@ const forest = {
   name: "Forest Ruins",
   icon: "textures/blocks/sapling_oak",
   desc: "Hills, trees and crumbling ruins. Perfect for UHC, bows and rods.",
+  pad: 2,
   layout(c, R) {
     const at = (x, z) => c.y + forestHeight(x, z, c, R) + 1;
     const ffa = ringSpawns(c, Math.floor(R * 0.72), 8, 0).map((s) => {
@@ -153,11 +205,14 @@ const forest = {
   },
   build(p, c, R, variant) {
     const r = rng(4242 + R);
-    shell(p, c, R, 4);
+    shell(p, c, R, this.pad);
     const y = c.y;
-    // Terrain base + hills (merged row runs by height).
-    p.box(c.x - R, y - 3, c.z - R, c.x + R, y - 1, c.z + R, "minecraft:dirt");
-    p.box(c.x - R, y - 4, c.z - R, c.x + R, y - 4, c.z + R, "minecraft:stone");
+    const H = R + this.pad;
+    // Terrain base + hills (merged row runs by height). The ground reaches
+    // the barrier on every side: no gap at the edge to fall through.
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:dirt");
+    p.box(c.x - H, y - 4, c.z - H, c.x + H, y - 4, c.z + H, "minecraft:stone");
+    p.box(c.x - H, y, c.z - H, c.x + H, y, c.z + H, "minecraft:podzol");
     for (let h = 0; h <= 3; h++) {
       p.grid(c.x - R, c.z - R, c.x + R, c.z + R, y + h, y + h, (x, z) => {
         const th = forestHeight(x, z, c, R);
@@ -172,6 +227,15 @@ const forest = {
     const spawns = this.layout(c, R, variant);
     const avoid = [...spawns.ffa, ...spawns.duel].map((s) => s.pos);
     const clear = (x, z, d) => avoid.every((s) => (s.x - x) ** 2 + (s.z - z) ** 2 > d * d);
+    // Wildflowers and grass tufts (deterministic, never on spawns).
+    for (let i = 0; i < (variant === "ffa" ? 70 : 30); i++) {
+      const x = Math.round(c.x + (r() * 2 - 1) * (R - 3));
+      const z = Math.round(c.z + (r() * 2 - 1) * (R - 3));
+      if (!clear(x, z, 2) || (x * 7 + z * 13) % 23 === 0) continue;
+      const fy = y + forestHeight(x, z, c, R) + 1;
+      const v = r();
+      p.set(x, fy, z, v < 0.5 ? "minecraft:short_grass" : v < 0.65 ? "minecraft:poppy" : v < 0.8 ? "minecraft:dandelion" : v < 0.9 ? "minecraft:cornflower" : "minecraft:fern");
+    }
 
     // Ruined walls.
     const walls = variant === "ffa" ? 5 : 3;
@@ -235,15 +299,18 @@ const citadel = {
   name: "Nether Citadel",
   icon: "textures/blocks/nether_brick",
   desc: "Blackstone courtyard around a nether-brick keep. Obsidian for crystals.",
+  pad: 2,
   layout(c, R) {
     const y = c.y + 1;
     return { ffa: ringSpawns(c, Math.floor(R * 0.8), 8, y), duel: duelPair(c, Math.floor(R * 0.75), y), floorY: c.y };
   },
   build(p, c, R, variant) {
     const r = rng(666 + R);
-    shell(p, c, R, 4);
+    shell(p, c, R, this.pad);
     const y = c.y;
-    p.box(c.x - R, y - 2, c.z - R, c.x + R, y - 1, c.z + R, "minecraft:blackstone");
+    const H = R + this.pad;
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:blackstone");
+    p.box(c.x - H, y, c.z - H, c.x + H, y, c.z + H, "minecraft:polished_blackstone");
     // Patterned courtyard floor.
     p.grid(c.x - R, c.z - R, c.x + R, c.z + R, y, y, (x, z) => {
       const n = Math.sin(x * 0.31) + Math.cos(z * 0.27) + Math.sin((x + z) * 0.13);
@@ -276,6 +343,11 @@ const citadel = {
     p.box(c.x - k + 1, y, c.z - k + 1, c.x + k - 1, y, c.z + k - 1, "minecraft:polished_blackstone_bricks");
     p.set(c.x, y, c.z, "minecraft:gilded_blackstone");
     for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) p.set(c.x + sx * (k - 1), y + 5, c.z + sz * (k - 1), "minecraft:glowstone");
+    // Soul lanterns along the battlements.
+    for (let i = -R + 4; i <= R - 4; i += 6) {
+      p.set(c.x + i, y + 5, c.z - R + 1, { id: "minecraft:soul_lantern", states: { hanging: false } });
+      p.set(c.x + i, y + 5, c.z + R - 1, { id: "minecraft:soul_lantern", states: { hanging: false } });
+    }
 
     // Basalt pillars + obsidian pads (crystal friendly).
     const spawns = this.layout(c, R, variant);
@@ -309,12 +381,16 @@ const sumo = {
   name: "Sumo Platform",
   icon: "textures/items/slimeball",
   desc: "Knock them off!",
+  pad: 6,
+  height: 20,
   layout(c) {
     const y = c.y + 1;
     return { ffa: [], duel: duelPair(c, 3, y), floorY: c.y };
   },
   build(p, c, R) {
-    shell(p, c, R, 8, 20);
+    shell(p, c, R, this.pad, this.height);
+    // Glowing underside so the edge is easy to read from the platform.
+    p.disc(c.x, c.z, c.y - 2, c.y - 2, R - 1, "minecraft:pearlescent_froglight");
     p.disc(c.x, c.z, c.y - 1, c.y - 1, R, "minecraft:white_concrete");
     p.disc(c.x, c.z, c.y, c.y, R, "minecraft:white_concrete");
     p.ring(c.x, c.z, c.y, c.y, R, R, "minecraft:red_concrete");
@@ -331,14 +407,20 @@ const practice = {
   name: "Training Pit",
   icon: "textures/items/netherite_sword",
   desc: "Private ring for fighting AI opponents.",
+  pad: 3,
+  height: 24,
   layout(c, R) {
     const y = c.y + 1;
     const d = Math.floor(R * 0.55);
     return { ffa: [], duel: duelPair(c, d, y), floorY: c.y };
   },
   build(p, c, R) {
-    shell(p, c, R, 4, 24);
+    shell(p, c, R, this.pad, this.height);
     const y = c.y;
+    const H = R + this.pad;
+    // Solid ground to the barrier on every side (no void in practice pits).
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:blackstone");
+    p.box(c.x - H, y, c.z - H, c.x + H, y, c.z + H, "minecraft:polished_blackstone");
     p.disc(c.x, c.z, y - 2, y - 1, R + 1, "minecraft:blackstone");
     p.disc(c.x, c.z, y, y, R, "minecraft:polished_blackstone_bricks");
     for (let rr = 4; rr < R - 1; rr += 4) p.ring(c.x, c.z, y, y, rr, rr, "minecraft:polished_blackstone");
@@ -361,7 +443,73 @@ const practice = {
   },
 };
 
+// =============================================================================
+//  AFK GARDEN — small, calm, protected island for /afk (no fighting)
+// =============================================================================
+/** @type {MapDef} */
+const afkGarden = {
+  id: "afk",
+  name: "AFK Garden",
+  icon: "textures/blocks/cherry_leaves",
+  desc: "Relax. Nobody can hurt you here.",
+  pad: 2,
+  height: 16,
+  layout(c) {
+    const y = c.y + 1;
+    return { ffa: ringSpawns(c, 2, 6, y), duel: duelPair(c, 2, y), floorY: c.y };
+  },
+  build(p, c, R) {
+    shell(p, c, R, this.pad, this.height);
+    const y = c.y;
+    const H = R + this.pad;
+    const r = rng(2026);
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 3, c.z + H, "minecraft:stone");
+    p.box(c.x - H, y - 2, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:dirt");
+    p.box(c.x - H, y, c.z - H, c.x + H, y, c.z + H, "minecraft:grass_block");
+    // Low hedge around the edge (the barrier is just behind it).
+    p.walls(c.x - H, y + 1, c.z - H, c.x + H, y + 1, c.z + H, leaves("azalea"));
+    // Central plaza.
+    p.disc(c.x, c.z, y, y, 3, "minecraft:stone_bricks");
+    p.disc(c.x, c.z, y, y, 1, "minecraft:mossy_stone_bricks");
+    p.set(c.x, y, c.z, "minecraft:chiseled_stone_bricks");
+    // Pond (recessed, so the water never flows anywhere).
+    const px = c.x + 5;
+    const pz = c.z - 4;
+    p.box(px - 2, y - 1, pz - 2, px + 2, y - 1, pz + 2, "minecraft:clay");
+    p.box(px - 1, y, pz - 2, px + 1, y, pz + 2, "minecraft:water");
+    p.box(px - 2, y, pz - 1, px + 2, y, pz + 1, "minecraft:water");
+    // Cherry tree.
+    const tx = c.x - 5;
+    const tz = c.z + 4;
+    p.box(tx - 2, y + 4, tz - 2, tx + 2, y + 5, tz + 2, leaves("cherry"));
+    p.box(tx - 1, y + 6, tz - 1, tx + 1, y + 6, tz + 1, leaves("cherry"));
+    p.box(tx, y + 1, tz, tx, y + 5, tz, "minecraft:cherry_log");
+    // Benches facing the plaza + lantern posts.
+    p.box(c.x - 1, y + 1, c.z + 5, c.x + 1, y + 1, c.z + 5, "minecraft:oak_slab");
+    p.box(c.x - 1, y + 1, c.z - 6, c.x + 1, y + 1, c.z - 6, "minecraft:oak_slab");
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const lx = c.x + sx * (H - 2);
+      const lz = c.z + sz * (H - 2);
+      p.box(lx, y + 1, lz, lx, y + 2, lz, "minecraft:dark_oak_fence");
+      p.set(lx, y + 3, lz, { id: "minecraft:lantern", states: { hanging: false } });
+    }
+    // Flowers (kept off the plaza and spawn ring).
+    const flowers = ["minecraft:poppy", "minecraft:dandelion", "minecraft:cornflower", "minecraft:allium", "minecraft:blue_orchid", "minecraft:oxeye_daisy"];
+    for (let i = 0; i < 26; i++) {
+      const x = Math.round(c.x + (r() * 2 - 1) * (H - 2));
+      const z = Math.round(c.z + (r() * 2 - 1) * (H - 2));
+      if ((x - c.x) ** 2 + (z - c.z) ** 2 <= 16) continue;
+      if (Math.abs(x - px) <= 2 && Math.abs(z - pz) <= 2) continue;
+      if (Math.abs(x - tx) <= 1 && Math.abs(z - tz) <= 1) continue;
+      if (Math.abs(z - (c.z + 5)) <= 0 && Math.abs(x - c.x) <= 1) continue;
+      if (Math.abs(z - (c.z - 6)) <= 0 && Math.abs(x - c.x) <= 1) continue;
+      p.set(x, y + 1, z, flowers[Math.floor(r() * flowers.length)]);
+    }
+  },
+};
+
 export const MAPS = { colosseum, forest, citadel };
+export const AFK_MAP = afkGarden;
 export const SUMO_MAP = sumo;
 export const PRACTICE_MAP = practice;
 export const MAP_IDS = Object.keys(MAPS);

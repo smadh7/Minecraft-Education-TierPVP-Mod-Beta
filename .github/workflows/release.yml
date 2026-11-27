@@ -50,6 +50,10 @@ jobs:
             cp dist/TierPVP_BP.mcpack "upload/TierPVP_BP-v${VER}.mcpack"
             cp dist/TierPVP_RP.mcpack "upload/TierPVP_RP-v${VER}.mcpack"
           fi
+          # Human-readable docs next to the packs (V2.1+).
+          for f in docs/CHANGELOG.md docs/MIGRATION.md; do
+            if [ -f "$f" ]; then cp "$f" upload/; fi
+          done
           ls -l upload
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 

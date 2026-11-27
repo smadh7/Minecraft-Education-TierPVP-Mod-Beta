@@ -148,7 +148,7 @@ export async function startPractice(player, opts) {
 }
 
 function placePlayer(player, run) {
-  applyKit(player, run.kitId);
+  applyKit(player, run.kitId, { mode: "practice" });
   heal(player);
   const sp = run.arena.duelSpawns[0];
   teleport(player, sp.pos, sp.look);

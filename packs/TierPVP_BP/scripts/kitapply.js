@@ -4,12 +4,32 @@
 import { ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
 import { cmd } from "./util.js";
 import { session } from "./state.js";
-import { getKit } from "./kits.js";
+import { getKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
+import { CONFIG } from "./config.js";
+
+/** Durability left on a freshly handed-out elytra: N seconds of gliding (+1, it stops at 1). */
+export function elytraDurabilityLeft() {
+  return CONFIG.kits.elytraSeconds + 1;
+}
 
 /** Build an ItemStack with optional enchantments / custom name. */
-export function makeItem(id, count = 1, ench = undefined, name = undefined) {
+export function makeItem(id, count = 1, ench = undefined, name = undefined, extra = undefined) {
   const stack = new ItemStack(id, count);
   if (name) stack.nameTag = name;
+  if (extra?.lore) {
+    try {
+      stack.setLore(extra.lore);
+    } catch {}
+  }
+  if (extra?.durabilityLeft !== undefined) {
+    try {
+      const dur = stack.getComponent("minecraft:durability");
+      if (dur) {
+        const left = extra.durabilityLeft < 0 ? elytraDurabilityLeft() : extra.durabilityLeft;
+        dur.damage = Math.max(0, dur.maxDurability - left);
+      }
+    } catch {}
+  }
   if (ench) {
     const comp = stack.getComponent("minecraft:enchantable");
     if (comp) {
@@ -54,11 +74,19 @@ export function heal(player) {
   cmd("effect @s saturation 1 255 true", player);
 }
 
-/** Give a kit. Returns false if the kit doesn't exist. */
-export function applyKit(player, kitId) {
+/**
+ * Give a kit. Returns false if the kit doesn't exist.
+ * @param {object} [opts]
+ * @param {"ffa"|"duel"|"practice"} [opts.mode] items limited to other modes are skipped
+ * @param {boolean} [opts.keepGlide] keep the elytra flight already used (farmed kill)
+ * @param {string} [opts.animal] Animal kit: which mob's spawn eggs (defaults to the player's saved choice)
+ */
+export function applyKit(player, kitId, opts = {}) {
   const kit = getKit(kitId);
   if (!kit) return false;
   resetPlayer(player, GameMode.Survival);
+  const s = session(player);
+  if (!opts.keepGlide) s.glideTicks = 0; // fresh elytra budget for this life / after a legit kill
   const inv = player.getComponent("minecraft:inventory")?.container;
   const eq = player.getComponent("minecraft:equippable");
 
@@ -72,6 +100,7 @@ export function applyKit(player, kitId) {
   if (kit.offhand && eq) eq.setEquipment(EquipmentSlot.Offhand, makeItem(kit.offhand.id, kit.offhand.count ?? 1, kit.offhand.ench));
 
   for (const item of kit.items) {
+    if (item.modes && opts.mode && !item.modes.includes(opts.mode)) continue;
     if (item.data !== undefined) {
       // Potions: aux data value via /replaceitem (stable API has no potion constructor).
       const slotArg = item.slot < 9 ? `slot.hotbar ${item.slot}` : `slot.inventory ${item.slot - 9}`;
@@ -79,9 +108,18 @@ export function applyKit(player, kitId) {
       continue;
     }
     try {
-      inv?.setItem(item.slot, makeItem(item.id, item.count, item.ench, item.name));
+      inv?.setItem(item.slot, makeItem(item.id, item.count, item.ench, item.name, item));
     } catch (e) {
       console.warn(`[TierPvP] kit ${kit.id}: cannot create ${item.id}: ${e}`);
+    }
+  }
+  if (kit.rules.animal) {
+    const animal = animalById(opts.animal ?? s.animal ?? DEFAULT_ANIMAL) ?? animalById(DEFAULT_ANIMAL);
+    s.animal = animal.id;
+    try {
+      inv?.setItem(1, makeItem(spawnEggOf(animal.id), CONFIG.kits.animalEggs, undefined, `§a${animal.name} Egg`, { lore: [`§7${animal.desc}`, "§7Your own mobs never hurt you."] }));
+    } catch (e) {
+      console.warn(`[TierPvP] animal kit: cannot create ${animal.id} egg: ${e}`);
     }
   }
   for (const e of kit.effects ?? []) {
@@ -104,6 +142,7 @@ export const LOBBY_ITEMS = {
   rejoin: { slot: 2, id: "minecraft:compass", name: "§e§lRejoin FFA §r§7(use)" },
   practice: { slot: 3, id: "minecraft:netherite_sword", name: "§d§lPractice vs AI §r§7(use)" },
   profile: { slot: 4, id: "minecraft:nether_star", name: "§6§lProfile & Leaderboards §r§7(use)" },
+  afk: { slot: 5, id: "minecraft:cherry_sapling", name: "§d§lAFK Garden §r§7(use)" },
   leave: { slot: 7, id: "minecraft:red_dye", name: "§c§lLeave Queue §r§7(use)" },
   help: { slot: 8, id: "minecraft:book", name: "§f§lHelp & Settings §r§7(use)" },
 };

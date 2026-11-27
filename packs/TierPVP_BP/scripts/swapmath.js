@@ -123,3 +123,20 @@ export function inSwapWindow(hitTick, swapTick, windowTicks) {
   const d = hitTick - swapTick;
   return d >= 0 && d <= windowTicks;
 }
+
+/**
+ * Slot-spam guard (V2.1): true when the player changed hotbar slot more than
+ * `maxSwitches` times within the last `windowTicks` ticks (inclusive).
+ * @param {number[]} changeTicks ticks of recent slot changes
+ * @param {number} tick current tick
+ */
+export function isSlotSpam(changeTicks, tick, windowTicks, maxSwitches) {
+  let n = 0;
+  for (const c of changeTicks) if (tick - c >= 0 && tick - c <= windowTicks) n++;
+  return n > maxSwitches;
+}
+
+/** Keep only slot-change ticks that can still matter for the spam guard. */
+export function pruneSlotChanges(changeTicks, tick, windowTicks) {
+  return changeTicks.filter((c) => tick - c <= windowTicks);
+}

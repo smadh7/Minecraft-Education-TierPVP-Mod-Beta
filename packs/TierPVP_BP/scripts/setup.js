@@ -7,7 +7,7 @@ import { world, system, WeatherType } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { dim, broadcast, isAdmin } from "./util.js";
 import { ensureObjectives } from "./data.js";
-import { FFA_ARENAS, DUEL_ARENAS, buildArena, buildLobbyArea, isLobbyBuilt } from "./arenas.js";
+import { FFA_ARENAS, DUEL_ARENAS, AFK_ARENA, buildArena, buildLobbyArea, buildAfkArea, isLobbyBuilt } from "./arenas.js";
 import { loadRegion } from "./builder.js";
 import { lobbyBounds } from "./maps.js";
 import { refreshHolograms, sendToLobby } from "./lobby.js";
@@ -80,6 +80,11 @@ export async function setupWorld(force = false) {
       await buildArena(a);
     }
     if (ffa.length) broadcast("§aFree For All maps are ready! Use the axe in your hotbar.");
+
+    if (force || !AFK_ARENA.ready) {
+      notifyAdmins("Building the AFK garden...");
+      await buildAfkArea();
+    }
 
     const duels = DUEL_ARENAS.filter((a) => (force || !a.ready) && !a.busy);
     if (duels.length) notifyAdmins(`Pre-building ${duels.length} private duel arenas in the background...`);

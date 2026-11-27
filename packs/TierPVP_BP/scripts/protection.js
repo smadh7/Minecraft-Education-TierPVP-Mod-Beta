@@ -4,6 +4,13 @@
 //   * Arenas: you can only break blocks that players placed.
 //   * FFA: placed blocks decay after 20s; liquids / fire / webs are swept.
 //   * Duel arenas are fully rebuilt after each match, so anything goes.
+//   * Trapper (V2.1): may also mine map blocks inside their arena; every
+//     change is journaled (kitrules.js) and restored when their life ends.
+//   * Buckets (V2.1): only kits that allow liquids, never in the lobby / AFK
+//     garden; liquids are tracked and swept like placed blocks. Water can't
+//     leave an arena: the sealed barrier box is liquid-tight.
+//   * Spawn eggs (V2.1): only the Animal kit's own egg, in its arena.
+//   * AFK garden: protected exactly like the lobby.
 //   * Soup kit: right-click stew = instant 3.5 hearts. Golden Heads: extra regen.
 //   * Lobby hotbar items open menus.
 // =============================================================================
@@ -11,14 +18,16 @@ import { world, system, BlockVolume, GameMode } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit } from "./kits.js";
-import { arenaAt, inLobby, FFA_ARENAS, arenaBounds, onArenaRebuild } from "./arenas.js";
-import { key, now, dim, isValid } from "./util.js";
+import { arenaAt, inLobby, inAfk, FFA_ARENAS, arenaBounds, innerBounds, onArenaRebuild } from "./arenas.js";
+import { isTrapper, trapperMayEdit, journalChange, trapperKeeps, BUCKETS, bucketTarget, bucketBlockReason, spawnEggBlockReason, noteEggUse } from "./kitrules.js";
+import { isAfkLeaveItem, leaveAfk } from "./afk.js";
+import { key, now, dim, isValid, msg } from "./util.js";
 import { lobbyActionFor } from "./kitapply.js";
 import { openLobbyMenu } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 
-/** Player-placed blocks: key -> {tick, arenaId, x,y,z} */
+/** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?} */
 const placed = new Map();
 
 function canBuildHere(player) {
@@ -33,12 +42,26 @@ world.beforeEvents.playerBreakBlock.subscribe((ev) => {
   if (canBuildHere(ev.player)) return;
   const b = ev.block;
   const k = key(b.x, b.y, b.z);
-  if (inLobby(b.location)) {
+  if (inLobby(b.location) || inAfk(b.location)) {
     ev.cancel = true;
     return;
   }
   const arena = arenaAt(b.location);
   if (!arena) return;
+  const s = session(ev.player);
+  if (s.arenaId !== arena.id) {
+    ev.cancel = true;
+    return;
+  }
+  if (isTrapper(ev.player)) {
+    if (!trapperMayEdit(ev.player, b.location, b.typeId)) {
+      ev.cancel = true;
+      return;
+    }
+    journalChange(ev.player.id, arena.id, b.location, b.permutation);
+    if (arena.kind === "practice") markPracticeDirty(arena.id);
+    return;
+  }
   if (!placed.has(k)) ev.cancel = true;
 });
 
@@ -50,8 +73,64 @@ world.afterEvents.playerPlaceBlock.subscribe((ev) => {
   const b = ev.block;
   const arena = arenaAt(b.location);
   if (!arena) return;
-  placed.set(key(b.x, b.y, b.z), { tick: now(), arenaId: arena.id, x: b.x, y: b.y, z: b.z });
+  const k = key(b.x, b.y, b.z);
+  if (isTrapper(ev.player) && session(ev.player).arenaId === arena.id) {
+    // Trapper blocks last until the Trapper's life ends (then restored).
+    if (trapperMayEdit(ev.player, b.location, b.typeId)) journalChange(ev.player.id, arena.id, b.location, undefined);
+    else system.run(() => dim().setBlockType(b.location, "minecraft:air"));
+  }
+  placed.set(k, { tick: now(), arenaId: arena.id, x: b.x, y: b.y, z: b.z });
   if (arena.kind === "practice") markPracticeDirty(arena.id);
+});
+
+// Buckets + spawn eggs + lobby / AFK protection for block interactions.
+world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
+  const item = ev.itemStack;
+  if (!item || canBuildHere(ev.player)) return;
+  const id = item.typeId;
+  const player = ev.player;
+  const loc = ev.block.location;
+  if (BUCKETS.has(id)) {
+    const why = inLobby(loc) || inAfk(loc) ? "§cNot here." : bucketBlockReason(player);
+    const arena = arenaAt(loc);
+    const s = session(player);
+    if (why || !arena || arena.id !== s.arenaId) {
+      ev.cancel = true;
+      if (ev.isFirstEvent && why) system.run(() => msg(player, why));
+      return;
+    }
+    const target = bucketTarget(ev.block, ev.blockFace);
+    if (!target) return;
+    const ib = innerBounds(arena);
+    if (target.x < ib.min.x || target.x > ib.max.x || target.z < ib.min.z || target.z > ib.max.z || target.y > ib.max.y - 1) {
+      ev.cancel = true;
+      return;
+    }
+    const k = key(target.x, target.y, target.z);
+    if (isTrapper(player)) {
+      if (!trapperMayEdit(player, target, "")) {
+        ev.cancel = true;
+        return;
+      }
+      let perm;
+      try {
+        perm = dim().getBlock(target)?.permutation;
+      } catch {}
+      journalChange(player.id, arena.id, target, perm);
+    }
+    placed.set(k, { tick: now(), arenaId: arena.id, x: target.x, y: target.y, z: target.z, liquid: true });
+    if (arena.kind === "practice") markPracticeDirty(arena.id);
+    return;
+  }
+  if (id.endsWith("_spawn_egg")) {
+    const why = inLobby(loc) || inAfk(loc) ? "§cNot here." : spawnEggBlockReason(player, id);
+    if (why) {
+      ev.cancel = true;
+      if (ev.isFirstEvent) system.run(() => msg(player, why));
+      return;
+    }
+    if (ev.isFirstEvent) noteEggUse(player, id, loc);
+  }
 });
 
 // Explosions (crystals, anchors): FFA maps only lose player-placed blocks.
@@ -60,6 +139,10 @@ world.beforeEvents.explosion.subscribe((ev) => {
   if (blocks.length === 0) return;
   const first = blocks[0].location;
   if (inLobby(first)) {
+    ev.setImpactedBlocks([]);
+    return;
+  }
+  if (inAfk(first)) {
     ev.setImpactedBlocks([]);
     return;
   }
@@ -78,19 +161,36 @@ world.afterEvents.entitySpawn.subscribe((ev) => {
     if (!DROP_TYPES.has(e.typeId)) return;
     if (exemptDrops.has(e.id)) return;
     const loc = e.location;
-    if (inLobby(loc) || arenaAt(loc)) system.runTimeout(() => isValid(e) && e.remove(), e.typeId === "minecraft:xp_orb" ? 1 : 2);
+    if (inLobby(loc) || inAfk(loc) || arenaAt(loc)) system.runTimeout(() => isValid(e) && e.remove(), e.typeId === "minecraft:xp_orb" ? 1 : 2);
   } catch {}
 });
 
 // ---------------------------------------------------------------------------
 //  FFA upkeep
 // ---------------------------------------------------------------------------
-const SWEEP_TYPES = ["minecraft:water", "minecraft:flowing_water", "minecraft:lava", "minecraft:flowing_lava", "minecraft:fire", "minecraft:soul_fire", "minecraft:web", "minecraft:respawn_anchor"];
+const SWEEP_TYPES = ["minecraft:water", "minecraft:flowing_water", "minecraft:lava", "minecraft:flowing_lava", "minecraft:fire", "minecraft:soul_fire", "minecraft:web", "minecraft:respawn_anchor", "minecraft:powder_snow"];
+const LIQUIDS = new Set(["minecraft:water", "minecraft:flowing_water", "minecraft:lava", "minecraft:flowing_lava"]);
+
+/**
+ * Should the sweeper remove this liquid block? Only sources: flowing
+ * liquid dries up by itself once its source is gone (removing flowing
+ * blocks under a live source just makes them flicker back).
+ */
+function isLiquidSource(block) {
+  try {
+    if (!LIQUIDS.has(block.typeId)) return true;
+    const depth = block.permutation.getState("liquid_depth");
+    return depth === undefined || depth === 0;
+  } catch {
+    return true;
+  }
+}
 
 system.runInterval(() => {
   const t = now();
   const d = dim();
   for (const [k, info] of placed) {
+    if (trapperKeeps(k)) continue; // restored when the Trapper's life ends
     if (!info.arenaId.startsWith("ffa_")) {
       if (t - info.tick > 20 * 60 * 10) placed.delete(k); // stale duel entries
       continue;
@@ -99,6 +199,12 @@ system.runInterval(() => {
     try {
       const loc = { x: info.x, y: info.y, z: info.z };
       if (!d.isChunkLoaded(loc)) continue;
+      // Liquid entries are a best guess of where the bucket emptied: only
+      // ever clear them if there really is liquid there.
+      if (info.liquid && !LIQUIDS.has(d.getBlock(loc)?.typeId ?? "") && d.getBlock(loc)?.typeId !== "minecraft:powder_snow") {
+        placed.delete(k);
+        continue;
+      }
       d.setBlockType(loc, "minecraft:air");
       placed.delete(k);
     } catch {
@@ -113,12 +219,16 @@ system.runInterval(() => {
     if (ffaPlayers(arena.id).length === 0) continue;
     const b = arenaBounds(arena);
     try {
-      const vol = new BlockVolume({ x: b.min.x, y: arena.floorY - 4, z: b.min.z }, { x: b.max.x, y: arena.floorY + 30, z: b.max.z });
+      const ib = innerBounds(arena);
+      const vol = new BlockVolume({ x: b.min.x, y: ib.min.y, z: b.min.z }, { x: b.max.x, y: ib.max.y, z: b.max.z });
       const found = d.getBlocks(vol, { includeTypes: SWEEP_TYPES }, false);
       for (const loc of found.getBlockLocationIterator()) {
         const k = key(loc.x, loc.y, loc.z);
+        if (trapperKeeps(k)) continue;
         const info = placed.get(k);
         if (info && now() - info.tick < CONFIG.combat.ffaBlockDecayTicks) continue;
+        const block = d.getBlock(loc);
+        if (block && !isLiquidSource(block)) continue;
         d.setBlockType(loc, "minecraft:air");
         placed.delete(k);
       }
@@ -142,6 +252,14 @@ world.beforeEvents.itemUse.subscribe((ev) => {
   const player = ev.source;
   const item = ev.itemStack;
   const s = session(player);
+  if (s.mode === "afk") {
+    ev.cancel = true;
+    if (isAfkLeaveItem(item) && now() - s.lastMenuTick >= 10) {
+      s.lastMenuTick = now();
+      system.run(() => leaveAfk(player));
+    }
+    return;
+  }
   if (s.mode === "lobby") {
     const action = lobbyActionFor(item);
     if (!action) return;

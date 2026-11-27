@@ -4,12 +4,13 @@
 import { world } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
-import { KITS, FFA_KITS, getKit } from "./kits.js";
+import { KITS, FFA_KITS, getKit, ANIMALS, SPECIAL_KITS, kitPreview, kitPage } from "./kits.js";
+import { toggleAfk } from "./afk.js";
 import { MAPS, MAP_IDS } from "./maps.js";
 import { session } from "./state.js";
 import { showForm, msg, kd } from "./util.js";
 import { profileOf, topByElo, topByKills, topByKit, rankPosition, save, findProfileByName } from "./data.js";
-import { tierForElo, tierLabel, tierBadge, nextTier, TIERS } from "./tiers.js";
+import { tierOf, kitTierOf, isPlaced, tierLabel, tierBadge, nextTier, TIERS } from "./tiers.js";
 import { joinFfa, ffaCount } from "./ffa.js";
 import { joinQueue, leaveQueue, queueSize, sendRequest, pendingFor, acceptRequest, denyRequest, isBusy, activeDuelCount } from "./duels.js";
 import { BOT_TYPES, BOT_TYPE_IDS, DIFFICULTIES, DIFFICULTY_IDS, GEAR_PRESETS } from "./practicedefs.js";
@@ -37,19 +38,87 @@ export async function openLobbyMenu(player, action) {
       return helpMenu(player);
     case "practice":
       return practiceMenu(player);
+    case "afk":
+      return toggleAfk(player);
   }
 }
 
 // ---------------------------------------------------------------------------
 //  Shared pickers
 // ---------------------------------------------------------------------------
-/** @returns {Promise<string|undefined>} kit id */
-export async function pickKit(player, titleText, kits = KITS, extra = (k) => "") {
-  const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode.");
-  for (const k of kits) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${extra(k)}\n§8${k.desc.slice(0, 38)}`, k.icon);
+const PAGE_INFO = {
+  animal: { label: "§2Animal Kits §8»", sub: "§8Diamond + sword + your own mob", icon: "textures/items/spawn_eggs/spawn_egg_wolf" },
+  trapper: { label: "§4Trapper §8»", sub: "§8Build, dig & wire traps", icon: "textures/items/redstone_dust" },
+};
+
+/** Readable item list for a kit's detail page. */
+function kitContents(k) {
+  const pretty = (id) => id.replace("minecraft:", "").replace(/_/g, " ");
+  const counts = new Map();
+  for (const i of k.items) {
+    if (i.id === "minecraft:potion" || i.id === "minecraft:splash_potion") counts.set("potions", (counts.get("potions") ?? 0) + i.count);
+    else counts.set(i.name ? i.name.replace(/§./g, "") : pretty(i.id), (counts.get(i.name ? i.name.replace(/§./g, "") : pretty(i.id)) ?? 0) + i.count);
+  }
+  const lines = [...counts].map(([n, c]) => `§7- §f${n}${c > 1 ? ` §7x${c}` : ""}`);
+  return lines.join("\n");
+}
+
+/** Animal-kit mob picker. Stores the choice (session + profile). */
+export async function pickAnimal(player) {
+  const s = session(player);
+  const p = profileOf(player);
+  const current = s.animal ?? p.settings?.animal ?? "wolf";
+  const form = new ActionFormData()
+    .title("§l§2Animal Kits")
+    .body("§7Unenchanted diamond armour, a diamond sword and §f" + CONFIG.kits.animalEggs + " §7spawn eggs of the mob you choose (max " + CONFIG.kits.animalMaxAlive + " alive).\n§7Your mobs never hurt you and their kills count as yours. Bosses and overpowered mobs are not available.");
+  for (const a of ANIMALS) form.button(`${a.id === current ? "§2> " : "§0"}${a.name}\n§8${a.desc.slice(0, 40)}`, a.icon);
+  form.button("§8« Back", "textures/ui/arrowLeft");
   const res = await showForm(player, form);
-  if (!res || res.canceled || res.selection === undefined) return undefined;
-  return kits[res.selection].id;
+  if (!res || res.canceled || res.selection === undefined || res.selection >= ANIMALS.length) return undefined;
+  const a = ANIMALS[res.selection];
+  s.animal = a.id;
+  if (p.settings) {
+    p.settings.animal = a.id;
+    save(p);
+  }
+  return a.id;
+}
+
+/** Detail page for one kit (used for Trapper). @returns {Promise<boolean>} picked */
+async function kitDetail(player, k) {
+  const form = new MessageFormData()
+    .title(`§l${k.name}`)
+    .body(`§e${k.role ?? ""}\n§7${k.desc}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}`)
+    .button1(`§aPick ${k.name}`)
+    .button2("§8« Back");
+  const r = await showForm(player, form);
+  return !!r && !r.canceled && r.selection === 0;
+}
+
+/**
+ * Kit picker with pages: Normal kits (20), then the Animal Kits and Trapper
+ * pages (shown when `kits` contains them).
+ * @returns {Promise<string|undefined>} kit id
+ */
+export async function pickKit(player, titleText, kits = KITS, extra = (k) => "") {
+  const normal = kits.filter((k) => kitPage(k) === "normal");
+  const pages = kits.filter((k) => kitPage(k) !== "normal");
+  for (;;) {
+    const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode." + (pages.length ? " §7Special kits are at the bottom." : ""));
+    for (const k of normal) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${k.role ? ` §8- ${k.role}` : ""}${extra(k)}\n§8${kitPreview(k).slice(0, 44)}`, k.icon);
+    for (const k of pages) {
+      const info = PAGE_INFO[kitPage(k)];
+      form.button(`${info.label}${extra(k)}\n${info.sub}`, info.icon);
+    }
+    const res = await showForm(player, form);
+    if (!res || res.canceled || res.selection === undefined) return undefined;
+    if (res.selection < normal.length) return normal[res.selection].id;
+    const k = pages[res.selection - normal.length];
+    if (!k) return undefined;
+    if (kitPage(k) === "animal") {
+      if (await pickAnimal(player)) return k.id;
+    } else if (await kitDetail(player, k)) return k.id;
+  }
 }
 
 /** @returns {Promise<string|undefined>} map id or "random" */
@@ -81,7 +150,7 @@ export async function duelMenu(player) {
   const res = await showForm(player, form);
   if (!res || res.canceled) return;
   if (res.selection === 0) {
-    const kit = await pickKit(player, "§lRanked Queue", KITS, (k) => (queueSize(k.id) > 0 ? ` §2(${queueSize(k.id)} queued)` : ""));
+    const kit = await pickKit(player, "§lRanked Queue", [...KITS, ...SPECIAL_KITS], (k) => (queueSize(k.id) > 0 ? ` §2(${queueSize(k.id)} queued)` : ""));
     if (kit) joinQueue(player, kit);
   } else if (res.selection === 1) {
     await challengeMenu(player);
@@ -98,14 +167,14 @@ export async function challengeMenu(player, target = undefined) {
     if (others.length === 0) return msg(player, "§cNobody else is online.");
     const form = new ActionFormData().title("§lChallenge").body("§7Who do you want to fight?");
     for (const o of others) {
-      const t = tierForElo(profileOf(o).elo);
+      const t = tierOf(profileOf(o));
       form.button(`${tierBadge(t)} §0${o.name}\n§8${isBusy(o) ? "§cBusy" : "§2Available"} §8| ${profileOf(o).elo} Elo`);
     }
     const res = await showForm(player, form);
     if (!res || res.canceled || res.selection === undefined) return;
     target = others[res.selection];
   }
-  const kit = await pickKit(player, `§lDuel ${target.name}`);
+  const kit = await pickKit(player, `§lDuel ${target.name}`, [...KITS, ...SPECIAL_KITS]);
   if (!kit) return;
   const map = getKit(kit)?.rules.sumo ? "random" : await pickMap(player, "§lPick a map");
   if (!map) return;
@@ -149,12 +218,16 @@ export async function ffaMenu(player) {
 //  Profile & leaderboards
 // ---------------------------------------------------------------------------
 export function profileText(p) {
-  const t = tierForElo(p.elo);
+  const t = tierOf(p);
   const nt = nextTier(p.elo);
   const lines = [
     `§fTier: ${tierLabel(t)} ${displayBadge(p.name, t) !== tierBadge(t) ? displayBadge(p.name, t) : ""}`,
     `§fElo: §e${p.elo} §7(peak ${p.peak}) §8| §fRank: §e#${rankPosition(p)}`,
-    nt ? `§7Next: ${nt.tier.color}${nt.tier.id} §7in §e${nt.needed} §7Elo` : "§6Top tier reached!",
+    !isPlaced(p)
+      ? `§ePlacement: §f${p.kills}§7/${CONFIG.elo.placementKills} kills §8(tier shows after placement, rating starts at ${CONFIG.elo.start})`
+      : nt
+        ? `§7Next: ${nt.tier.color}${nt.tier.id} §7in §e${nt.needed} §7Elo`
+        : "§6Top tier reached!",
     "",
     `§fKills §a${p.kills} §8| §fDeaths §c${p.deaths} §8| §fK/D §e${kd(p.kills, p.deaths)}`,
     `§fDuels §a${p.wins}W §c${p.losses}L §8| §fStreak §e${p.streak} §7(best ${p.bestStreak})`,
@@ -163,11 +236,11 @@ export function profileText(p) {
     "",
     "§6Per-kit tiers:",
   ];
-  const played = KITS.filter((k) => p.kits[k.id]?.g > 0);
+  const played = [...KITS, ...SPECIAL_KITS].filter((k) => p.kits[k.id]?.g > 0);
   if (played.length === 0) lines.push("§7  Play some rated fights!");
   for (const k of played) {
     const ks = p.kits[k.id];
-    lines.push(`  ${tierBadge(tierForElo(ks.e))} §f${k.name} §7- ${ks.e} §8(${ks.w}W/${ks.l}L, ${ks.k}K/${ks.d}D)`);
+    lines.push(`  ${tierBadge(kitTierOf(p, ks.e))} §f${k.name} §7- ${ks.e} §8(${ks.w}W/${ks.l}L, ${ks.k}K/${ks.d}D)`);
   }
   return lines.join("\n");
 }
@@ -184,12 +257,12 @@ export async function profileMenu(player) {
     .button("§0Tier Ladder", "textures/items/emerald");
   const res = await showForm(player, form);
   if (!res || res.canceled) return;
-  if (res.selection === 0) return listForm(player, "§lTop Elo", topByElo(), (q) => `${tierBadge(tierForElo(q.elo))} §f${q.name} §7- §e${q.elo}`);
+  if (res.selection === 0) return listForm(player, "§lTop Elo", topByElo(), (q) => `${tierBadge(tierOf(q))} §f${q.name} §7- §e${q.elo}`);
   if (res.selection === 1) return listForm(player, "§lTop Kills", topByKills(), (q) => `§f${q.name} §7- §b${q.kills} kills §8(K/D ${kd(q.kills, q.deaths)})`);
   if (res.selection === 2) {
     const kit = await pickKit(player, "§lKit Leaderboard");
     if (!kit) return;
-    return listForm(player, `§l${getKit(kit).name} Top`, topByKit(kit), (q) => `${tierBadge(tierForElo(q.kits[kit].e))} §f${q.name} §7- §e${q.kits[kit].e}`);
+    return listForm(player, `§l${getKit(kit).name} Top`, topByKit(kit), (q) => `${tierBadge(kitTierOf(q, q.kits[kit].e))} §f${q.name} §7- §e${q.kits[kit].e}`);
   }
   if (res.selection === 3) {
     const others = world.getAllPlayers();
@@ -215,7 +288,7 @@ async function listForm(player, titleText, list, fmt) {
 
 export async function tierLadderForm(player) {
   const lines = TIERS.map((t) => `${t.color}§l${t.id}§r ${t.color}${t.title} §7- ${t.min}+ Elo`);
-  lines.push(`§7Unranked - below ${TIERS[TIERS.length - 1].min}`, "", "§fLT5 and above earn a title over your head and in chat.", `§fFFA kills: §a${CONFIG.elo.multipliers.ffa}x§f, duel wins: §a${CONFIG.elo.multipliers.duel}x§f.`, "§fDeaths cost a bit less than kills give.");
+  lines.push(`§7Unranked - below ${TIERS[TIERS.length - 1].min}`, "", `§fNew players start at §e${CONFIG.elo.start} Elo§f and stay Unranked for §e${CONFIG.elo.placementKills} placement kills§f.`, "§fLT5 and above earn a title over your head and in chat.", `§fFFA kills: §a${CONFIG.elo.multipliers.ffa}x§f, duel wins: §a${CONFIG.elo.multipliers.duel}x§f.`, "§fDeaths cost a bit less than kills give.");
   await showForm(player, new ActionFormData().title("§lTier Ladder").body(lines.join("\n")).button("§0Close"));
 }
 
@@ -231,6 +304,7 @@ export async function helpMenu(player) {
     "§e/queue <kit> §7- ranked queue (random opponent)",
     "§e/ffa [map] [kit] §7- join Free For All",
     "§e/spawn §7- back to spawn (forfeits duels)",
+    "§e/afk §7- relax in the protected AFK garden (again to leave)",
     "§e/stats [player] §7/ §e/leaderboard [kit] §7/ §e/tiers",
     "§e/c <message> §7- chat with your tier tag",
     "",
@@ -313,7 +387,7 @@ export async function practiceMenu(player) {
   if (!r3 || r3.canceled || r3.selection === undefined) return;
   let kitId = type.kit;
   if (r3.selection === 1) {
-    const k = await pickKit(player, "§lPractice kit", KITS.filter((k) => !k.rules.sumo && !k.rules.boxing));
+    const k = await pickKit(player, "§lPractice kit", [...KITS, ...SPECIAL_KITS].filter((k) => !k.rules.sumo && !k.rules.boxing));
     if (!k) return;
     kitId = k;
   }

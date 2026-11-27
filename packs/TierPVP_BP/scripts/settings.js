@@ -15,6 +15,7 @@ const KEY = `${CONFIG.ns}:settings`;
  * @property {string}  practiceDifficulty  default difficulty id
  * @property {number}  practiceDamagePct   bot damage scale (100 = normal)
  * @property {number}  practiceHealthPct   bot effective health scale (100 = normal)
+ * @property {number}  boxingHits          Boxing / punch mode target (30 or 50)
  */
 
 /** @returns {ServerSettings} */
@@ -26,6 +27,7 @@ function defaults() {
     practiceDifficulty: CONFIG.practice.defaultDifficulty,
     practiceDamagePct: 100,
     practiceHealthPct: 100,
+    boxingHits: CONFIG.duels.boxingHitsToWin,
   };
 }
 

@@ -9,7 +9,7 @@ import { dim, teleport, isValid, actionbar, kd } from "./util.js";
 import { session } from "./state.js";
 import { giveLobbyItems } from "./kitapply.js";
 import { profileOf, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ } from "./data.js";
-import { TIERS, tierForElo, tierBadge } from "./tiers.js";
+import { TIERS, tierOf, tierBadge } from "./tiers.js";
 import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
 import { LOBBY2_NPCS } from "./lobbymap.js";
 import { KITS } from "./kits.js";
@@ -18,6 +18,7 @@ import { playtimeSeconds, topByPlaytime } from "./playtime.js";
 import { fmtDuration } from "./format.js";
 import { DIFFICULTIES, DIFFICULTY_IDS } from "./practicedefs.js";
 import { playPendingUnlock, inCutscene } from "./rankfx.js";
+import { fireArenaExit } from "./hooks.js";
 
 const W = CONFIG.world;
 const HOLO_TYPE = "tpvp:hologram";
@@ -34,6 +35,7 @@ export function lobbySpawn() {
 export function sendToLobby(player, silent = false) {
   if (!isValid(player)) return;
   const s = session(player);
+  if (s.arenaId) fireArenaExit({ playerId: player.id, playerName: player.name, arenaId: s.arenaId, kitId: s.kitId, reason: "lobby" });
   s.mode = "lobby";
   s.arenaId = undefined;
   s.kitId = undefined;
@@ -57,7 +59,7 @@ export function updateNameTag(player) {
   if (!isValid(player)) return;
   const p = profileOf(player);
   try {
-    const tag = overheadTag(player.name, tierForElo(p.elo), rainbowPhase);
+    const tag = overheadTag(player.name, tierOf(p), rainbowPhase);
     if (player.nameTag !== tag) player.nameTag = tag;
   } catch {}
   syncScores(player);
@@ -100,7 +102,7 @@ function eloLines() {
   const lines = ["§6§lTOP ELO §r§7(Overall)", SEP];
   const top = topByElo();
   if (top.length === 0) lines.push("§7No ranked fights yet!");
-  top.forEach((p, i) => lines.push(`${medal(i)} ${displayBadge(p.name, tierForElo(p.elo))} §f${p.name} §7- §e${p.elo}`));
+  top.forEach((p, i) => lines.push(`${medal(i)} ${displayBadge(p.name, tierOf(p))} §f${p.name} §7- §e${p.elo}`));
   lines.push(SEP, "§7Updates live");
   return lines.join("\n");
 }
@@ -116,7 +118,7 @@ function holoText(id) {
     const p = topByElo(3)[i];
     const head = ["§6§l#1", "§f§l#2", "§c§l#3"][i];
     if (!p) return `${head}\n§7???`;
-    return `${head}\n${displayBadge(p.name, tierForElo(p.elo))} §f§l${p.name}\n§e${p.elo} Elo`;
+    return `${head}\n${displayBadge(p.name, tierOf(p))} §f§l${p.name}\n§e${p.elo} Elo`;
   }
   switch (id) {
     case "welcome":
@@ -129,7 +131,7 @@ function holoText(id) {
       const lines = ["§b§lTOP KILLS", SEP];
       const top = topByKills();
       if (top.length === 0) lines.push("§7No kills yet!");
-      top.forEach((p, i) => lines.push(`${medal(i)} ${tierBadge(tierForElo(p.elo))} §f${p.name} §7- §b${p.kills} §8(${p.bestStreak} streak)`));
+      top.forEach((p, i) => lines.push(`${medal(i)} ${tierBadge(tierOf(p))} §f${p.name} §7- §b${p.kills} §8(${p.bestStreak} streak)`));
       return lines.join("\n");
     }
     case "topPlaytime": {
@@ -390,7 +392,7 @@ function ambient() {
 
 function statsLine(player) {
   const p = profileOf(player);
-  const t = tierForElo(p.elo);
+  const t = tierOf(p);
   return `${t.color}${t.id} §8| §e${p.elo} Elo §8| §fK/D §a${kd(p.kills, p.deaths)} §8| §fW/L §a${p.wins}§7/§c${p.losses} §8| §b${fmtDuration(playtimeSeconds(player.id))}`;
 }
 

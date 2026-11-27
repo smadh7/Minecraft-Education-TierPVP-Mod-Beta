@@ -15,7 +15,7 @@
  * @property {number} [lastAttack]    tick of the last landed melee/ranged hit (optional Java charge reset)
  *
  * @typedef {object} Session
- * @property {"lobby"|"ffa"|"duel"|"practice"} mode
+ * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"} mode
  * @property {string} [arenaId]
  * @property {string} [kitId]
  * @property {number} [duelId]
@@ -27,6 +27,11 @@
  * @property {SwapTrack} swap
  * @property {number} lastMenuTick
  * @property {number} [lastChatTick]
+ * @property {number} [glideTicks]   elytra ticks used this life (Mace kit budget)
+ * @property {string} [animal]       chosen Animal-kit mob
+ * @property {number[]} [slotChanges] recent hotbar-change ticks (swap spam guard)
+ * @property {{x:number,y:number,z:number}} [lastSafe] last position inside the arena shell
+ * @property {number} [afkSince]
  */
 
 /** @type {Map<string, Session>} */

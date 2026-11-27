@@ -9,7 +9,8 @@ import { world, system, InputPermissionCategory } from "@minecraft/server";
 import { registerCommands } from "./commands.js";
 import { initArenaState, isLobbyBuilt, inLobby } from "./arenas.js";
 import { session, dropSession } from "./state.js";
-import { profileOf, ensureObjectives, refreshSidebar } from "./data.js";
+import { profileOf, ensureObjectives, refreshSidebar, save } from "./data.js";
+import { CONFIG } from "./config.js";
 import { sendToLobby, updateNameTag, updateAllNameTags, updateHealthScores, refreshHolograms } from "./lobby.js";
 import { setupWorld, applyGameRules, setupRunning } from "./setup.js";
 import { forfeit, matchmakingTick, duelTick, activeDuelCount, totalQueued } from "./duels.js";
@@ -19,7 +20,9 @@ import { leavePractice, activePracticeCount, respawnInPractice } from "./practic
 import { handleLogout } from "./logout.js";
 import { cancelCutscene } from "./rankfx.js";
 import "./playtime.js";
-import { tierForElo, tierLabel } from "./tiers.js";
+import { fireArenaExit } from "./hooks.js";
+import { restoreSavedJournal } from "./kitrules.js";
+import { tierOf, tierLabel } from "./tiers.js";
 import { msg } from "./util.js";
 // Side-effect modules (event subscriptions):
 import "./combat.js";
@@ -42,6 +45,7 @@ function init() {
   if (initialised) return;
   initialised = true;
   initArenaState();
+  restoreSavedJournal(); // Trapper changes left over from a crash / restart
   ensureObjectives();
   applyGameRules();
   if (!isLobbyBuilt()) console.log("[TierPvP] First run in this world: building lobby and arenas...");
@@ -61,14 +65,21 @@ function onJoin(player, reload = false) {
   s.duelId = undefined;
   s.queueKit = undefined;
   const p = profileOf(player);
+  if (p.settings?.animal) s.animal = p.settings.animal;
   try {
     player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
   } catch {}
   if (isLobbyBuilt() || inLobby(player.location)) sendToLobby(player, true);
   updateNameTag(player);
   if (!reload) {
-    const t = tierForElo(p.elo);
+    const t = tierOf(p);
     msg(player, `§fWelcome, §e${player.name}§f! Your tier: ${tierLabel(t)} §7(${p.elo} Elo)`);
+    if (p.placed === false) msg(player, `§7Placement: §f${p.kills}§7/${CONFIG.elo.placementKills} kills. Your tier appears after placement.`);
+    if (!p.seenV21) {
+      p.seenV21 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.1: §7the tier ladder moved down (LT5 now starts at §f900§7). All your stats were kept - nobody lost a tier.");
+    }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");
     if (!isLobbyBuilt()) msg(player, "§eThe server is building its maps for the first time. This takes about a minute...");
@@ -103,6 +114,8 @@ world.afterEvents.playerLeave.subscribe((ev) => {
     else if (s.mode === "ffa") onFfaQuit(ev.playerId, ev.playerName, s);
   }
   if (s.mode === "practice") leavePractice(ev.playerId, false);
+  // Disconnect / combat log: remove their mobs and restore Trapper changes.
+  if (s.arenaId) fireArenaExit({ playerId: ev.playerId, playerName: ev.playerName, arenaId: s.arenaId, kitId: s.kitId, reason: "leave" });
   dropSession(ev.playerId);
 });
 

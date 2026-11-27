@@ -13,8 +13,20 @@ export const CONFIG = {
   //  Elo / ranking
   // ---------------------------------------------------------------------------
   elo: {
-    /** Everyone starts here (Unranked — LT5 starts at 1100). */
-    start: 1000,
+    /**
+     * New players start here (V2.1: 750, Unranked — LT5 starts at 900).
+     * Only used for brand-new profiles and kits a player has never played;
+     * existing ratings are never changed.
+     */
+    start: 750,
+    /**
+     * Placement: a new player stays Unranked and their Elo is frozen at
+     * `start` until they reach this many kills. Afterwards their tier comes
+     * from Elo. Profiles that existed before V2.1 are already placed.
+     */
+    placementKills: 10,
+    /** Established players fighting someone still in placement get this share of the usual Elo swing. */
+    placementOpponentScale: 0.5,
     /** Rating can never go below this. */
     floor: 0,
     /** Standard Elo K-factor once a player is established. */
@@ -57,6 +69,8 @@ export const CONFIG = {
     spawnProtectionTicks: 20 * 3,
     /** Below arena floor by this many blocks = void death. */
     voidDepth: 10,
+    /** Sumo: falling this far below the platform top loses the round. */
+    sumoFallDepth: 2,
     /** Placed blocks in FFA disappear after this long (BuildFFA style). */
     ffaBlockDecayTicks: 20 * 20,
     /** Sweep stray liquids / fire / webs from FFA maps this often. */
@@ -75,10 +89,20 @@ export const CONFIG = {
     /**
      * Max ticks between the hotbar switch and the hit.
      * 0 = must be the exact same server tick (harder than Java because of
-     *     Bedrock packet jitter). 1 = same tick or the very next one
-     *     (~50-100 ms), which matches Java's practical difficulty.
+     *     Bedrock packet jitter). 1 = same tick or the very next one (V1/V2).
+     * 2 = V2.1 default: up to 2 ticks (~100-150 ms) after the switch, a modest
+     *     widening requested by playtesters (see docs/ATTRIBUTE_SWAPPING.md).
+     *     Damage maths are unchanged and each switch still powers one hit.
      */
-    windowTicks: 1,
+    windowTicks: 2,
+    /**
+     * Slot-spam guard (V2.1). More than `spamMaxSwitches` hotbar changes
+     * inside `spamWindowTicks` before a hit = no swap bonus for that hit.
+     * Players who mash the number keys / scroll wheel to hit the window by
+     * luck get no advantage; one clean switch still works.
+     */
+    spamWindowTicks: 6,
+    spamMaxSwitches: 2,
     /** Swapping to a weaker item and hitting immediately deals less (Java-faithful). */
     penalty: true,
     /** Show a small action-bar hint when a swap lands (players can toggle it). */
@@ -103,7 +127,15 @@ export const CONFIG = {
     requestExpiryTicks: 20 * 60,
     countdownSeconds: 3,
     maxDurationTicks: 20 * 60 * 6, // 6 min -> draw
-    boxingHitsToWin: 100,
+    /** Boxing ("punch mode"): first to this many hits wins. Admins can switch between the allowed values. */
+    boxingHitsToWin: 50,
+    boxingHitOptions: [30, 50],
+    /** Each landed punch only counts once: a second hit on the same victim inside this many ticks is ignored (vanilla hurt cooldown). */
+    boxingHitCooldownTicks: 9,
+    /** Sumo: round wins needed to take the match (1 = single round). */
+    sumoRoundsToWin: 2,
+    /** Pause between sumo rounds (players frozen at their spawns). */
+    sumoRoundDelayTicks: 40,
     /** Matchmaking range: start ± this, widen per second waited, unlimited after cap. */
     queueBaseRange: 100,
     queueRangePerSecond: 25,
@@ -134,7 +166,7 @@ export const CONFIG = {
     sumoZ: 400,
     sumoSpacing: 60,
     /** Bump to force every arena to rebuild after an update. */
-    buildVersion: 1,
+    buildVersion: 2,
     /** Bump to rebuild only the spawn lobby (V2 = network-style lobby). */
     lobbyVersion: 2,
     /** Practice wing: private training pits (one player + one AI opponent each). */
@@ -144,6 +176,31 @@ export const CONFIG = {
     practiceSpacing: 60,
     practiceRadius: 14,
     practiceSlots: 8,
+    /** AFK garden: small protected island for /afk. */
+    afk: { x: -300, y: 150, z: 0 },
+    afkRadius: 9,
+    afkVersion: 1,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Kit rules (V2.1)
+  // ---------------------------------------------------------------------------
+  kits: {
+    /**
+     * Elytra (Mace kit): seconds of gliding per life. Vanilla elytra lose
+     * 1 durability per second of gliding and stop working at 1 durability
+     * left, so the elytra is handed out with exactly (seconds + 1) durability
+     * left, and the script also counts gliding ticks as a backup so nothing
+     * (repair, unbreaking, swapping elytras) can extend it.
+     */
+    elytraSeconds: 20,
+    /** Spawn eggs given by Animal kits, and the max of your mobs alive at once. */
+    animalEggs: 2,
+    animalMaxAlive: 3,
+    /** Trapper: deepest a Trapper may dig below the arena floor surface (0 = floor surface only). */
+    trapperDigDepth: 1,
+    /** Trapper: max blocks one Trapper can change per life (bounds the restore journal). */
+    trapperMaxBlocks: 600,
   },
 
   // ---------------------------------------------------------------------------

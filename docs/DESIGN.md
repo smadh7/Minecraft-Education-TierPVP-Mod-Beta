@@ -30,18 +30,21 @@ MCTiers (mctiers.gg) ranks players per gamemode from **HT1 (best) down to LT5**.
 - Overall titles are Combat Grandmaster, Master, Ace, Specialist, Cadet, Novice and Rookie.
 - Real MCTiers is tested by humans. On a server, the equivalent has to be *automatic*, so we map Elo bands onto the same ladder.
 
-| Tier | Min Elo | Gap |
-|---|---|---|
-| LT5 | 1100 | +100 above the 1000 start |
-| HT5 | 1175 | 75 |
-| LT4 | 1250 | 75 |
-| HT4 | 1350 | 100 |
-| LT3 | 1450 | 100 |
-| HT3 | 1575 | 125 |
-| LT2 | 1700 | 125 |
-| HT2 | 1850 | 150 |
-| LT1 | 2000 | 150 |
-| HT1 | 2200 | 200 |
+| Tier | Min Elo (V2.1) | Gap | V2 min |
+|---|---|---|---|
+| LT5 | 900 | +150 above the 750 placement start | 1100 |
+| HT5 | 975 | 75 | 1175 |
+| LT4 | 1050 | 75 | 1250 |
+| HT4 | 1150 | 100 | 1350 |
+| LT3 | 1250 | 100 | 1450 |
+| HT3 | 1375 | 125 | 1575 |
+| LT2 | 1500 | 125 | 1700 |
+| HT2 | 1650 | 150 | 1850 |
+| LT1 | 1800 | 150 | 2000 |
+| HT1 | 2000 | 200 | 2200 |
+
+V2.1 subtracts exactly 200 from every V2 threshold. The order and gaps are unchanged, there are no overlaps or holes, and no stored Elo changes. Every player's tier stays the same or goes up.
+New players are in placement until their first 10 kills. During placement their rating is frozen and opponents get half the swing; after it they start at 750.
 
 The bands widen toward the top on purpose. Elo is zero-sum, apart from the mild loss factor below. Reaching 2000+ therefore takes consistently beating strong opponents, which keeps HT1 rare, much like on MCTiers.
 
@@ -86,15 +89,15 @@ Unit tests (`tests/elo-tiers.test.mjs`) lock these properties in:
 2. When the slot changes, we store `{fromItem, fromHeldTicks, swapTick}`. Changing the *item* in the same slot (eating, a refill) resets the hold timer but is not a swap.
 3. In `beforeEvents.entityHurt`, for a melee hit by a player:
    - If the player's live `selectedSlotIndex` differs from the tracked one, the swap happened this very tick. Event ordering is not guaranteed, so we detect this directly.
-   - The hit counts if it is within `windowTicks` (1) of the swap.
+   - The hit counts if it is within `windowTicks` (2 since V2.1; 1 in V2) of the swap, unless the slot-spam guard tripped (more than `spamMaxSwitches` = 2 changes within `spamWindowTicks` = 6).
    - We apply `ev.damage += baseDamage(from) × (0.2 + 0.8c²) − baseDamage(to)`, where `c = min(1, heldTicks / cooldownTicks(from))`. This is Java's exact charge curve.
    - Each swap is consumed by its first hit.
 4. Enchantments, Breach armour penetration, the Density smash bonus and shield disabling all still come from the *to* item, because Bedrock applies them natively. That matches Java's split.
 
-**Why a 1-tick window?**
-- Bedrock's client sends input on the network tick, and there's server-side jitter. With a 0-tick window, swaps that are perfect on the client sometimes register a tick late, which would make it *harder* than Java.
-- With 2+ ticks it becomes a lazy "swap, then hit" and *easier* than Java.
-- One tick (about 50–100 ms) matches what Java players actually execute.
+**Why a 2-tick window (V2.1)?**
+- V2 used 1 tick to match Java exactly. Bedrock's client sends input on the network tick and there is server-side jitter, so a 0-tick window would be *harder* than Java.
+- Playtesters found 1 tick too punishing on Bedrock latency, so V2.1 widens it **modestly** to 2 ticks (≤ 100 ms). It is still a deliberate, same-moment input.
+- Spamming the hotbar to always be "inside" a window is blocked by the slot-spam guard. See ATTRIBUTE_SWAPPING.md §3.3.
 
 **The other balancing rules mirror Java's own:**
 - Spamming swaps gives uncharged (20%) damage.
@@ -112,8 +115,8 @@ The 20 kits were chosen by cross-referencing:
 Server-specific behaviour that vanilla Bedrock doesn't provide is scripted:
 - **Soup:** instant +7 HP per stew.
 - **Golden Heads:** Regen II for 9 s plus Absorption.
-- **Boxing:** first to 100 hits, no damage.
-- **Sumo:** you lose by falling 3 blocks below the platform.
+- **Boxing:** first to 50 hits by default (admin option: 30 or 50), no damage. Only landed melee punches count, with a 9-tick per-attacker dedupe.
+- **Sumo:** best of 3. Falling 2 blocks below the platform loses the round. This is registered directly, not through a death, because sumo players take no damage. Both players are reset, and Elo is paid once.
 - **Combo:** Prot IV with a spare armour set, god apples and Speed.
 
 Potions are given through command aux data, because the potion component is read-only in the stable API.

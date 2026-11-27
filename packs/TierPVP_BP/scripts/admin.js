@@ -12,8 +12,8 @@ import { ActionFormData, ModalFormData, MessageFormData } from "@minecraft/serve
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { showForm, msg, sound, kd, playerById, teleport } from "./util.js";
-import { allProfiles, findProfileByName, profileOf, save, resetProfile, topByElo, topByKills } from "./data.js";
-import { TIERS, tierForElo, tierBadge, tierLabel } from "./tiers.js";
+import { allProfiles, findProfileByName, profileOf, save, resetProfile, topByElo, topByKills, backupInfo, writeBackup, restoreBackup } from "./data.js";
+import { TIERS, tierOf, tierBadge, tierLabel } from "./tiers.js";
 import { isAdminName, displayBadge, adminBadge } from "./titles.js";
 import { settings, updateSettings } from "./settings.js";
 import { playtimeSeconds, setPlaytime, topByPlaytime, flushAll } from "./playtime.js";
@@ -24,7 +24,7 @@ import { activeDuelCount, totalQueued, forfeit } from "./duels.js";
 import { ffaCount } from "./ffa.js";
 import { MAP_IDS } from "./maps.js";
 import { setupWorld, setupRunning } from "./setup.js";
-import { anyBuilding } from "./arenas.js";
+import { anyBuilding, ALL_ARENAS, AFK_ARENA, verifyArena } from "./arenas.js";
 import { sendToLobby, updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
 
 const startedMs = Date.now();
@@ -55,7 +55,7 @@ export async function adminPanel(player) {
   const online = world.getAllPlayers().length;
   const form = new ActionFormData()
     .title(`§l${adminBadge(0)} §r§lPanel`)
-    .body(`§7Welcome, ${displayBadge(player.name, tierForElo(profileOf(player).elo))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
+    .body(`§7Welcome, ${displayBadge(player.name, tierOf(profileOf(player)))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
     .button(`§0Players §8(${online} online)\n§8Elo, tier, playtime, actions`, "textures/items/name_tag")
     .button("§0Leaderboards\n§8Elo, kills, playtime", "textures/items/nether_star")
     .button(`§0Game modes\n§8FFA ${onOff(st.ffaEnabled)} §8Duels ${onOff(st.duelsEnabled)} §8Practice ${onOff(st.practiceEnabled)}`, "textures/items/comparator")
@@ -63,7 +63,8 @@ export async function adminPanel(player) {
     .button("§0Teleport\n§8Lobby / to a player", "textures/items/ender_pearl")
     .button("§0Rebuild arenas\n§8Lobby, FFA, duel and practice maps", "textures/items/iron_pickaxe")
     .button("§0Server stats", "textures/items/clock_item")
-    .button(`§0Build mode: ${player.hasTag("tpvp_admin") ? "§2ON" : "§4OFF"}\n§8Bypass spawn protection`, "textures/items/brick");
+    .button(`§0Build mode: ${player.hasTag("tpvp_admin") ? "§2ON" : "§4OFF"}\n§8Bypass spawn protection`, "textures/items/brick")
+    .button("§0Data & barriers\n§8Backups, restore, verify arena walls", "textures/items/book_writable");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -83,6 +84,8 @@ export async function adminPanel(player) {
       return statsMenu(player);
     case 7:
       return toggleBuildMode(player);
+    case 8:
+      return dataMenu(player);
   }
 }
 
@@ -100,7 +103,7 @@ async function playersMenu(player) {
   form.button("§0Search by name...", "textures/items/spyglass");
   const shown = list.slice(0, 60);
   for (const p of shown) {
-    const t = tierForElo(p.elo);
+    const t = tierOf(p);
     form.button(`${onlineIds.has(p.id) ? "§2●" : "§8○"} ${displayBadge(p.name, t)} §0${p.name}\n§8${p.elo} Elo | ${fmtDuration(playtimeSeconds(p.id))} played`);
   }
   const res = await showForm(player, form);
@@ -119,7 +122,7 @@ async function playersMenu(player) {
 }
 
 function profileSummary(p) {
-  const t = tierForElo(p.elo);
+  const t = tierOf(p);
   const online = playerById(p.id);
   const s = online ? session(online) : undefined;
   return [
@@ -171,7 +174,7 @@ async function playerActions(player, id) {
     setElo(player, id, v);
   } else if (action === "tier") {
     const options = ["Unranked", ...[...TIERS].reverse().map((t) => `${t.id} - ${t.title} (${t.min})`)];
-    const f = new ModalFormData().title(`§lTier: ${p.name}`).dropdown(`Current: ${tierForElo(p.elo).id}`, options, { defaultValueIndex: tierForElo(p.elo).rank });
+    const f = new ModalFormData().title(`§lTier: ${p.name}`).dropdown(`Current: ${tierOf(p).id}`, options, { defaultValueIndex: tierOf(p).rank });
     const r = await showForm(player, f);
     if (!r || r.canceled || !guard(player)) return;
     const idx = Number(r.formValues?.[0] ?? 0);
@@ -221,14 +224,15 @@ function setElo(admin, id, elo) {
   const before = p.elo;
   p.elo = elo;
   p.peak = Math.max(p.peak, elo);
+  p.placed = true; // an admin-set rating ends placement
   save(p);
   const t = playerById(id);
   if (t) {
     updateNameTag(t);
-    msg(t, `§eAn admin set your Elo: §7${before} §8→ §f${elo} §7(${tierLabel(tierForElo(elo))}§7)`);
+    msg(t, `§eAn admin set your Elo: §7${before} §8→ §f${elo} §7(${tierLabel(tierOf(p))}§7)`);
   }
   requestLeaderboardRefresh();
-  msg(admin, `§aSet ${p.name}'s Elo to ${elo} (${tierBadge(tierForElo(elo))}§a).`);
+  msg(admin, `§aSet ${p.name}'s Elo to ${elo} (${tierBadge(tierOf(p))}§a).`);
   console.log(`[TierPvP] admin ${admin.name} set ${p.name} Elo ${before} -> ${elo}`);
 }
 
@@ -244,7 +248,7 @@ function sendPlayerHome(t) {
 //  Leaderboards
 // ---------------------------------------------------------------------------
 async function leaderboardsMenu(player) {
-  const elo = topByElo().map((p, i) => `§7#${i + 1} ${displayBadge(p.name, tierForElo(p.elo))} §f${p.name} §7- §e${p.elo}`);
+  const elo = topByElo().map((p, i) => `§7#${i + 1} ${displayBadge(p.name, tierOf(p))} §f${p.name} §7- §e${p.elo}`);
   const kills = topByKills().map((p, i) => `§7#${i + 1} §f${p.name} §7- §b${p.kills}`);
   const time = topByPlaytime().map((e, i) => `§7#${i + 1} §f${e.name} §7- §a${fmtDuration(e.seconds)}`);
   const body = ["§6§lTop Elo", ...(elo.length ? elo : ["§7-"]), "", "§b§lTop Kills", ...(kills.length ? kills : ["§7-"]), "", "§a§lMost Playtime", ...(time.length ? time : ["§7-"])].join("\n");
@@ -262,13 +266,19 @@ async function modesMenu(player) {
     .toggle("Free For All", { defaultValue: st.ffaEnabled })
     .toggle("Duels (queue + challenges)", { defaultValue: st.duelsEnabled })
     .toggle("Practice vs AI", { defaultValue: st.practiceEnabled })
-    .label("§7Disabling a mode stops new joins. Players already in a game finish normally.");
+    .dropdown(
+      "Boxing (punch mode): hits to win",
+      CONFIG.duels.boxingHitOptions.map((n) => `First to ${n} hits`),
+      { defaultValueIndex: Math.max(0, CONFIG.duels.boxingHitOptions.indexOf(st.boxingHits ?? CONFIG.duels.boxingHitsToWin)) }
+    )
+    .label("§7Disabling a mode stops new joins. Players already in a game finish normally. The Boxing target applies to new duels.");
   const r = await showForm(player, f);
   if (!r || r.canceled || !guard(player)) return back(player);
   const v = r.formValues ?? [];
-  updateSettings({ ffaEnabled: v[0] !== false, duelsEnabled: v[1] !== false, practiceEnabled: v[2] !== false });
+  const hits = CONFIG.duels.boxingHitOptions[Number(v[3] ?? -1)] ?? st.boxingHits ?? CONFIG.duels.boxingHitsToWin;
+  updateSettings({ ffaEnabled: v[0] !== false, duelsEnabled: v[1] !== false, practiceEnabled: v[2] !== false, boxingHits: hits });
   const s = settings();
-  msg(player, `§aModes saved: FFA ${onOff(s.ffaEnabled)}§a, Duels ${onOff(s.duelsEnabled)}§a, Practice ${onOff(s.practiceEnabled)}`);
+  msg(player, `§aModes saved: FFA ${onOff(s.ffaEnabled)}§a, Duels ${onOff(s.duelsEnabled)}§a, Practice ${onOff(s.practiceEnabled)}§a, Boxing first to §f${s.boxingHits}§a hits`);
   console.log(`[TierPvP] admin ${player.name} modes ffa=${s.ffaEnabled} duels=${s.duelsEnabled} practice=${s.practiceEnabled}`);
   back(player);
 }
@@ -379,13 +389,80 @@ async function rebuildMenu(player) {
 }
 
 // ---------------------------------------------------------------------------
+//  Data (backups) + barrier verification
+// ---------------------------------------------------------------------------
+const BACKUPS = [
+  { label: "pre_v2_1", name: "Before V2.1 update", auto: true },
+  { label: "manual", name: "Manual backup" },
+  { label: "before_restore", name: "Before last restore", auto: true },
+];
+
+function backupLine(b) {
+  const info = backupInfo(b.label);
+  if (!info) return `§7${b.name}: §8none`;
+  return `§f${b.name}: §e${info.count} §7profiles, ${new Date(info.time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+async function dataMenu(player) {
+  const body = [
+    "§7Profiles are never deleted by updates or rebuilds. A full copy was saved automatically before the V2.1 migration. Playtime is stored separately and is never touched by a restore.",
+    "",
+    ...BACKUPS.map(backupLine),
+  ].join("\n");
+  const form = new ActionFormData()
+    .title("§lData & barriers")
+    .body(body)
+    .button("§0Back up now\n§8Overwrites the manual backup", "textures/items/book_writable")
+    .button("§cRestore a backup...\n§8Current data is backed up first", "textures/items/book_enchanted")
+    .button("§0Verify arena barriers\n§8Finds & patches any hole, no rebuild", "textures/blocks/barrier")
+    .button("§0Back");
+  const res = await showForm(player, form);
+  if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
+  if (res.selection === 0) {
+    const n = writeBackup("manual");
+    msg(player, n ? `§aBacked up ${n} profiles.` : "§cBackup failed (see content log).");
+    return dataMenu(player);
+  }
+  if (res.selection === 1) {
+    const avail = BACKUPS.filter((b) => backupInfo(b.label));
+    if (avail.length === 0) return msg(player, "§7No backups yet.");
+    const f = new ActionFormData().title("§lRestore").body("§cRestoring replaces the stored profile of every player in the backup with the backed-up version. Your current data is saved as 'Before last restore' first.");
+    for (const b of avail) f.button(`§0${b.name}\n§8${backupInfo(b.label)?.count ?? 0} profiles`);
+    const r = await showForm(player, f);
+    if (!r || r.canceled || r.selection === undefined || !guard(player)) return;
+    const b = avail[r.selection];
+    const c = await showForm(player, new MessageFormData().title(`§lRestore ${b.name}?`).body(backupLine(b)).button1("§cRestore").button2("§0Cancel"));
+    if (!c || c.canceled || c.selection !== 0 || !guard(player)) return;
+    const n = restoreBackup(b.label);
+    console.log(`[TierPvP] admin ${player.name} restored backup ${b.label} (${n} profiles)`);
+    msg(player, `§aRestored ${n} profiles from '${b.name}'.`);
+    for (const p of world.getAllPlayers()) updateNameTag(p);
+    requestLeaderboardRefresh();
+    return;
+  }
+  if (res.selection === 2) {
+    if (setupRunning() || anyBuilding()) return msg(player, "§eA build is running; it verifies its barriers itself when it finishes.");
+    const list = [...ALL_ARENAS.filter((a) => a.ready), ...(AFK_ARENA.ready ? [AFK_ARENA] : [])];
+    msg(player, `§7Verifying ${list.length} arenas...`);
+    let bad = 0;
+    for (const a of list) {
+      const ok = await verifyArena(a);
+      if (!ok) bad++;
+    }
+    msg(player, bad ? `§c${bad} arena(s) could not be fully verified (unloaded?). Run it again or rebuild.` : `§aAll ${list.length} arena barrier boxes are sealed.`);
+    return;
+  }
+  back(player);
+}
+
+// ---------------------------------------------------------------------------
 //  Stats
 // ---------------------------------------------------------------------------
 async function statsMenu(player) {
   flushAll();
   const profiles = allProfiles();
   const ffa = MAP_IDS.map((id) => `${id} ${ffaCount(id)}`).join(", ");
-  const tiers = TIERS.map((t) => `${t.color}${t.id} ${profiles.filter((p) => tierForElo(p.elo).id === t.id).length}`).join(" §8| ");
+  const tiers = TIERS.map((t) => `${t.color}${t.id} ${profiles.filter((p) => tierOf(p).id === t.id).length}`).join(" §8| ");
   let props = 0;
   try {
     props = world.getDynamicPropertyTotalByteCount();

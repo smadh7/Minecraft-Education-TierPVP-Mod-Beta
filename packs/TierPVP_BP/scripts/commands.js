@@ -15,12 +15,13 @@ import { joinFfa, isTagged } from "./ffa.js";
 import { sendRequest, acceptRequest, denyRequest, joinQueue, leaveQueue, forfeit } from "./duels.js";
 import { duelMenu, ffaMenu, challengeMenu, showProfileOf, profileMenu, tierLadderForm, pickKit, practiceMenu } from "./ui.js";
 import { leavePractice } from "./practice.js";
+import { toggleAfk, leaveAfk } from "./afk.js";
 import { adminPanel, canAdmin } from "./admin.js";
 import { playtimeSeconds, playtimeOfName } from "./playtime.js";
 import { fmtDurationLong } from "./format.js";
 import { displayBadge } from "./titles.js";
 import { profileOf, save, resetProfile, topByElo, topByKit } from "./data.js";
-import { tierForElo, tierBadge } from "./tiers.js";
+import { tierOf, kitTierOf, tierBadge } from "./tiers.js";
 import { setupWorld } from "./setup.js";
 import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
 
@@ -108,6 +109,7 @@ export function registerCommands(reg) {
 
   const toSpawn = playerCmd((player) => {
     const s = session(player);
+    if (s.mode === "afk") return leaveAfk(player);
     if (s.mode === "ffa" && isTagged(player)) return msg(player, "§cYou can't leave while in combat!");
     if (s.mode === "duel" || s.duelId !== undefined) {
       forfeit(player.id, "forfeit");
@@ -122,6 +124,10 @@ export function registerCommands(reg) {
   });
   reg.registerCommand(def("spawn", "Return to spawn (forfeits an active duel)."), toSpawn);
   reg.registerCommand(def("hub", "Return to spawn (forfeits an active duel)."), toSpawn);
+  reg.registerCommand(
+    def("afk", "Go to (or leave) the protected AFK garden. Not usable in combat."),
+    playerCmd((player) => toggleAfk(player))
+  );
 
   reg.registerCommand(
     def("stats", "Show your (or another player's) profile.", { opt: [P("player", CustomCommandParamType.String)] }),
@@ -136,7 +142,7 @@ export function registerCommands(reg) {
       if (list.length === 0) player.sendMessage("§7Nobody yet!");
       list.forEach((p, i) => {
         const elo = kit ? p.kits[kit].e : p.elo;
-        player.sendMessage(`§7#${i + 1} ${tierBadge(tierForElo(elo))} §f${p.name} §7- §e${elo}`);
+        player.sendMessage(`§7#${i + 1} ${tierBadge(kit ? kitTierOf(p, elo) : tierOf(p))} §f${p.name} §7- §e${elo}`);
       });
     })
   );
@@ -168,7 +174,7 @@ export function registerCommands(reg) {
       const t = system.currentTick;
       if (t - (s.lastChatTick ?? -100) < CHAT_COOLDOWN_TICKS) return msg(player, "§cSlow down a little!");
       s.lastChatTick = t;
-      world.sendMessage(`${displayBadge(player.name, tierForElo(profileOf(player).elo))} §f${player.name}§7: §f${text}`);
+      world.sendMessage(`${displayBadge(player.name, tierOf(profileOf(player)))} §f${player.name}§7: §f${text}`);
     })
   );
 
@@ -191,6 +197,7 @@ export function registerCommands(reg) {
       const p = profileOf(target);
       p.elo = Math.max(0, elo);
       p.peak = Math.max(p.peak, p.elo);
+      p.placed = true;
       save(p);
       updateNameTag(target);
       requestLeaderboardRefresh();

@@ -7,6 +7,7 @@ import { world, system, BlockPermutation, BlockVolume } from "@minecraft/server"
 import { cmd, dim } from "./util.js";
 
 const MAX_FILL = 32768; // same limit as /fill
+export const SEAL_BLOCK = "minecraft:barrier";
 const BLOCKS_PER_TICK = 48000;
 
 /** @typedef {string | {id:string, states?:Record<string, string|number|boolean>}} BlockSpec */
@@ -15,6 +16,46 @@ export class Plan {
   constructor() {
     /** @type {{a:{x:number,y:number,z:number}, b:{x:number,y:number,z:number}, block:BlockSpec}[]} */
     this.ops = [];
+    /**
+     * Sealed barrier shells. Their blocks are placed AFTER every other op
+     * (so decoration can never overwrite a barrier) and verified block by
+     * block after the build (see verifySeals).
+     * @type {{inner:{a:{x:number,y:number,z:number}, b:{x:number,y:number,z:number}}, t:number, parts:{a:{x:number,y:number,z:number}, b:{x:number,y:number,z:number}}[]}[]}
+     */
+    this.seals = [];
+  }
+
+  /**
+   * Enclose the inner box (inclusive corners) in a closed barrier shell of
+   * thickness `t`: floor, ceiling, four walls, and every edge and corner.
+   * Six slabs that overlap at the edges, so there is no seam anywhere:
+   *   - floor and ceiling cover the full outer footprint,
+   *   - the two X walls span the full outer Z range (they own the corners),
+   *   - the two Z walls fill between them.
+   * Two blocks thick by default: an ender pearl landing flush against a
+   * 1-thick wall can push the player through it; 2 thick cannot.
+   */
+  seal(x1, y1, z1, x2, y2, z2, t = 2) {
+    const a = { x: Math.min(x1, x2), y: Math.min(y1, y2), z: Math.min(z1, z2) };
+    const b = { x: Math.max(x1, x2), y: Math.max(y1, y2), z: Math.max(z1, z2) };
+    const box = (ax, ay, az, bx, by, bz) => ({ a: { x: ax, y: ay, z: az }, b: { x: bx, y: by, z: bz } });
+    const parts = [
+      box(a.x - t, a.y - t, a.z - t, b.x + t, a.y - 1, b.z + t), // floor
+      box(a.x - t, b.y + 1, a.z - t, b.x + t, b.y + t, b.z + t), // ceiling
+      box(a.x - t, a.y, a.z - t, a.x - 1, b.y, b.z + t), // west (incl. corners)
+      box(b.x + 1, a.y, a.z - t, b.x + t, b.y, b.z + t), // east (incl. corners)
+      box(a.x, a.y, a.z - t, b.x, b.y, a.z - 1), // north
+      box(a.x, a.y, b.z + 1, b.x, b.y, b.z + t), // south
+    ];
+    this.seals.push({ inner: { a, b }, t, parts });
+    return this;
+  }
+
+  /** Every op in execution order: the plan, then the barrier shells. */
+  allOps() {
+    const out = [...this.ops];
+    for (const s of this.seals) for (const part of s.parts) out.push({ a: part.a, b: part.b, block: SEAL_BLOCK });
+    return out;
   }
 
   /** Fill an axis-aligned box (inclusive corners, any order). */
@@ -91,7 +132,7 @@ export class Plan {
 
   get volume() {
     let v = 0;
-    for (const o of this.ops) v += (o.b.x - o.a.x + 1) * (o.b.y - o.a.y + 1) * (o.b.z - o.a.z + 1);
+    for (const o of this.allOps()) v += (o.b.x - o.a.x + 1) * (o.b.y - o.a.y + 1) * (o.b.z - o.a.z + 1);
     return v;
   }
 }
@@ -138,7 +179,8 @@ export function runPlan(plan, onProgress = undefined) {
     function* job() {
       let budget = 0;
       let i = 0;
-      for (const op of plan.ops) {
+      const ops = plan.allOps();
+      for (const op of ops) {
         i++;
         let p;
         try {
@@ -157,13 +199,56 @@ export function runPlan(plan, onProgress = undefined) {
           budget += (piece.b.x - piece.a.x + 1) * (piece.b.y - piece.a.y + 1) * (piece.b.z - piece.a.z + 1);
           if (budget >= BLOCKS_PER_TICK) {
             budget = 0;
-            if (onProgress) onProgress(i / plan.ops.length);
+            if (onProgress) onProgress(i / ops.length);
             yield;
           }
         }
         if (i % 200 === 0) yield;
       }
       resolve(failed);
+    }
+    system.runJob(job());
+  });
+}
+
+/**
+ * Check every barrier shell of a plan block by block and patch any hole
+ * (a chunk that was not loaded during the fill, a block replaced by
+ * something else, ...). Resolves with the number of holes that could NOT be
+ * fixed (0 = sealed), or -1 when part of a shell is in an unloaded chunk.
+ * @param {Plan} plan
+ * @returns {Promise<{holes:number, fixed:number, unloaded:boolean}>}
+ */
+export function verifySeals(plan) {
+  return new Promise((resolve) => {
+    const d = dim();
+    let holes = 0;
+    let fixed = 0;
+    let unloaded = false;
+    function* job() {
+      for (const s of plan.seals) {
+        for (const part of s.parts) {
+          for (const piece of splitBox(part.a, part.b)) {
+            let found;
+            try {
+              found = d.getBlocks(new BlockVolume(piece.a, piece.b), { excludeTypes: [SEAL_BLOCK] }, false);
+            } catch {
+              unloaded = true;
+              continue;
+            }
+            for (const loc of found.getBlockLocationIterator()) {
+              try {
+                d.setBlockType(loc, SEAL_BLOCK);
+                fixed++;
+              } catch {
+                holes++;
+              }
+            }
+            yield;
+          }
+        }
+      }
+      resolve({ holes, fixed, unloaded });
     }
     system.runJob(job());
   });
@@ -250,6 +335,7 @@ export function buildsPending() {
  * @param {() => Plan} job.plan
  * @param {boolean} [job.keepLoaded] keep the ticking area afterwards (lobby)
  * @param {string} [job.area] ticking area name
+ * @param {boolean} [job.verifyOnly] only check / patch the barrier shell (no rebuild)
  * @returns {Promise<boolean>}
  */
 export function queueBuild(job) {
@@ -263,10 +349,25 @@ export function queueBuild(job) {
         if (!job.keepLoaded) unloadRegion(area);
         return false;
       }
-      const failed = await runPlan(job.plan());
+      const plan = job.plan();
+      const failed = job.verifyOnly ? 0 : await runPlan(plan);
       if (failed > 0) console.warn(`[TierPvP] ${job.label}: ${failed} fill operations failed`);
+      // Barrier integrity: verify the sealed shell, patch holes, retry while
+      // chunks finish loading. An arena whose shell cannot be proven closed
+      // is NOT marked ready (players are never sent into a leaky arena).
+      let sealed = plan.seals.length === 0;
+      for (let attempt = 0; attempt < 4 && !sealed; attempt++) {
+        if (attempt > 0) {
+          await system.waitTicks(20);
+          await loadRegion(area, job.min, job.max, 200);
+        }
+        const r = await verifySeals(plan);
+        if (r.fixed > 0) console.warn(`[TierPvP] ${job.label}: patched ${r.fixed} barrier hole(s)`);
+        sealed = !r.unloaded && r.holes === 0;
+      }
+      if (!sealed) console.warn(`[TierPvP] ${job.label}: barrier shell could not be verified, arena disabled until the next rebuild`);
       if (!job.keepLoaded) unloadRegion(area);
-      return true;
+      return sealed;
     } catch (e) {
       console.warn(`[TierPvP] build ${job.label} crashed: ${e}`);
       if (!job.keepLoaded) unloadRegion(area);

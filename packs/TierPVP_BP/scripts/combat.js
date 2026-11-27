@@ -8,11 +8,14 @@ import { session } from "./state.js";
 import { getKit } from "./kits.js";
 import { arenaById, inLobby } from "./arenas.js";
 import { now, playerById, actionbar, teleport, isValid, sound } from "./util.js";
-import { swapDamageDelta, inSwapWindow } from "./swapmath.js";
+import { swapDamageDelta, inSwapWindow, isSlotSpam, pruneSlotChanges } from "./swapmath.js";
 import { onFfaDeath } from "./ffa.js";
-import { duelOf, onDuelDeath, onBoxingHit } from "./duels.js";
+import { duelOf, onDuelDeath, onBoxingHit, onSumoFall } from "./duels.js";
 import { profileOf } from "./data.js";
 import { sendToLobby } from "./lobby.js";
+import { ownerIdOf } from "./kitrules.js";
+import { fireArenaExit } from "./hooks.js";
+import { AFK_ARENA } from "./arenas.js";
 import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, afterBotHurt, onPracticePlayerDeath } from "./practice.js";
 
 const MELEE = new Set([EntityDamageCause.entityAttack, EntityDamageCause.maceSmash]);
@@ -25,10 +28,19 @@ function mainhandId(player) {
   }
 }
 
-/** Resolve the player responsible for damage (direct, projectile owner, or combat tag). */
+/**
+ * Resolve the player responsible for damage: the direct attacker, the owner of
+ * the projectile (the engine reports the shooter as damagingEntity), or the
+ * owner of an Animal-kit mob.
+ */
 function attackerOf(source, victim) {
   const e = source?.damagingEntity;
-  if (e instanceof Player && e.id !== victim.id) return e;
+  if (e instanceof Player) return e.id !== victim.id ? e : undefined;
+  const owner = e ? ownerIdOf(e) : undefined;
+  if (owner && owner !== victim.id) {
+    const p = playerById(owner);
+    if (p) return p;
+  }
   return undefined;
 }
 
@@ -47,6 +59,9 @@ export function observeHeld(player, tick = now()) {
   const item = mainhandId(player);
   if (slot !== s.slot) {
     if (s.slot !== -1) {
+      const ps = session(player);
+      ps.slotChanges = pruneSlotChanges(ps.slotChanges ?? [], tick, CONFIG.attributeSwap.spamWindowTicks);
+      ps.slotChanges.push(tick);
       s.swapFrom = s.item;
       s.swapFromHeld = tick - s.heldSince;
       s.swapTick = tick;
@@ -94,6 +109,10 @@ function swapDelta(attacker) {
     fromHeld = Math.min(fromHeld, Math.max(0, swapTick - s.lastAttack));
   }
   let delta = swapDamageDelta(from, liveItem, fromHeld, AS.penalty);
+  // Slot-spam guard: mashing the hotbar never earns a bonus (penalties still apply).
+  const changes = [...(session(attacker).slotChanges ?? [])];
+  if (liveSlot !== s.slot && !changes.includes(t)) changes.push(t);
+  if (delta > 0 && isSlotSpam(changes, t, AS.spamWindowTicks, AS.spamMaxSwitches)) return { delta: 0, spam: true };
   if (AS.scaleDeltaOnCrit && delta !== 0) {
     let crit = false;
     try {
@@ -138,8 +157,14 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
   const vs = session(victim);
   const attacker = attackerOf(ev.damageSource, victim);
 
-  // Lobby: nobody gets hurt (void handled separately).
-  if (vs.mode === "lobby") {
+  // Lobby + AFK garden: nobody gets hurt (void handled separately).
+  if (vs.mode === "lobby" || vs.mode === "afk") {
+    ev.cancel = true;
+    return;
+  }
+  // Your own Animal-kit mobs never hurt you.
+  const srcEntity = ev.damageSource.damagingEntity;
+  if (srcEntity && !(srcEntity instanceof Player) && ownerIdOf(srcEntity) === victim.id) {
     ev.cancel = true;
     return;
   }
@@ -178,8 +203,9 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
   }
 
   // Sumo / Boxing: knockback only — keep the hit, heal right after.
+  // (selfDestruct = our own void kill, which must always go through.)
   const kit = getKit(vs.kitId ?? "");
-  if (kit?.rules.noDamage) ev.damage = Math.min(ev.damage, 1);
+  if (kit?.rules.noDamage && ev.damageSource.cause !== EntityDamageCause.selfDestruct) ev.damage = Math.min(ev.damage, 1);
 });
 
 /** Show the "Attribute swap" action-bar note for a landed swap-hit. */
@@ -224,7 +250,9 @@ world.afterEvents.entityHurt.subscribe((ev) => {
     system.run(() => {
       if (isValid(victim)) victim.getComponent("minecraft:health")?.resetToMaxValue();
     });
-    if (kit.rules.boxing && attacker) onBoxingHit(attacker, victim);
+    // Boxing counts landed melee punches only (no wind charges / projectiles).
+    const melee = MELEE.has(ev.damageSource.cause) && !ev.damageSource.damagingProjectile && ev.damageSource.damagingEntity?.id === attacker?.id;
+    if (kit.rules.boxing && attacker && melee && vs.mode === "duel") onBoxingHit(attacker, victim);
   }
 });
 
@@ -235,6 +263,8 @@ world.afterEvents.entityDie.subscribe((ev) => {
   const victim = ev.deadEntity;
   if (!(victim instanceof Player)) return;
   const vs = session(victim);
+  // Arena life over: remove Animal-kit mobs, restore Trapper changes.
+  if (vs.arenaId) fireArenaExit({ playerId: victim.id, playerName: victim.name, arenaId: vs.arenaId, kitId: vs.kitId, reason: "death" });
   if (vs.mode === "practice") {
     // Practice deaths never touch Elo / kills / deaths: just start a new round.
     onPracticePlayerDeath(victim);
@@ -272,13 +302,38 @@ system.runInterval(() => {
       if (inLobby(loc) && loc.y < CONFIG.world.lobby.y - 6) teleport(p, CONFIG.world.lobbySpawn);
       continue;
     }
+    if (s.mode === "afk") {
+      if (loc.y < AFK_ARENA.floorY - 4) teleport(p, AFK_ARENA.ffaSpawns[0].pos, AFK_ARENA.ffaSpawns[0].look);
+      continue;
+    }
     const arena = arenaById(s.arenaId ?? "");
     if (!arena) {
       sendToLobby(p);
       continue;
     }
-    const depth = arena.mapId === "sumo" ? 3 : CONFIG.combat.voidDepth;
-    if (loc.y < arena.floorY - depth) {
+    if (arena.mapId === "sumo") {
+      // Sumo: falling below the platform loses the round. Sumo players take
+      // no damage, so this is registered directly instead of via a death.
+      if (loc.y < arena.floorY - CONFIG.combat.sumoFallDepth) {
+        if (s.mode === "duel" && getKit(s.kitId ?? "")?.rules.sumo) {
+          if (!onSumoFall(p)) {
+            const duel = duelOf(p);
+            // Fell during the round reset / countdown: just put them back.
+            if (duel?.arena && duel.state !== "ended") {
+              const i = duel.ids.indexOf(p.id);
+              const sp = duel.arena.duelSpawns[Math.max(0, i)];
+              teleport(p, sp.pos, sp.look);
+            }
+          }
+        } else if (loc.y < arena.floorY - 6) {
+          try {
+            p.kill();
+          } catch {}
+        }
+      }
+      continue;
+    }
+    if (loc.y < arena.floorY - CONFIG.combat.voidDepth) {
       try {
         p.kill();
       } catch {}

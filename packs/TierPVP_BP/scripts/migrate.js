@@ -1,0 +1,101 @@
+// =============================================================================
+//  Player-data migration (pure module, unit tested in Node).
+//
+//  Rules (V2.1 "playtest overhaul"):
+//   * NOTHING is ever deleted or lowered. Every field a V1/V2 profile has is
+//     kept exactly as it was (Elo, peak, per-kit ratings, K/D, W/L, streaks,
+//     practice record, combat-log history, settings, celebrated titles...).
+//     Playtime lives in separate storage and is not touched at all.
+//   * New fields are only ADDED: `schema`, `placed`, `migratedFrom`.
+//   * Idempotent: a profile that already has `schema >= PROFILE_SCHEMA` is
+//     returned unchanged, so running the migration twice (or on every
+//     server start) is harmless.
+//   * One special case: a V2 profile that was created by simply joining the
+//     server and has never played a single rated fight still holds the V2
+//     default of exactly 1000 Elo. Those players are moved to the V2.1 start
+//     (750) and into placement like any brand-new player — there is no
+//     progress to lose. The old value is kept in `legacyStartElo`.
+// =============================================================================
+
+/** Current profile schema. V1/V2 profiles have no `schema` field (= 1). */
+export const PROFILE_SCHEMA = 2;
+/** The V1/V2 starting Elo (used to recognise untouched default profiles). */
+export const V2_START_ELO = 1000;
+
+/** True if the profile never took part in anything rated. */
+export function isUntouchedV2Default(p) {
+  const zero = (v) => !v;
+  const kitsPlayed = Object.values(p.kits ?? {}).some((k) => k && (k.g > 0 || k.k > 0 || k.d > 0 || k.w > 0 || k.l > 0));
+  return (
+    zero(p.games) &&
+    zero(p.kills) &&
+    zero(p.deaths) &&
+    zero(p.wins) &&
+    zero(p.losses) &&
+    zero(p.combatLogs) &&
+    !kitsPlayed &&
+    p.elo === V2_START_ELO &&
+    (p.peak === undefined || p.peak === V2_START_ELO)
+  );
+}
+
+/**
+ * Migrate one stored profile object.
+ * @param {Record<string, any>} raw parsed JSON from storage
+ * @param {{start:number}} eloCfg CONFIG.elo
+ * @returns {{profile: Record<string, any>, changed: boolean, reason: string}}
+ */
+export function migrateProfile(raw, eloCfg) {
+  if (!raw || typeof raw !== "object") return { profile: raw, changed: false, reason: "invalid" };
+  if (typeof raw.schema === "number" && raw.schema >= PROFILE_SCHEMA) return { profile: raw, changed: false, reason: "current" };
+  // Shallow copy: every existing field is carried over untouched.
+  const p = { ...raw };
+  let reason = "placed";
+  if (typeof p.placed !== "boolean") {
+    if (isUntouchedV2Default(p)) {
+      p.legacyStartElo = p.elo;
+      p.elo = eloCfg.start;
+      p.peak = eloCfg.start;
+      p.placed = false;
+      reason = "untouched-default";
+    } else {
+      // Anyone who already played keeps everything and counts as placed.
+      p.placed = true;
+    }
+  }
+  p.migratedFrom = p.migratedFrom ?? "v2";
+  p.schema = PROFILE_SCHEMA;
+  return { profile: p, changed: true, reason };
+}
+
+/**
+ * Split a list of JSON strings into chunks that each fit in one dynamic
+ * property (limit 32 767 chars; we stay well under it).
+ * @param {string[]} items
+ * @param {number} [maxLen]
+ * @returns {string[]} JSON arrays
+ */
+export function chunkJson(items, maxLen = 30000) {
+  const out = [];
+  let cur = [];
+  let len = 2;
+  for (const it of items) {
+    if (it.length + 3 > maxLen) {
+      // A single profile bigger than a chunk (practically impossible): store alone.
+      if (cur.length) out.push(`[${cur.join(",")}]`);
+      out.push(`[${it}]`);
+      cur = [];
+      len = 2;
+      continue;
+    }
+    if (len + it.length + 1 > maxLen && cur.length) {
+      out.push(`[${cur.join(",")}]`);
+      cur = [];
+      len = 2;
+    }
+    cur.push(it);
+    len += it.length + 1;
+  }
+  if (cur.length) out.push(`[${cur.join(",")}]`);
+  return out;
+}

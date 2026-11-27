@@ -28,5 +28,7 @@ test("main.js loads and wires up every system", () => {
     "world.beforeEvents.itemUse",
     "world.afterEvents.itemCompleteUse",
     "world.afterEvents.playerHotbarSelectedSlotChange",
+    "world.beforeEvents.playerInteractWithBlock",
+    "world.afterEvents.entitySpawn",
   ]) assert.ok(subs.includes(ev), `missing subscription: ${ev}\n got: ${subs.join(", ")}`);
 });

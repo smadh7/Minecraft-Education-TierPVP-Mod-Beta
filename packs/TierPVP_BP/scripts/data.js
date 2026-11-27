@@ -6,7 +6,8 @@
 import { world, DisplaySlotId, ObjectiveSortOrder } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
-import { tierForElo, tierBadge } from "./tiers.js";
+import { tierOf, tierBadge } from "./tiers.js";
+import { migrateProfile, chunkJson, PROFILE_SCHEMA } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -25,11 +26,14 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} streak
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
- * @property {{hints:boolean}} settings
+ * @property {{hints:boolean, animal?:string}} settings
  * @property {number} [combatLogs]
  * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
  * @property {{w:number,l:number,boss:number,best:Record<string,number>}} [practice]
  * @property {number} [bestRank]    highest tier index already celebrated
+ * @property {number} [schema]      storage schema (V2.1 = 2; V1/V2 had none)
+ * @property {boolean} [placed]     finished placement (V2.1)
+ * @property {boolean} [seenV21]    saw the V2.1 welcome note
  */
 
 /** @type {Map<string, Profile>} */
@@ -51,21 +55,126 @@ function blank(id, name) {
     bestStreak: 0,
     kits: {},
     settings: { hints: CONFIG.attributeSwap.defaultHints },
+    placed: false,
+    schema: PROFILE_SCHEMA,
   };
 }
 
 function loadAll() {
   if (loaded) return;
   loaded = true;
+  /** @type {[string, any][]} */
+  const raws = [];
   for (const k of world.getDynamicPropertyIds()) {
     if (!k.startsWith(KEY_PREFIX)) continue;
     try {
       const raw = world.getDynamicProperty(k);
       if (typeof raw !== "string") continue;
-      const p = Object.assign(blank(k.slice(KEY_PREFIX.length), "?"), JSON.parse(raw));
-      cache.set(p.id, p);
+      raws.push([k, JSON.parse(raw)]);
+    } catch (e) {
+      // Never drop a profile we cannot parse: keep a copy of the raw string
+      // (a later save for this player would otherwise overwrite it).
+      console.warn(`[TierPVP] could not read ${k}: ${e}`);
+      try {
+        const copyKey = `${BAK}unreadable:${k.slice(KEY_PREFIX.length)}`;
+        if (world.getDynamicProperty(copyKey) === undefined) world.setDynamicProperty(copyKey, String(world.getDynamicProperty(k)));
+      } catch {}
+    }
+  }
+  // Pre-migration safety copy (written once, before anything is changed).
+  const needsMigration = raws.some(([, r]) => !(typeof r?.schema === "number" && r.schema >= PROFILE_SCHEMA));
+  if (needsMigration && !backupExists("pre_v2_1")) {
+    const n = writeBackup("pre_v2_1", raws.map(([, r]) => JSON.stringify(r)));
+    console.log(`[TierPvP] backed up ${n} player profiles before the V2.1 migration`);
+  }
+  let migrated = 0;
+  for (const [k, r] of raws) {
+    const res = migrateProfile(r, CONFIG.elo);
+    const p = Object.assign(blank(k.slice(KEY_PREFIX.length), "?"), res.profile);
+    cache.set(p.id, p);
+    if (res.changed) {
+      migrated++;
+      save(p);
+    }
+  }
+  if (migrated) console.log(`[TierPVP] migrated ${migrated} profile(s) to schema ${PROFILE_SCHEMA} (all stats kept)`);
+}
+
+// ---------------------------------------------------------------------------
+//  Backups (world dynamic properties, chunked). Profiles are copied as-is.
+// ---------------------------------------------------------------------------
+const BAK = `${CONFIG.ns}:bak:`;
+
+export function backupExists(label) {
+  try {
+    return typeof world.getDynamicProperty(`${BAK}${label}:meta`) === "string";
+  } catch {
+    return false;
+  }
+}
+
+/** @returns {{label:string,count:number,chunks:number,time:number}|undefined} */
+export function backupInfo(label) {
+  try {
+    const raw = world.getDynamicProperty(`${BAK}${label}:meta`);
+    return typeof raw === "string" ? JSON.parse(raw) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Write a backup of profile JSON strings. Returns the profile count.
+ * @param {string} label
+ * @param {string[]} [items] defaults to every cached profile
+ */
+export function writeBackup(label, items = undefined) {
+  const list = items ?? [...cache.values()].map((p) => JSON.stringify(p));
+  const chunks = chunkJson(list);
+  const old = backupInfo(label);
+  try {
+    chunks.forEach((c, i) => world.setDynamicProperty(`${BAK}${label}:${i}`, c));
+    for (let i = chunks.length; i < (old?.chunks ?? 0); i++) world.setDynamicProperty(`${BAK}${label}:${i}`, undefined);
+    world.setDynamicProperty(`${BAK}${label}:meta`, JSON.stringify({ label, count: list.length, chunks: chunks.length, time: Date.now() }));
+  } catch (e) {
+    console.warn(`[TierPvP] backup ${label} failed: ${e}`);
+    return 0;
+  }
+  return list.length;
+}
+
+/** Read a backup back as profile objects. */
+export function readBackup(label) {
+  const info = backupInfo(label);
+  if (!info) return [];
+  const out = [];
+  for (let i = 0; i < info.chunks; i++) {
+    try {
+      const raw = world.getDynamicProperty(`${BAK}${label}:${i}`);
+      if (typeof raw === "string") out.push(...JSON.parse(raw));
     } catch {}
   }
+  return out;
+}
+
+/**
+ * Restore every profile from a backup (admin action). The current data is
+ * backed up first under "before_restore", so a restore can be undone.
+ * Restored profiles go through the normal migration again.
+ */
+export function restoreBackup(label) {
+  loadAll();
+  const list = readBackup(label);
+  if (list.length === 0) return 0;
+  writeBackup("before_restore");
+  for (const r of list) {
+    if (!r || typeof r.id !== "string") continue;
+    const res = migrateProfile(r, CONFIG.elo);
+    const p = Object.assign(blank(r.id, r.name ?? "?"), res.profile);
+    cache.set(p.id, p);
+    save(p);
+  }
+  return list.length;
 }
 
 /** @returns {Profile} */
@@ -192,7 +301,7 @@ export function ensureObjectives() {
 export function syncScores(player) {
   try {
     const p = profileOf(player);
-    world.scoreboard.getObjective(OBJ.tier)?.setScore(player, tierForElo(p.elo).rank);
+    world.scoreboard.getObjective(OBJ.tier)?.setScore(player, tierOf(p).rank);
     world.scoreboard.getObjective(OBJ.elo)?.setScore(player, p.elo);
   } catch {}
 }
@@ -203,6 +312,6 @@ export function refreshSidebar() {
   if (!obj) return;
   try {
     for (const part of obj.getParticipants()) obj.removeParticipant(part);
-    topByElo(10).forEach((p, i) => obj.setScore(`§e${i + 1}. ${tierBadge(tierForElo(p.elo))} §f${p.name}`, p.elo));
+    topByElo(10).forEach((p, i) => obj.setScore(`§e${i + 1}. ${tierBadge(tierOf(p))} §f${p.name}`, p.elo));
   } catch {}
 }

@@ -12,9 +12,10 @@ import { msg, now, teleport, actionbar, sound, fmtDelta, dist2, isValid } from "
 import { recordResult, recordUnratedDeath } from "./ranking.js";
 import { leaveQueue } from "./duels.js";
 import { profileOf } from "./data.js";
-import { tierForElo } from "./tiers.js";
+import { tierOf } from "./tiers.js";
 import { displayBadge } from "./titles.js";
 import { settings } from "./settings.js";
+import { fireArenaExit } from "./hooks.js";
 
 export function ffaPlayers(arenaId) {
   return world.getAllPlayers().filter((p) => {
@@ -49,6 +50,7 @@ export function joinFfa(player, mapId, kitId) {
   if (!settings().ffaEnabled) return msg(player, "§cFree For All is currently disabled by an admin.");
   if (s.mode === "duel") return msg(player, "§cYou are in a duel.");
   if (s.mode === "practice") return msg(player, "§cLeave practice first (§e/spawn§c).");
+  if (s.mode === "afk") return msg(player, "§cLeave the AFK garden first (§e/afk§c).");
   if (s.mode === "ffa" && isTagged(player)) return msg(player, "§cYou can't switch while in combat!");
   const kit = getKit(kitId);
   if (!kit) return msg(player, `§cUnknown kit '${kitId}'.`);
@@ -61,6 +63,8 @@ export function joinFfa(player, mapId, kitId) {
     return;
   }
   if (s.queueKit) leaveQueue(player, true);
+  // Switching map/kit inside FFA ends the previous arena life (pets, traps).
+  if (s.mode === "ffa" && s.arenaId) fireArenaExit({ playerId: player.id, playerName: player.name, arenaId: s.arenaId, kitId: s.kitId, reason: "switch" });
 
   s.mode = "ffa";
   s.arenaId = arena.id;
@@ -68,7 +72,7 @@ export function joinFfa(player, mapId, kitId) {
   s.lastFfa = { mapId, kitId: kit.id };
   s.lastAttacker = undefined;
   s.protectedUntil = now() + CONFIG.combat.spawnProtectionTicks;
-  applyKit(player, kit.id);
+  applyKit(player, kit.id, { mode: "ffa" });
   const sp = pickSpawn(arena, player);
   teleport(player, sp.pos, sp.look);
   msg(player, `§aJoined §f${arena.name} FFA §awith the §f${kit.name} §akit. §7(${CONFIG.combat.spawnProtectionTicks / 20}s spawn protection)`);
@@ -87,8 +91,8 @@ export function onFfaDeath(victim, killer) {
   const ks = killer ? session(killer) : undefined;
   if (killer && ks && ks.mode === "ffa" && ks.arenaId === vs.arenaId) {
     const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId });
-    const kt = displayBadge(killer.name, tierForElo(profileOf(killer).elo));
-    const vt = displayBadge(victim.name, tierForElo(profileOf(victim).elo));
+    const kt = displayBadge(killer.name, tierOf(profileOf(killer)));
+    const vt = displayBadge(victim.name, tierOf(profileOf(victim)));
     const farmNote = r.farm < 1 ? " §8(repeat kill)" : "";
     for (const p of ffaPlayers(vs.arenaId)) {
       p.sendMessage(`§c${victim.name} ${vt} §7was killed by §a${killer.name} ${kt} §8[${fmtDelta(r.gain)}§8/${fmtDelta(-r.loss)}§8]${farmNote}`);
@@ -96,7 +100,9 @@ export function onFfaDeath(victim, killer) {
     msg(victim, `§7Killed by §f${killer.name}§7. ${fmtDelta(-r.loss)} Elo`);
     // Reward: full heal + kit refill, like Java FFA servers.
     if (isValid(killer)) {
-      applyKit(killer, ks.kitId ?? kitId);
+      // A farmed kill (anti-farm factor 0) refills the kit but never the
+      // Mace kit's elytra budget: only legitimate kills restore flight.
+      applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: r.farm <= 0 });
       heal(killer);
       ks.lastAttacker = undefined;
       // (the Elo toast from ranking.js already shows +Elo; add the refill note)

@@ -6,7 +6,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { MinecraftItemTypes, MinecraftBlockTypes, MinecraftEnchantmentTypes, MinecraftEffectTypes } from "@minecraft/vanilla-data";
-import { KITS } from "../packs/TierPVP_BP/scripts/kits.js";
+import { KITS, ALL_KITS, ANIMALS, spawnEggOf } from "../packs/TierPVP_BP/scripts/kits.js";
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), "..");
 const errors = [];
@@ -43,9 +43,9 @@ for (const p of packs) {
 }
 
 // ---- kits ---------------------------------------------------------------------
-if (KITS.length !== 20) err(`expected 20 kits, found ${KITS.length}`);
+if (KITS.length !== 20) err(`expected 20 normal kits, found ${KITS.length}`);
 const kitIds = new Set();
-for (const k of KITS) {
+for (const k of ALL_KITS) {
   if (kitIds.has(k.id)) err(`duplicate kit id ${k.id}`);
   kitIds.add(k.id);
   const slots = new Set();
@@ -63,8 +63,17 @@ for (const k of KITS) {
     if (it.data !== undefined && (it.data < 0 || it.data > 46)) err(`kit ${k.id}: bad potion data ${it.data}`);
   }
   for (const e of k.effects ?? []) if (!effects.has(e.id)) err(`kit ${k.id}: unknown effect ${e.id}`);
+  // V2.1 kit rules.
+  const armour = [...Object.values(k.armor ?? {}), ...k.items.filter((i) => /_(helmet|chestplate|leggings|boots)$/.test(i.id))];
+  for (const a of armour) {
+    const enchanted = Object.keys(a.ench ?? {}).length > 0;
+    if (a.id.includes("netherite_") && enchanted) err(`kit ${k.id}: netherite armour must never be enchanted (${a.id})`);
+    if (a.id.includes("diamond_") && !enchanted && k.page !== "animal") err(`kit ${k.id}: diamond armour must be enchanted (${a.id})`);
+  }
+  if (!k.items.some((i) => i.id === "minecraft:wind_charge")) err(`kit ${k.id}: every kit needs wind charges`);
 }
-ok(`${KITS.length} kits, all items/enchants/effects exist in vanilla 1.26.32`);
+for (const a of ANIMALS) if (!items.has(spawnEggOf(a.id))) err(`animal kit: unknown spawn egg ${spawnEggOf(a.id)}`);
+ok(`${KITS.length} kits + ${ALL_KITS.length - KITS.length} special kits + ${ANIMALS.length} animals, all items/enchants/effects exist in vanilla 1.26.32; armour + wind-charge rules hold`);
 
 // ---- block ids in scripts ------------------------------------------------------
 const scriptsDir = join(root, "packs", "TierPVP_BP", "scripts");

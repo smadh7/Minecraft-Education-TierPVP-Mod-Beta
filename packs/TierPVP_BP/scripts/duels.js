@@ -6,7 +6,7 @@
 import { system, InputPermissionCategory } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
-import { getKit, KITS } from "./kits.js";
+import { getKit, ALL_KITS } from "./kits.js";
 import { MAPS } from "./maps.js";
 import { reserveDuelArena, releaseDuelArena } from "./arenas.js";
 import { applyKit, giveLobbyItems } from "./kitapply.js";
@@ -14,7 +14,7 @@ import { msg, now, teleport, title, sound, actionbar, playerById, fmtDelta, isVa
 import { recordResult } from "./ranking.js";
 import { sendToLobby } from "./lobby.js";
 import { profileOf } from "./data.js";
-import { tierForElo } from "./tiers.js";
+import { tierOf } from "./tiers.js";
 import { displayBadge } from "./titles.js";
 import { settings } from "./settings.js";
 
@@ -31,6 +31,12 @@ const D = CONFIG.duels;
  * @property {"preparing"|"countdown"|"fighting"|"ended"} state
  * @property {number} startTick
  * @property {Record<string,number>} hits
+ * @property {Record<string,number>} [lastHitTick]  boxing: last counted hit per attacker (dedupe)
+ * @property {number} [hitsToWin]   boxing target, fixed when the duel starts
+ * @property {Record<string,number>} [rounds]  sumo: rounds won
+ * @property {number} [round]       sumo: current round number
+ * @property {boolean} [roundLock]  sumo: a fall was already registered this round
+ * @property {boolean} [rewarded]   Elo already paid out (guards double rewards)
  */
 
 let nextId = 1;
@@ -39,7 +45,7 @@ export const duels = new Map();
 /** @type {{from:string, fromName:string, to:string, kitId:string, mapId:string, expires:number}[]} */
 export let requests = [];
 /** @type {Map<string, {id:string, since:number}[]>} */
-const queues = new Map(KITS.map((k) => [k.id, []]));
+const queues = new Map(ALL_KITS.map((k) => [k.id, []]));
 
 export function duelOf(player) {
   const s = session(player);
@@ -65,7 +71,7 @@ export function sendRequest(from, target, kitId, mapId = "random") {
   requests = requests.filter((r) => !(r.from === from.id && r.to === target.id));
   requests.push({ from: from.id, fromName: from.name, to: target.id, kitId, mapId, expires: now() + D.requestExpiryTicks });
   const mapName = mapId === "random" ? "Random map" : MAPS[mapId].name;
-  const tier = displayBadge(from.name, tierForElo(profileOf(from).elo));
+  const tier = displayBadge(from.name, tierOf(profileOf(from)));
   msg(from, `§aDuel request sent to §f${target.name} §7(${kit.name}, ${mapName})`);
   msg(target, `§f${from.name} ${tier} §echallenged you to a §f${kit.name} §eduel §7(${mapName})§e!`);
   msg(target, `§7Type §a/accept ${from.name} §7or §c/deny ${from.name} §7- or use the Duels menu. Expires in 60s.`);
@@ -203,7 +209,22 @@ export async function startDuel(a, b, kitId, mapId, source) {
     requests = requests.filter((r) => r.from !== p.id && r.to !== p.id);
   }
   /** @type {Duel} */
-  const duel = { id: nextId++, ids: [a.id, b.id], names: [a.name, b.name], kitId, mapId, state: "preparing", startTick: now(), hits: { [a.id]: 0, [b.id]: 0 } };
+  const duel = {
+    id: nextId++,
+    ids: [a.id, b.id],
+    names: [a.name, b.name],
+    kitId,
+    mapId,
+    state: "preparing",
+    startTick: now(),
+    hits: { [a.id]: 0, [b.id]: 0 },
+    lastHitTick: {},
+    hitsToWin: boxingTarget(),
+    rounds: { [a.id]: 0, [b.id]: 0 },
+    round: 1,
+    roundLock: false,
+    rewarded: false,
+  };
   duels.set(duel.id, duel);
   for (const p of [a, b]) session(p).duelId = duel.id;
   for (const p of [a, b]) msg(p, `§eMatch found! §f${a.name} §7vs §f${b.name} §7(${kit.name}) §8- preparing arena...`);
@@ -231,13 +252,13 @@ export async function startDuel(a, b, kitId, mapId, source) {
     s.arenaId = arena.id;
     s.kitId = kitId;
     s.lastAttacker = undefined;
-    applyKit(p, kitId);
+    applyKit(p, kitId, { mode: "duel" });
     const sp = arena.duelSpawns[i];
     teleport(p, sp.pos, sp.look);
     freeze(p, true);
   });
-  const ta = displayBadge(pa.name, tierForElo(profileOf(pa).elo));
-  const tb = displayBadge(pb.name, tierForElo(profileOf(pb).elo));
+  const ta = displayBadge(pa.name, tierOf(profileOf(pa)));
+  const tb = displayBadge(pb.name, tierOf(profileOf(pb)));
   for (const p of players) msg(p, `§6Duel §8| §f${pa.name} ${ta} §7vs §f${pb.name} ${tb} §8| §e${kit.name} §7on §e${arena.name}`);
 
   for (let n = D.countdownSeconds; n > 0; n--) {
@@ -254,7 +275,8 @@ export async function startDuel(a, b, kitId, mapId, source) {
   for (const p of players) {
     if (!isValid(p)) continue;
     freeze(p, false);
-    title(p, "§a§lFIGHT!", kit.rules.boxing ? `§7First to ${D.boxingHitsToWin} hits` : kit.rules.sumo ? "§7Knock them off!" : "", 0, 20, 5);
+    title(p, "§a§lFIGHT!", kit.rules.boxing ? `§7First to ${duel.hitsToWin} hits` : kit.rules.sumo ? `§7Knock them off! §8(first to ${D.sumoRoundsToWin})` : "", 0, 20, 5);
+    if (kit.rules.boxing) actionbar(p, `§aHits: §f0 §7/ ${duel.hitsToWin} §8| §cThem: §f0`);
     sound(p, "mob.wither.spawn", 1.6, 0.4);
   }
 }
@@ -276,7 +298,8 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
   const players = duel.ids.map((id) => playerById(id));
   for (const p of players) if (p) freeze(p, false);
 
-  if (winnerId && wasFighting) {
+  if (winnerId && wasFighting && !duel.rewarded) {
+    duel.rewarded = true;
     const wi = duel.ids.indexOf(winnerId);
     const li = 1 - wi;
     const r = recordResult({
@@ -348,16 +371,87 @@ export function inLiveDuel(playerId) {
   return false;
 }
 
-/** Boxing: count registered hits; first to N wins. */
-export function onBoxingHit(attacker, victim) {
+/** Boxing target for new duels (admin setting, 30 or 50; default 50). */
+export function boxingTarget() {
+  const v = Number(settings().boxingHits ?? D.boxingHitsToWin);
+  return D.boxingHitOptions.includes(v) ? v : D.boxingHitsToWin;
+}
+
+/**
+ * Boxing ("punch mode"): count landed hits; first to N wins.
+ * Called once per *damage* event (entityHurt after-event), so swings that
+ * miss or land during the victim's hurt cooldown never count. A per-attacker
+ * cooldown on top makes sure one punch can never count twice, even if the
+ * game reports two hurt events for it.
+ * @returns {boolean} true if the hit was counted
+ */
+export function onBoxingHit(attacker, victim, tick = now()) {
   const duel = duelOf(attacker);
-  if (!duel || duel.state !== "fighting" || !duel.ids.includes(victim.id)) return;
+  if (!duel || duel.state !== "fighting" || !duel.ids.includes(victim.id) || attacker.id === victim.id) return false;
+  const last = duel.lastHitTick?.[attacker.id];
+  if (last !== undefined && tick - last < D.boxingHitCooldownTicks) return false;
+  if (!duel.lastHitTick) duel.lastHitTick = {};
+  duel.lastHitTick[attacker.id] = tick;
+  const target = duel.hitsToWin ?? D.boxingHitsToWin;
   duel.hits[attacker.id] = (duel.hits[attacker.id] ?? 0) + 1;
   const ha = duel.hits[attacker.id];
   const hv = duel.hits[victim.id] ?? 0;
-  actionbar(attacker, `§aHits: §f${ha} §7/ ${D.boxingHitsToWin} §8| §cThem: §f${hv}`);
-  actionbar(victim, `§aHits: §f${hv} §7/ ${D.boxingHitsToWin} §8| §cThem: §f${ha}`);
-  if (ha >= D.boxingHitsToWin) endDuel(duel, attacker.id, `${D.boxingHitsToWin} hits`);
+  actionbar(attacker, `§aHits: §f${ha} §7/ ${target} §8| §cThem: §f${hv}`);
+  actionbar(victim, `§aHits: §f${hv} §7/ ${target} §8| §cThem: §f${ha}`);
+  if (ha >= target) endDuel(duel, attacker.id, `${target} hits`);
+  else if (ha >= target - 5) sound(attacker, "note.pling", 1 + (ha - (target - 5)) * 0.1, 0.5);
+  return true;
+}
+
+/**
+ * Sumo: a player fell off the platform. Registers the round exactly once
+ * (roundLock), gives the round to the opponent, and either ends the match
+ * (rated, via endDuel which pays Elo once) or resets both players for the
+ * next round. Never relies on damage/death (Sumo players take no damage).
+ */
+export function onSumoFall(player) {
+  const duel = duelOf(player);
+  if (!duel || duel.state !== "fighting" || duel.roundLock) return false;
+  const other = duel.ids.find((id) => id !== player.id);
+  if (!other) return false;
+  duel.roundLock = true;
+  if (!duel.rounds) duel.rounds = {};
+  duel.rounds[other] = (duel.rounds[other] ?? 0) + 1;
+  const wi = duel.ids.indexOf(other);
+  const score = `§a${duel.rounds[duel.ids[0]] ?? 0} §7- §a${duel.rounds[duel.ids[1]] ?? 0}`;
+  const players = duel.ids.map((id) => playerById(id));
+  // Get the faller out of the void right away (they never die in Sumo).
+  if (duel.arena) {
+    players.forEach((p, i) => {
+      if (!p) return;
+      const sp = duel.arena.duelSpawns[i];
+      teleport(p, sp.pos, sp.look);
+      freeze(p, true);
+      try {
+        p.getComponent("minecraft:health")?.resetToMaxValue();
+      } catch {}
+    });
+  }
+  if (duel.rounds[other] >= D.sumoRoundsToWin) {
+    endDuel(duel, other, "knocked off");
+    return true;
+  }
+  for (const p of players) if (p) title(p, `§e${duel.names[wi]} §fwins the round`, score, 0, 30, 10);
+  duel.round = (duel.round ?? 1) + 1;
+  const thisRound = duel.round;
+  system.runTimeout(() => {
+    if (duel.state !== "fighting" || duel.round !== thisRound) return;
+    duel.ids.forEach((id) => {
+      const p = playerById(id);
+      if (!p) return;
+      applyKit(p, duel.kitId, { mode: "duel" });
+      freeze(p, false);
+      title(p, `§a§lROUND ${thisRound}`, score, 0, 20, 5);
+      sound(p, "note.pling", 1.4);
+    });
+    duel.roundLock = false;
+  }, D.sumoRoundDelayTicks);
+  return true;
 }
 
 /** Every second: timeouts. */
@@ -366,6 +460,15 @@ export function duelTick() {
   for (const duel of duels.values()) {
     if (duel.state === "fighting" && t - duel.startTick > D.maxDurationTicks) endDuel(duel, undefined, "time limit");
     if (duel.state === "preparing" && t - duel.startTick > 20 * 60) endDuel(duel, undefined, "arena timeout");
+  }
+}
+
+/** Unit-test hook: register a hand-made duel (never used by the add-on itself). */
+export function _registerDuelForTest(duel) {
+  duels.set(duel.id, duel);
+  for (const id of duel.ids) {
+    const p = playerById(id);
+    if (p) session(p).duelId = duel.id;
   }
 }
 

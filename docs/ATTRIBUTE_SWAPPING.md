@@ -9,8 +9,9 @@ improvements and says which ones are switched on.
 > tick, the hit uses the old item's **damage and charge** but the new item's
 > **enchantments and behaviour**. Bedrock doesn't do this on its own. Tier PvP
 > watches your hotbar every tick. When a hit lands inside the swap window, it
-> changes the hit's damage so the result matches Java. The swap window is the
-> same tick or the very next one (1 tick = 50 ms).
+> changes the hit's damage so the result matches Java. **V2.1:** the swap window
+> is the same tick or up to **2 ticks** later (≤ 100 ms; it was 1 tick in V1/V2).
+> A slot-spam guard stops hotbar mashing from earning a bonus.
 
 Code: [`scripts/combat.js`](../packs/TierPVP_BP/scripts/combat.js) handles
 detection and applying the damage change. [`scripts/swapmath.js`](../packs/TierPVP_BP/scripts/swapmath.js)
@@ -95,20 +96,40 @@ there are two cases:
 2. **Within the window:** the last recorded swap was at most `windowTicks` ago
    and hasn't been used yet.
 
-### 3.3 The 1-tick window
+### 3.3 The swap window (V2.1: 2 ticks + slot-spam guard)
 
-`CONFIG.attributeSwap.windowTicks = 1` means the hit must land **in the same tick
-as the switch or the very next one**.
+`CONFIG.attributeSwap.windowTicks = 2` means the hit must land **in the same tick
+as the switch, or at most 2 ticks (100 ms) after it**.
 
-Why not 0? Bedrock clients send input on their own timing. Packets are grouped
-differently from Java, so a "same tick" switch-and-click from the player can
-reach the server split across two ticks. That happens because of network
-jitter, not anything the player did. A 0-tick window would make the technique
-noticeably **harder than Java**. A 2+ tick window would make it **easier than
-Java**, because you could switch and then click at leisure.
+| Version | Window | Notes |
+|---|---|---|
+| V1 / V2 | 0–1 tick (≤ 50 ms) | Same as Java for players with perfect packet timing |
+| **V2.1** | **0–2 ticks (≤ 100 ms)** | Widened modestly after playtester feedback |
 
-One tick (50 ms) keeps the difficulty the same as Java for real players. This
-was decided in V1 and **is not changed** in V2.
+Why it changed: Bedrock clients send input on their own timing, and on Education
+networks (school Wi-Fi, LAN hosts) the switch packet and the attack packet often
+arrive one or two ticks apart, even when the player pressed them together.
+Playtesters asked for a slightly more forgiving window, because swaps that felt simultaneous often did not count.
+Two ticks absorbs that jitter. It is still far too short to switch and then
+click "at leisure": a human double-input takes 100 ms or less only if it is one
+intentional motion.
+
+What did **not** change:
+* the damage math (section 3.4): same charge curve, same cooldowns, same penalty;
+* **one hit per switch**: a switch is consumed by the first hit inside the window;
+* changing the item in the same slot (eating, throwing a pot) is never a swap.
+
+**Slot-spam guard (new).** A wider window could be abused by mashing number keys
+or the scroll wheel while attacking, hoping a switch lands inside the window by
+luck. Every hotbar change is timestamped. If a hit comes after **more than 2 slot
+changes within the last 6 ticks** (`spamMaxSwitches = 2`, `spamWindowTicks = 6`),
+the hit gets **no swap bonus**. A *negative* correction (swapping too early or
+to a weaker item) still applies, so spamming is never better than not swapping.
+A normal "switch → hit → switch back" is 1 change before the hit, plus the
+switch back afterwards, so it is never flagged.
+
+Tuning (in `CONFIG.attributeSwap`): set `windowTicks` back to `1` for the V2
+timing. Raise `spamMaxSwitches` if legitimate players get flagged.
 
 ### 3.4 Damage and charge math
 
@@ -169,8 +190,9 @@ hit is much weaker. That also matches Java.
 * changing the item in the same slot is not a swap
 
 **Close, but not exact:**
-* **The swap window.** Java means the same server tick. Tier PvP allows the same
-  tick or the next one, to make up for Bedrock's packet timing (see 3.3).
+* **The swap window.** Java means the same server tick. Tier PvP V2.1 allows the
+  same tick or up to 2 ticks later, to make up for Bedrock packet timing. A
+  slot-spam guard stops this from being abused (see 3.3).
 * **Damage numbers.** These use Bedrock's base damage and armour formula. In
   Java's Bedrock-equivalent terms a sword → mace swap is right, but the absolute
   numbers are Bedrock's.
