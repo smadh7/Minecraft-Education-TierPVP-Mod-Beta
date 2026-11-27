@@ -1,5 +1,99 @@
 # Changelog
 
+## v2.3.0 "Portable Save Transfers & Minigame Events"
+
+### New: `/export` and `/import` (MADHUP only, re-checked on every step)
+- **Export** contents: every profile (Elo, per-kit Elo, tier data, kills,
+  deaths, wins, losses, streaks, placement, practice record, preferences),
+  playtime and the server settings.
+  - Also stores the format version, the add-on version, the date, a label and
+    a checksum.
+  - Exporting never writes to the world.
+- **The format is a code, not a file.** The stable Script API has no file
+  access, and server-net / server-admin are BDS / beta only. The pipeline is
+  JSON -> LZ compression (URL-safe) -> parts `TP1.<id>.<i>.<n>.<crc32>.<data>`.
+  Parts go into Book & Quills, 100-character copy boxes or the content log.
+  The Structure Block can turn a chest of books into a real `.mcstructure` file.
+- **Import:**
+  - Reads books, paper or pasted parts, in any order and over several sessions.
+  - Validates every part and every profile. Damaged profiles are skipped and
+    listed; a newer export format is refused.
+  - Runs old-schema profiles through the same migration as world data.
+  - Shows a preview, takes the conflict policy, asks for confirmation, writes
+    the `before_import` backup, then writes. Undo is available.
+- **Safety:**
+  - Players are matched by name, never by id (ids collide between worlds).
+  - Unknown players are restored under a temporary id and linked on first join.
+  - Repeating the same import is a no-op: same data, and playtime is the max
+    of the two values, never the sum.
+  - Map config is never touched, and settings are imported only when asked.
+
+### New: FFA minigame events
+- **Scheduling:**
+  - A random gap of 5–10 minutes, one event at a time, a 5 s announcement.
+  - Runs in the busiest FFA arena with at least 2 players.
+  - Never in Duels or Practice, and never the same event twice in a row.
+  - Only players in the arena at the start take part.
+  - Admin control: `/event` and *Admin panel -> Events* (on/off, start any
+    event, stop).
+- **NUKE / ELO NUKE:**
+  - An obsidian bunker (5×5, or 7×7 with a 3-wide door) with a 4-block corridor
+    facing the centre. It is always reachable, and the entrance can be guarded
+    or blocked by players.
+  - Players outside after 10 s are eliminated; totems are removed first.
+  - NUKE: the last damager gets 0.3×. ELO NUKE: unrated, minus 50–100 Elo,
+    never below 0.
+  - The site is snapshotted with a structure and restored afterwards, also
+    after a restart. Blocks and buckets inside the bunker area are refused.
+- **MURDERER:** Strength V for 20 s; kills give 0.4× (winner and loser).
+- **SNIPER:**
+  - A bow (Power V, Infinity) for 30 s; any arrow from the sniper is lethal.
+  - A raised shield is broken instead, and blocks the shot.
+  - Jump Boost V; kills give 0.35×.
+- **FLOOR IS LAVA:**
+  - 5 wind charges each. Lava fills air from the floor up, one layer every 50
+    ticks, up to 7 layers.
+  - Vanilla lava and fire damage is replaced with a steady 2 hearts per second.
+  - Lava is drained in slabs at the end, and live Trappers' lava is re-placed.
+  - The Trapper liquid cleanup and the FFA sweeper wait until the event has
+    drained the arena.
+- **WARDEN "BOBBY":**
+  - A 150-HP Warden at the centre for 20 s. The killing blow, or the last
+    hitter within 5 s, gets +30 Elo once. Drops are removed.
+  - It is removed at the end and after a restart.
+- **BOUNTY:**
+  - A `$ BOUNTY` name-tag line and a red marker for one player.
+  - A hit passes the bounty on (1 s cooldown). The holder at the end gets +20,
+    once; it is lost if they die or leave.
+- **COSMIC TRANSFORMATION:**
+  - The inventory, armour and effects are snapshotted.
+  - A 3.5 s cutscene: frozen movement, a free orbit camera with a fade, and
+    particles, light and sound for everyone nearby.
+  - Then 20 s in dyed violet "star-woven" armour (an original design).
+  - Powers:
+    - **Mass Sink:** thrown, damage plus heavy knockback, 3 s cooldown.
+    - **Orbital Sword:** one use, 6 hearts plus a launch.
+    - **God Counter:** a 3 s window in which attackers are flung away.
+    - **Supernova:** ends the mode. A direct hit eliminates the target, and a
+      black hole forms even on a miss, pulling only players in that arena,
+      clamped inside its walls.
+  - Elo: the Cosmic player gets +2 for finishing and no kill Elo during it.
+    The killstealer gets 0.3× plus Slowness II for 10 s, and the top damage
+    dealer gets 0.6× (via a bonus win with no stats change and anti-farm
+    applied). All paid once.
+- **Leak protection:**
+  - Event items carry an event lore line and are locked in the inventory.
+  - They are stripped at the end and on arena exit, death, leaving, respawn
+    and after a reload.
+  - The kit refill after a kill hands event items and powers back.
+  - Event Elo goes through the normal rules: the placement period gives no
+    event Elo, the floor is 0, and anti-farm applies.
+
+### Other
+- A one-time "what's new" message on join.
+- validate.mjs also checks every event item id and the bunker block ids.
+- 166 tests in total: 20 for transfers and 32 for events.
+
 ## v2.2.1 "Trapper lava fix"
 
 ### Fixed: a Trapper's lava stayed in the arena after they died

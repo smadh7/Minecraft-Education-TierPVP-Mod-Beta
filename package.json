@@ -1,6 +1,6 @@
 {
   "name": "tierpvp-education",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "private": true,
   "description": "Java-style PvP tier server (FFA + Duels, Elo tiers HT1-LT5) for Minecraft Education 26.32 / Bedrock script API (stable only).",
   "type": "module",

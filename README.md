@@ -27,12 +27,12 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.2.1.mcaddon`](releases/v2.2.1/TierPVP-v2.2.1.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.2.1.mcpack`](releases/v2.2.1/TierPVP_BP-v2.2.1.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.2.1.mcpack`](releases/v2.2.1/TierPVP_RP-v2.2.1.mcpack) | Resource pack only (needed by the BP; it also moves the stats bar to the top) |
-| [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
+| [`TierPVP-v2.3.0.mcaddon`](releases/v2.3.0/TierPVP-v2.3.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.3.0.mcpack`](releases/v2.3.0/TierPVP_BP-v2.3.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.3.0.mcpack`](releases/v2.3.0/TierPVP_RP-v2.3.0.mcpack) | Resource pack only (needed by the BP; it also moves the stats bar to the top) |
+| [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
-**Updating from V2.1 (or V2)?** Install the V2.2 `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Updating from v2.2.x?** Install the v2.3.0 `.mcaddon` and open the same world: nothing is migrated or reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 1. Open the file on GitHub and click **Download raw file** (the ⤓ button).
    - The file is already a proper `.mcaddon` / `.mcpack`. Don't unzip or rename it.
@@ -92,6 +92,9 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/setelo <player> <elo>` *(MADHUP)* | Set a player's overall Elo (0–5000). **Works for offline players** (saved data). Shows a confirmation first |
 | `/addelo <player> <amount>` *(MADHUP)* | Add to a player's Elo; a negative amount subtracts. Offline players too. Confirmation first |
 | `/resetstats <player>` *(MADHUP)* | Reset a profile (playtime kept). Offline players too. Confirmation first |
+| `/export [label]` *(MADHUP)* | **V2.3.** Export all TierPvP data as a portable code (books / copy boxes / content log). Never changes the world. See [Moving data between worlds](#moving-data-between-worlds-v23) |
+| `/import` *(MADHUP)* | **V2.3.** Import an export from another world: preview, conflict choice, confirmation, backup first, undo |
+| `/event` *(MADHUP)* | **V2.3.** Minigame events: on / off, start any event now, stop the current one |
 
 Names with spaces need quotes: `/setelo "Some Name" 1200`. A partial name works; if several players match, a list opens.
 
@@ -259,6 +262,42 @@ The panel can:
 - **Build mode:** toggle it.
 - **Data & barriers (V2.1):** see the backups (`pre_v2_1`, `pre_v2_2`, manual, `before_restore`) and recent admin Elo edits, **back up now**, **restore a backup** (the current data is saved first, and playtime is never touched), and **verify arena barriers** (finds and patches holes without a rebuild).
 - **Boxing hits:** in Game modes, choose 30 or 50 hits to win (default 50).
+- **Events (V2.3):** switch FFA minigame events on or off, start any event now, or stop the current one (same as `/event`).
+- **Data & barriers -> Export / Import (V2.3):** same as `/export` and `/import`.
+
+## Minigame events (V2.3)
+
+Every **5–10 minutes** (random) one event starts in the **busiest FFA arena**, if at least 2 players are there. It is announced 5 seconds before it starts. Events never run in Duels or Practice, only one runs at a time, and the same event never comes twice in a row. Only players in the arena when it starts take part; event items never leave the event.
+
+| Event | What happens | Elo |
+|---|---|---|
+| **NUKE** | A bunker appears (door facing the centre, short corridor, always reachable). 10 s to get inside; guarding the door or knocking people away is allowed. Everyone outside is eliminated | Last damager gets **0.3×** a normal kill |
+| **ELO NUKE** | Same, bigger bunker | Everyone caught outside loses **50–100 Elo** (never below 0); no kill Elo |
+| **MURDERER** | One player gets Strength V for 20 s | Their kills give **0.4×** |
+| **SNIPER** | One player gets a one-shot bow (breaks raised shields) and Jump Boost V for 30 s. Removed at the end | Their kills give **0.35×** |
+| **FLOOR IS LAVA** | Everyone gets 5 wind charges; lava rises one block every 2.5 s and deals 2 hearts per second. Fully drained at the end (living Trappers' lava stays) | normal |
+| **WARDEN "BOBBY"** | A Warden spawns at the centre for 20 s, then digs away | Killing blow **+30** (once) |
+| **BOUNTY** | One player gets a `$ BOUNTY` mark; whoever hits them steals it | Holder after 30 s **+20** (once) |
+| **COSMIC TRANSFORMATION** | One player ascends (cutscene), then 20 s in original violet star-armour with 4 powers: **Mass Sink** (thrown, heavy knockback), **Orbital Sword** (one use, 6 hearts, launch), **God Counter** (3 s, attackers flung away), **Supernova** (ends the mode, black hole that only pulls players in this arena; a direct hit eliminates). Their own kit, armour and effects come back afterwards | Cosmic player **+2** for finishing, no kill Elo meanwhile. Whoever kills them: **0.3×** + Slowness II (killsteal), the top damage dealer **0.6×**; if that's the same player, 0.6× |
+
+Event Elo uses the normal rules: no event Elo during placement, a floor of 0, and anti-farm applies. Every reward is paid at most once. On a crash or restart mid-event, the next start removes the bunker, lava, Warden and projectiles and unfreezes the Cosmic player.
+
+## Moving data between worlds (V2.3)
+
+`/export` and `/import` (MADHUP only) move **all TierPvP data**: every profile with its Elo, per-kit Elo, tiers, kills, deaths, wins and streaks, plus practice stats, preferences, playtime and the server settings. Exports carry a format version, the export date and a checksum.
+
+**Honest note: there is no download button.** The stable Script API in Education 26.32 can't read or write files. Instead the export is a compressed, checksummed code (about 87 characters per player):
+- **Book & Quills** (best): about 4 books for 500 players. To carry them to another device, put them in a chest and use a **Structure Block -> Export** to get a `.mcstructure` file; in the new world, Structure Block -> Load -> Import. *(This depends on the Structure Block's Export button on your device. Not tested by us.)*
+- **Copy boxes:** 100 characters each (a game limit), pasted back in any order and over several sessions.
+- **Content log:** writes the code to the content log `.txt` (Creator settings).
+
+`/import` reads books in your inventory or a chest within 6 blocks, or pasted parts. It:
+- rejects damaged parts or profiles and newer formats,
+- shows a preview and lets you choose how conflicts are handled (default: keep this world's data),
+- asks for confirmation and saves a backup first,
+- can be undone from the same menu.
+
+Players are matched **by name**, because ids differ between worlds. Players the new world has never seen are restored and attached when they first join. Importing the same export again changes nothing, and playtime is never added twice. Map config is never touched; server settings only when you tick the box. Details: [`docs/MIGRATION.md`](docs/MIGRATION.md).
 
 ## Playtime
 
@@ -328,12 +367,18 @@ The lobby and maps are protected from breaking.
 - **Animal-kit hostile mobs** choose their own targets. The stable API can't aim them, but they can never hurt their owner.
 - **Stats bar position** comes from a resource-pack UI file (`ui/hud_screen.json`) that only moves the vanilla action bar to the top. The Script API has no way to place text, and UI files are not an official API, so a future client update could ignore it; then the bar shows in the old spot, but it still pauses while menus are open and right after you change hotbar slot, so it doesn't sit on top of the item name.
 - **Hologram text size can't be changed** (name tags have a fixed size). V2.2 makes boards readable by placing the text at eye level, close to the boards, instead.
-- **V2.1 was tried by the owner on a copy of a world; V2.2 has not been tested in-game.** V1 was confirmed working in Education 26.32. V2.2 is only checked in Node, without the game:
+- **Export is a code, not a file** (see above). Very large servers mean more books or boxes. The Structure Block file route depends on the device and wasn't tested.
+- **Event limits:**
+  - "Any arrow from the sniper is lethal": the game can't tell which bow fired an arrow.
+  - Lava, fire and Warden behaviour follow vanilla rules apart from the replaced lava damage.
+  - The Warden picks its own targets.
+  - The bunker, lava and black hole only work in loaded chunks (FFA arenas with players in them always are).
+- **V2.1 was tried by the owner on a copy of a world. V2.2, v2.2.1 and V2.3 have not been tested in-game.** V1 was confirmed working in Education 26.32. V2.3 (transfers and all 8 events) is only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,
   - the static validator: blocks, items, kits, textures and imports,
-  - 114 unit and simulation tests, including a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.
+  - 166 unit and simulation tests, including the full export -> import -> repeat -> first-join path on a simulated world, every bunker orientation and every event Elo rule, plus a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.
 
-  Multiplayer behaviour (duels, combat logging, Trapper restore, admin permissions) has **not** been tested with real players yet.
+  Multiplayer behaviour has **not** been tested with real players yet: duels, combat logging, Trapper restore, admin permissions, and every V2.3 event and import.
 
 ## Development
 

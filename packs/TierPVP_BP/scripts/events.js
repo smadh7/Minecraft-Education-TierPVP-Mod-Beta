@@ -121,9 +121,8 @@ function eventItem(id, count, nameTag, lore = [], ench = undefined) {
   try {
     item.lockMode = ItemLockMode.inventory; // cannot be dropped / moved out
   } catch {}
-  try {
-    item.keepOnDeath = false;
-  } catch {}
+  // keepOnDeath stays default: with keepInventory on, the item is kept (never
+  // dropped for someone else to pick up) and stripped on the arena exit.
   return item;
 }
 
@@ -133,6 +132,44 @@ function giveItem(player, item, slot = undefined) {
     if (!inv) return;
     if (slot !== undefined) inv.setItem(slot, item);
     else inv.addItem(item);
+  } catch {}
+}
+
+/**
+ * Event items in the hotbar / inventory (the FFA kit refill after a kill
+ * wipes the inventory - these are handed back afterwards).
+ * @returns {{slot:number, item:any}[]}
+ */
+function heldEventItems(player) {
+  const out = [];
+  try {
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (inv)
+      for (let i = 0; i < inv.size; i++) {
+        const it = inv.getItem(i);
+        if (isEventItem(it)) out.push({ slot: i, item: it });
+      }
+  } catch {}
+  return out;
+}
+
+function giveBack(player, held) {
+  try {
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (!inv) return;
+    for (const { slot, item } of held) {
+      if (inv.getItem(slot)) inv.addItem(item);
+      else inv.setItem(slot, item);
+    }
+  } catch {}
+}
+
+/** Re-apply an event effect for the time the event has left. */
+function reEffect(player, ev, id, amplifier) {
+  const left = ev.end - now();
+  if (left <= 0) return;
+  try {
+    player.addEffect(id, left, { amplifier, showParticles: true });
   } catch {}
 }
 
@@ -412,9 +449,16 @@ export function endEvent(reason = "time") {
 setKillRule((victim, killer) => {
   const ev = cur;
   if (!ev || session(victim).arenaId !== ev.arenaId) return undefined;
-  const r = L.resolveKill(ev, victim.id, killer?.id, E);
+  const r = L.resolveKill(ev, victim.id, killer?.id, E) ?? {};
   delete ev.deathFlags[victim.id];
-  if (!r) return undefined;
+  // The kit refill after a kill clears the killer's inventory and effects:
+  // remember their event items / powers and hand them back right after.
+  const killerHeld = killer && isValid(killer) && ev.participants.has(killer.id) ? heldEventItems(killer) : [];
+  const regrant = () => {
+    if (cur !== ev || !killer || !isValid(killer) || session(killer).arenaId !== ev.arenaId) return;
+    if (killerHeld.length) giveBack(killer, killerHeld.filter((h) => !heldEventItems(killer).some((x) => x.item.nameTag === h.item.nameTag)));
+    KINDS[ev.kind].regrant?.(ev, killer);
+  };
   return {
     unrated: r.unrated,
     winnerScale: r.winnerScale,
@@ -422,6 +466,7 @@ setKillRule((victim, killer) => {
     note: r.note,
     noRefill: r.noRefill,
     after: () => {
+      regrant();
       if (!r.cosmicKilled || cur !== ev || ev.rewarded.cosmicDeath) return;
       ev.rewarded.cosmicDeath = true;
       const killerName = killer?.name ?? "the arena";
@@ -497,7 +542,11 @@ function checkFrozen(p) {
   unfreeze(p);
   setFrozenRecord(undefined);
 }
-world.afterEvents.playerSpawn.subscribe((ev) => checkFrozen(ev.player));
+world.afterEvents.playerSpawn.subscribe((ev) => {
+  checkFrozen(ev.player);
+  // Leftover event gear (restart / reload mid-event, a death): never outside a live event.
+  if (!(cur && cur.participants.has(ev.player.id) && session(ev.player).arenaId === cur.arenaId)) stripEventItems(ev.player);
+});
 
 world.beforeEvents.entityHurt.subscribe((ev) => {
   const e = cur;
@@ -561,6 +610,11 @@ function eliminate(ev, p, flag, source = undefined) {
   const s = session(p);
   s.protectedUntil = 0;
   if (flag) ev.deathFlags[p.id] = flag;
+  // A totem in either hand would cancel the elimination: the blast takes it.
+  try {
+    const eq = p.getComponent("minecraft:equippable");
+    for (const slot of [EquipmentSlot.Offhand, EquipmentSlot.Mainhand]) if (eq?.getEquipment(slot)?.typeId === "minecraft:totem_of_undying") eq.setEquipment(slot, undefined);
+  } catch {}
   try {
     if (source && isValid(source)) p.applyDamage(100000, { cause: EntityDamageCause.override, damagingEntity: source });
     else p.kill();
@@ -755,6 +809,9 @@ const murderer = {
     const m = playerById(ev.special ?? "");
     if (m && t % 10 === 0) particle("minecraft:villager_angry", { x: m.location.x, y: m.location.y + 2.3, z: m.location.z });
   },
+  regrant(ev, p) {
+    if (p.id === ev.special) reEffect(p, ev, "strength", E.murderer.strengthLevel - 1);
+  },
   exit(ev, id) {
     if (id === ev.special) {
       const m = playerById(id);
@@ -828,6 +885,9 @@ const sniper = {
         }
       }
     } catch {}
+  },
+  regrant(ev, p) {
+    if (p.id === ev.special) reEffect(p, ev, "jump_boost", E.sniper.jumpLevel - 1);
   },
   exit(ev, id) {
     if (id === ev.special) {
@@ -1620,5 +1680,8 @@ system.runTimeout(() => {
     tryPendingCleanup();
   }
   removeEventEntities();
-  for (const p of world.getAllPlayers()) checkFrozen(p);
+  for (const p of world.getAllPlayers()) {
+    checkFrozen(p);
+    if (!cur) stripEventItems(p);
+  }
 }, 40);

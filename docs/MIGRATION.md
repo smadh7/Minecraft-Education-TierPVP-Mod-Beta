@@ -1,3 +1,61 @@
+# Upgrading to V2.3: what happens to player data
+
+**Short version:** install `TierPVP-v2.3.0.mcaddon` over v2.2.x (same pack
+UUIDs, version 2.3.0; remove the older packs if the world still lists them)
+and keep using the same world. **No migration runs and nothing is reset.**
+
+- Profiles (`tpvp:p:*`), playtime (`tpvp:t:*`), arenas, Trapper state and
+  backups are read exactly as v2.2.1 wrote them.
+- New, all optional (older data without them loads fine):
+  - `eventsEnabled` in the server settings (missing = on).
+  - `seenV23` on a profile (the one-time "what's new" line).
+  - `imp` on profiles restored by `/import` (links them by name on first join).
+  - `tpvp:imports` (import ledger, for undo) and `tpvp:imp:stage` (an import
+    in progress, so parts can be added over several sessions).
+  - `tpvp:event` / `tpvp:event:frozen`: only while an event runs. If the
+    world closes mid-event, the next start removes the bunker, the lava and
+    the Warden and unfreezes the Cosmic player.
+  - `tpvp:bak:before_import*`: the backup made before every import.
+- Going back to v2.2.1 is safe: it ignores the new keys.
+
+## Moving data to a different world (`/export`, `/import`)
+
+1. In the **old** world, as MADHUP: `/export`. Exporting never changes the
+   world. Choose **Give me Book & Quills** (about 4 books per 500 players;
+   bigger data simply gives more books).
+2. Get the books to the other world:
+   - **Same device / shared world:** carry them in your inventory.
+   - **Different device:** put the books in a chest, place a **Structure
+     Block** (Export mode), box only the chest and press **Export**. That
+     saves a `.mcstructure` file. In the new world: Structure Block, Load
+     mode, **Import** that file, Load. *(Whether Education offers the Export
+     button depends on the device; this route was not tested by us.)*
+   - **Copy & paste:** the *copy boxes* route shows 100-character parts.
+     Paste them in `/import -> Paste code`, in any order, over several
+     sessions. Or paste many parts into Book & Quill pages.
+3. In the **new** world, as MADHUP, hold the books or stand within 6 blocks
+   of the chest: `/import`. Check the preview, pick how conflicts are handled
+   (**keep this world's data** is the default), tick the confirmation.
+4. Undo: `/import` -> **Undo last import** restores the backup made just
+   before it (and the old server settings if they were imported).
+
+**Sizes and limits (measured in the tests):**
+- About 87 characters per player after compression.
+- 500 players: 44 KB of code, 4 books or 575 copy boxes.
+- A Book & Quill holds 50 pages of 256 characters, and copy boxes hold 100
+  characters (a game limit).
+- Every part has its own checksum. A cut-off or mistyped part is rejected and
+  listed as missing, never imported damaged.
+
+**How players are matched:**
+- By **name**, because player ids differ between worlds.
+- Someone the new world has never seen gets their profile now, and it
+  attaches to them when they join.
+- A player who played in both worlds is a *conflict*: kept, replaced, or
+  higher Elo wins, as you chose.
+- Playtime always becomes the larger of the two values, never the sum, so
+  repeating an import cannot inflate it.
+
 # Upgrading to V2.2: what happens to player data
 
 **Short version:** install V2.2 over V2.1 (or V2) and keep using the same
