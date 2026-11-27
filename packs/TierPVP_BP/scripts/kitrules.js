@@ -6,13 +6,20 @@
 //     restored when the Trapper's life in that arena ends (death, /spawn,
 //     disconnect, combat log, server restart).
 //   * Water / lava bucket rules.
+//   * V2.2: Trapper blueprint repair. Pistons, observers and lava + water
+//     (cobblestone / obsidian) change blocks without any player event, so
+//     the journal alone can't see them. When a Trapper's life ends in an
+//     FFA arena (which is never rebuilt), the area around everything they
+//     touched is compared with the map's own build plan and every block that
+//     differs is put back. This is what makes pistons / observers safe in FFA.
 //  Stable @minecraft/server APIs only (Education 26.32, no experiments).
 // =============================================================================
 import { world, system, Player, BlockPermutation, EquipmentSlot } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit, animalById } from "./kits.js";
-import { arenaById, innerBounds, onArenaRebuild } from "./arenas.js";
+import { arenaById, innerBounds, onArenaRebuild, arenaPlan } from "./arenas.js";
+import { blueprintRegion, specId, sameBlockFamily, padBox, inBox, growBox } from "./blueprint.js";
 import { onArenaExit } from "./hooks.js";
 import { key, now, dim, isValid, playerById } from "./util.js";
 import { elytraDurabilityLeft } from "./kitapply.js";
@@ -261,8 +268,193 @@ export function journalChange(ownerId, arenaId, loc, perm) {
     journal.set(k, j);
   }
   if (!j.o.includes(ownerId)) j.o.push(ownerId);
+  noteZone(ownerId, arenaId, loc);
   journalDirty = true;
 }
+
+// =============================================================================
+//  Trapper zones + blueprint repair (V2.2)
+// =============================================================================
+/**
+ * Bounding box of everything one Trapper changed in one arena this life.
+ * `pp` = they activated a piston (bigger repair padding).
+ * @type {Map<string, {o:string, a:string, min:{x:number,y:number,z:number}, max:{x:number,y:number,z:number}, pp?:boolean}>}
+ */
+const zones = new Map();
+/** Repairs waiting to run / running: {a, min, max} (already padded + clipped). */
+const repairQueue = [];
+let repairRunning = false;
+let repairRetryTick = 0;
+
+function zoneKey(ownerId, arenaId) {
+  return `${ownerId}|${arenaId}`;
+}
+
+function noteZone(ownerId, arenaId, loc) {
+  const zk = zoneKey(ownerId, arenaId);
+  const z = zones.get(zk);
+  if (z) growBox(z, loc.x, loc.y, loc.z);
+  else zones.set(zk, { o: ownerId, a: arenaId, ...growBox(undefined, loc.x, loc.y, loc.z) });
+}
+
+/** Repair padding for a zone: liquids flow ~7, pistons reach 13 (+13 chained). */
+function zonePad(z) {
+  return z.pp ? K.trapperRepairPistonPad : K.trapperRepairPad;
+}
+
+/** The box a zone's repair covers (padded, clipped to the arena's sealed interior). */
+export function repairBoxFor(z, arena) {
+  return padBox(z, zonePad(z), innerBounds(arena));
+}
+
+/** Queue a blueprint repair for one ended Trapper life. */
+function queueRepair(z) {
+  const arena = arenaById(z.a);
+  if (!arena) return;
+  const box = repairBoxFor(z, arena);
+  if (!box) return;
+  repairQueue.push({ a: z.a, min: box.min, max: box.max });
+  journalDirty = true;
+}
+
+/** Cells another LIVE Trapper's traps may occupy (repaired when they die instead). */
+function liveZonesIn(arenaId) {
+  const out = [];
+  for (const z of zones.values()) {
+    if (z.a !== arenaId) continue;
+    const arena = arenaById(z.a);
+    const box = arena && repairBoxFor(z, arena);
+    if (box) out.push(box);
+  }
+  return out;
+}
+
+function matchesSpec(block, spec) {
+  if (!sameBlockFamily(block.typeId, specId(spec))) return false;
+  if (typeof spec === "string" || !spec.states) return true;
+  try {
+    for (const [k, v] of Object.entries(spec.states)) if (block.permutation.getState(k) !== v) return false;
+  } catch {}
+  return true;
+}
+
+function permOf(spec) {
+  try {
+    return typeof spec === "string" ? BlockPermutation.resolve(spec) : BlockPermutation.resolve(spec.id, spec.states ?? {});
+  } catch {
+    return BlockPermutation.resolve(specId(spec));
+  }
+}
+
+/**
+ * Compare one box with the arena's build plan and put back every block that
+ * differs. Generator for system.runJob (spread over ticks, never a spike).
+ * Skips positions a live Trapper is still keeping. Returns via `done`.
+ */
+function* repairJob(r, done) {
+  const arena = arenaById(r.a);
+  if (!arena || arena.building) return done(true, 0);
+  const d = dim();
+  if (!d.isChunkLoaded(r.min) || !d.isChunkLoaded(r.max) || !d.isChunkLoaded({ x: r.min.x, y: r.min.y, z: r.max.z }) || !d.isChunkLoaded({ x: r.max.x, y: r.min.y, z: r.min.z })) return done(false, 0);
+  const bp = blueprintRegion(arenaPlan(arena), r.min, r.max);
+  yield;
+  let live = liveZonesIn(r.a);
+  const changed = new Set();
+  let n = 0;
+  for (let y = r.min.y; y <= r.max.y; y++) {
+    for (let z = r.min.z; z <= r.max.z; z++) {
+      for (let x = r.min.x; x <= r.max.x; x++) {
+        if (++n % 400 === 0) {
+          yield;
+          live = liveZonesIn(r.a); // a Trapper may have started building meanwhile
+        }
+        const spec = bp.at(x, y, z);
+        if (spec === undefined) continue; // the plan never touches this cell
+        const k = key(x, y, z);
+        if (trapperKeeps(k)) continue;
+        if (live.some((b) => inBox(b, x, y, z))) continue;
+        let block;
+        try {
+          block = d.getBlock({ x, y, z });
+        } catch {
+          block = undefined;
+        }
+        if (!block) {
+          // Chunk unloaded meanwhile: stop; the whole box is retried later
+          // (repairs are idempotent: matching blocks are left alone).
+          unstickPlayers(r.a, changed);
+          return done(false, changed.size);
+        }
+        if (matchesSpec(block, spec)) continue;
+        try {
+          d.setBlockPermutation({ x, y, z }, permOf(spec));
+          changed.add(k);
+        } catch {}
+      }
+    }
+  }
+  unstickPlayers(r.a, changed);
+  return done(true, changed.size);
+}
+
+function pumpRepairs() {
+  if (repairRunning || repairQueue.length === 0 || system.currentTick < repairRetryTick) return;
+  const r = repairQueue[0];
+  repairRunning = true;
+  let reported = false;
+  const finish = (finished, count) => {
+    if (reported) return;
+    reported = true;
+    onRepairDone(r, finished, count);
+  };
+  function* guarded() {
+    try {
+      yield* repairJob(r, finish);
+    } catch (e) {
+      console.warn(`[TierPvP] Trapper repair failed in ${r.a}: ${e}`);
+      finish(false, 0);
+    }
+  }
+  system.runJob(guarded());
+}
+
+function onRepairDone(r, finished, count) {
+  repairRunning = false;
+  const i = repairQueue.indexOf(r);
+  if (finished) {
+    if (i >= 0) repairQueue.splice(i, 1);
+    if (count) console.log(`[TierPvP] Trapper repair: ${count} block(s) restored in ${r.a}`);
+  } else {
+    // Chunk not loaded (nobody nearby) or an error: move it to the back, retry later.
+    if (i >= 0) repairQueue.push(...repairQueue.splice(i, 1));
+    repairRetryTick = system.currentTick + 100;
+  }
+  journalDirty = true;
+}
+system.runInterval(pumpRepairs, 5);
+
+/** Pending repairs (admin / tests). */
+export function pendingRepairs() {
+  return repairQueue.length;
+}
+
+// Pistons (incl. sticky) move blocks without any break / place event: mark the
+// owner's zone so its repair gets the bigger piston padding. Observers and
+// other redstone only change their own block state, which the journal and the
+// repair already cover.
+world.afterEvents.pistonActivate.subscribe((ev) => {
+  try {
+    const j = journal.get(key(ev.block.x, ev.block.y, ev.block.z));
+    if (!j) return;
+    for (const o of j.o) {
+      const z = zones.get(zoneKey(o, j.a));
+      if (z && !z.pp) {
+        z.pp = true;
+        journalDirty = true;
+      }
+    }
+  } catch {}
+});
 
 function restoreEntry(k, j) {
   const d = dim();
@@ -324,6 +516,16 @@ export function releaseTrapper(ownerId, arenaId) {
     journalDirty = true;
     unstickPlayers(arenaId, restored);
   }
+  // V2.2: FFA arenas are never rebuilt, so repair what the journal can't see
+  // (piston moves, lava/water cobblestone, observer clocks...). Duel and
+  // practice arenas are rebuilt from the plan after the match anyway.
+  const zk = zoneKey(ownerId, arenaId);
+  const z = zones.get(zk);
+  if (z) {
+    zones.delete(zk);
+    journalDirty = true;
+    if (arenaId.startsWith("ffa_")) queueRepair(z);
+  }
   return restored.size;
 }
 
@@ -331,6 +533,8 @@ export function releaseTrapper(ownerId, arenaId) {
 function forgetArena(arenaId) {
   for (const [k, j] of journal) if (j.a === arenaId) journal.delete(k);
   for (const [k, j] of pendingRestore) if (j.a === arenaId) pendingRestore.delete(k);
+  for (const [zk, z] of zones) if (z.a === arenaId) zones.delete(zk);
+  for (let i = repairQueue.length - 1; i >= 0; i--) if (repairQueue[i].a === arenaId) repairQueue.splice(i, 1);
   journalDirty = true;
 }
 onArenaRebuild(forgetArena);
@@ -358,6 +562,9 @@ function saveJournal() {
     chunks.forEach((c, i) => world.setDynamicProperty(`${JOURNAL_KEY}:${i}`, c));
     for (let i = chunks.length; i < old; i++) world.setDynamicProperty(`${JOURNAL_KEY}:${i}`, undefined);
     world.setDynamicProperty(`${JOURNAL_KEY}:n`, chunks.length);
+    // Zones + queued repairs (small: one box per Trapper life).
+    const zr = JSON.stringify({ z: [...zones.values()], r: repairQueue });
+    world.setDynamicProperty(`${JOURNAL_KEY}:zr`, zr.length < 30000 ? zr : JSON.stringify({ z: [], r: repairQueue.slice(0, 200) }));
   } catch (e) {
     console.warn(`[TierPvP] trapper journal save failed: ${e}`);
   }
@@ -380,6 +587,16 @@ export function restoreSavedJournal() {
       }
     }
     if (count) console.log(`[TierPvP] restoring ${count} Trapper block(s) left over from the last session`);
+    // V2.2: every Trapper life from the last session has ended -> repair
+    // their zones too (any arena kind: a duel / practice arena that was
+    // mid-match at shutdown is not necessarily rebuilt).
+    const zr = world.getDynamicProperty(`${JOURNAL_KEY}:zr`);
+    if (typeof zr === "string") {
+      const saved = JSON.parse(zr);
+      for (const r of saved.r ?? []) if (r?.a && r.min && r.max) repairQueue.push(r);
+      for (const z of saved.z ?? []) if (z?.a && z.min && z.max) queueRepair(z);
+      if (repairQueue.length) console.log(`[TierPvP] ${repairQueue.length} Trapper area repair(s) queued from the last session`);
+    }
     journalDirty = true;
   } catch (e) {
     console.warn(`[TierPvP] trapper journal load failed: ${e}`);

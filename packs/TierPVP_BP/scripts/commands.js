@@ -9,18 +9,18 @@ import { world, system, Player, CommandPermissionLevel, CustomCommandParamType, 
 import { KIT_IDS, FFA_KITS, getKit } from "./kits.js";
 import { MAP_IDS } from "./maps.js";
 import { session } from "./state.js";
-import { msg, isAdmin, playerByName, sound } from "./util.js";
-import { sendToLobby } from "./lobby.js";
+import { msg, isAdmin, sound } from "./util.js";
+import { sendToLobby, toggleHud } from "./lobby.js";
 import { joinFfa, isTagged } from "./ffa.js";
 import { sendRequest, acceptRequest, denyRequest, joinQueue, leaveQueue, forfeit } from "./duels.js";
 import { duelMenu, ffaMenu, challengeMenu, showProfileOf, profileMenu, tierLadderForm, pickKit, practiceMenu } from "./ui.js";
 import { leavePractice } from "./practice.js";
 import { toggleAfk, leaveAfk } from "./afk.js";
-import { adminPanel, canAdmin } from "./admin.js";
+import { adminPanel, canAdmin, pickProfile, confirmEloEdit, confirmReset } from "./admin.js";
 import { playtimeSeconds, playtimeOfName } from "./playtime.js";
 import { fmtDurationLong } from "./format.js";
 import { displayBadge } from "./titles.js";
-import { profileOf, save, resetProfile, topByElo, topByKit } from "./data.js";
+import { profileOf, save, topByElo, topByKit } from "./data.js";
 import { tierOf, kitTierOf, tierBadge } from "./tiers.js";
 import { setupWorld } from "./setup.js";
 import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
@@ -47,7 +47,8 @@ function playerCmd(fn) {
     if (!(src instanceof Player)) return fail("Only players can use this command.");
     system.run(() => {
       try {
-        fn(src, ...args);
+        const r = fn(src, ...args);
+        if (r && typeof r.catch === "function") r.catch((e) => console.warn(`[TierPvP] command error: ${e}`));
       } catch (e) {
         console.warn(`[TierPvP] command error: ${e}`);
       }
@@ -128,6 +129,13 @@ export function registerCommands(reg) {
     def("afk", "Go to (or leave) the protected AFK garden. Not usable in combat."),
     playerCmd((player) => toggleAfk(player))
   );
+  reg.registerCommand(
+    def("hud", "Show or hide your stats bar (rank, Elo, K/D) at the top of the screen. Saved for you."),
+    playerCmd((player) => {
+      const on = toggleHud(player);
+      msg(player, `§7Stats HUD ${on ? "§aon" : "§coff"}§7.`);
+    })
+  );
 
   reg.registerCommand(
     def("stats", "Show your (or another player's) profile.", { opt: [P("player", CustomCommandParamType.String)] }),
@@ -188,33 +196,34 @@ export function registerCommands(reg) {
     })
   );
 
+  // Admin Elo commands (V2.2): MADHUP only (checked server-side), work on
+  // saved profiles so the player may be offline, always confirm first.
+  // Names with spaces need quotes: /setelo "Some Name" 1200
   reg.registerCommand(
-    def("setelo", "[Admin] Set a player's overall Elo.", { perm: admin, req: [P("player", CustomCommandParamType.String, false), P("elo", CustomCommandParamType.Integer, false)] }),
-    playerCmd((player, name, elo) => {
-      if (!isAdmin(player)) return msg(player, "§cAdmins only.");
-      const target = playerByName(name);
-      if (!target) return msg(player, `§c${name} is not online.`);
-      const p = profileOf(target);
-      p.elo = Math.max(0, elo);
-      p.peak = Math.max(p.peak, p.elo);
-      p.placed = true;
-      save(p);
-      updateNameTag(target);
-      requestLeaderboardRefresh();
-      msg(player, `§aSet ${target.name}'s Elo to ${p.elo}.`);
+    def("setelo", "[Admin] Set a player's overall Elo (online or offline). Asks for confirmation.", { req: [P("player", CustomCommandParamType.String, false), P("elo", CustomCommandParamType.Integer, false)] }),
+    playerCmd(async (player, name, elo) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can change Elo.");
+      const id = await pickProfile(player, name);
+      if (id) await confirmEloEdit(player, id, "set", elo, undefined);
     })
   );
 
   reg.registerCommand(
-    def("resetstats", "[Admin] Reset a player's stats.", { perm: admin, req: [P("player", CustomCommandParamType.String, false)] }),
-    playerCmd((player, name) => {
-      if (!isAdmin(player)) return msg(player, "§cAdmins only.");
-      const target = playerByName(name);
-      if (!target) return msg(player, `§c${name} is not online.`);
-      resetProfile(profileOf(target));
-      updateNameTag(target);
-      requestLeaderboardRefresh();
-      msg(player, `§aReset ${target.name}'s stats.`);
+    def("addelo", "[Admin] Add to (or, with a negative number, subtract from) a player's overall Elo. Asks for confirmation.", { req: [P("player", CustomCommandParamType.String, false), P("amount", CustomCommandParamType.Integer, false)] }),
+    playerCmd(async (player, name, amount) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can change Elo.");
+      if (!amount) return msg(player, "§cThe amount must not be 0. Use a negative number to subtract, e.g. /addelo Steve -50");
+      const id = await pickProfile(player, name);
+      if (id) await confirmEloEdit(player, id, amount < 0 ? "sub" : "add", Math.abs(amount), undefined);
+    })
+  );
+
+  reg.registerCommand(
+    def("resetstats", "[Admin] Reset a player's stats (online or offline; playtime is kept). Asks for confirmation.", { req: [P("player", CustomCommandParamType.String, false)] }),
+    playerCmd(async (player, name) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can reset stats.");
+      const id = await pickProfile(player, name);
+      if (id) await confirmReset(player, id);
     })
   );
 

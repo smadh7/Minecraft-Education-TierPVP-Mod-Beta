@@ -143,6 +143,7 @@ export const LOBBY_ITEMS = {
   practice: { slot: 3, id: "minecraft:netherite_sword", name: "§d§lPractice vs AI §r§7(use)" },
   profile: { slot: 4, id: "minecraft:nether_star", name: "§6§lProfile & Leaderboards §r§7(use)" },
   afk: { slot: 5, id: "minecraft:cherry_sapling", name: "§d§lAFK Garden §r§7(use)" },
+  hud: { slot: 6, id: "minecraft:spyglass", name: "§b§lStats HUD on/off §r§7(use)" },
   leave: { slot: 7, id: "minecraft:red_dye", name: "§c§lLeave Queue §r§7(use)" },
   help: { slot: 8, id: "minecraft:book", name: "§f§lHelp & Settings §r§7(use)" },
 };
@@ -152,6 +153,78 @@ export function lobbyActionFor(itemStack) {
   if (!itemStack?.nameTag) return undefined;
   for (const [action, def] of Object.entries(LOBBY_ITEMS)) if (def.name === itemStack.nameTag && def.id === itemStack.typeId) return action;
   return undefined;
+}
+
+/**
+ * Items that exist only during a fight. Trapper / water kits empty and refill
+ * buckets, so every bucket form is listed. Used by the lobby inventory guard.
+ */
+export const TEMP_FIGHT_ITEMS = [
+  "minecraft:lava_bucket",
+  "minecraft:water_bucket",
+  "minecraft:powder_snow_bucket",
+  "minecraft:bucket",
+  "minecraft:cobblestone",
+  "minecraft:obsidian",
+  "minecraft:web",
+  "minecraft:sticky_piston",
+  "minecraft:piston",
+  "minecraft:observer",
+];
+
+/** AFK garden "leave" clock (kept in sync with afk.js AFK_LEAVE_ITEM). */
+const AFK_ITEM = { id: "minecraft:clock", name: "§e§lLeave AFK §r§7(use)" };
+
+/**
+ * May this item be in the inventory of a player in `mode`? Lobby: only the
+ * lobby hotbar items. AFK: only the leave clock. Anything else (a kit item
+ * that survived a death / logout, e.g. the Trapper's lava bucket) is removed.
+ */
+export function isAllowedOutsideFight(item, mode) {
+  if (!item) return true;
+  if (mode === "afk") return item.typeId === AFK_ITEM.id && item.nameTag === AFK_ITEM.name;
+  return lobbyActionFor(item) !== undefined;
+}
+
+/**
+ * V2.2 lobby inventory guard (Trapper lava-bucket bug). Every death /
+ * logout / forfeit path already resets the inventory, but Bedrock can hand
+ * an item back a few ticks AFTER the respawn (keepInventory restore, a
+ * bucket use still in flight, the cursor slot). So players in the lobby or
+ * AFK garden are re-checked shortly after arriving and then every second, and
+ * anything that isn't a lobby item is deleted. Returns how many stacks were
+ * removed. Admins in Creative are left alone.
+ */
+export function purgeFightItems(player, deep = false) {
+  let removed = 0;
+  try {
+    if (player.hasTag("tpvp_admin") && player.getGameMode() === GameMode.Creative) return 0;
+    const mode = session(player).mode;
+    if (mode !== "lobby" && mode !== "afk") return 0;
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (inv) {
+      for (let i = 0; i < inv.size; i++) {
+        const it = inv.getItem(i);
+        if (it && !isAllowedOutsideFight(it, mode)) {
+          inv.setItem(i, undefined);
+          removed++;
+        }
+      }
+    }
+    const eq = player.getComponent("minecraft:equippable");
+    if (eq) {
+      for (const slot of [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet, EquipmentSlot.Offhand]) {
+        if (eq.getEquipment(slot)) {
+          eq.setEquipment(slot, undefined);
+          removed++;
+        }
+      }
+    }
+    // deep (right after arriving): also the cursor slot / anything the
+    // container API can't see, cleared by id with /clear.
+    if (deep) for (const id of TEMP_FIGHT_ITEMS) if (cmd(`clear @s ${id.replace("minecraft:", "")}`, player)) removed++;
+  } catch {}
+  return removed;
 }
 
 export function giveLobbyItems(player) {

@@ -129,11 +129,11 @@ test("Animal kits: separate page, plain diamond + sword, non-boss eggs that exis
   assert.ok(k.rules.animal);
 });
 
-test("Trapper: building + redstone + traps; pistons only where the arena is rebuilt", () => {
+test("Trapper: building + redstone + traps (V2.2: pistons/observers in every mode)", () => {
   const t = getKit("trapper");
   const ids = t.items.map((i) => i.id);
   for (const id of ["redstone", "tripwire_hook", "stone_pressure_plate", "web", "cobblestone", "diamond_pickaxe", "lava_bucket"]) assert.ok(ids.includes(`minecraft:${id}`), `trapper needs ${id}`);
-  for (const i of t.items.filter((i) => /piston|observer/.test(i.id))) assert.deepEqual(i.modes, ["duel", "practice"]);
+  for (const i of t.items.filter((i) => /piston|observer/.test(i.id))) assert.equal(i.modes, undefined, `${i.id} must not be mode-limited since V2.2`);
   assert.ok(t.rules.trapper && t.rules.build);
   assert.ok(CONFIG.kits.trapperMaxBlocks > 0);
 });

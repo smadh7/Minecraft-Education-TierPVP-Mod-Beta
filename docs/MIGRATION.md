@@ -1,3 +1,67 @@
+# Upgrading to V2.2: what happens to player data
+
+**Short version:** install V2.2 over V2.1 (or V2) and keep using the same
+world. Nothing is reset. Elo, per-kit ratings, kills, deaths, wins, losses,
+streaks, tiers, placement, practice record, settings and playtime all carry
+over unchanged. Before V2.2 changes anything it saves a full copy of every
+profile inside the world (`pre_v2_2`).
+
+## How to update
+
+1. Download `TierPVP-v2.2.0.mcaddon` from the release and double-click it.
+2. Open the **same world**. The packs keep their UUIDs (version 2.2.0), so
+   Minecraft Education upgrades them in place. If the world still lists the
+   2.1.0 packs, remove them and add 2.2.0 under *Behavior Packs* and
+   *Resource Packs* (the resource pack is needed: it moves the stats bar).
+   No experiments are needed.
+3. Join the world. On the first start V2.2:
+   - writes the backup `pre_v2_2` (once per world; the profiles exactly as
+     V2.1 stored them);
+   - adds `settings.hud = true` (stats bar on) to profiles that don't have it
+     yet. Nothing else in a profile is touched;
+   - **updates the spawn lobby in place** (`lobbyVersion` 2 → 3). Only the
+     changed parts are re-placed: the leaderboard, FFA, kits and rules
+     boards (lowered) and the podium stage, about 1,800 blocks, with no
+     full clear, so the floor stays solid and nobody standing in the lobby
+     falls. Checked offline: applying the update to a V2.1 lobby gives exactly
+     the new lobby, block for block (564 blocks differ; 0 mismatches). If the
+     update can't run, it falls back to the normal full lobby rebuild.
+     Arenas and the AFK garden are **not** rebuilt. Holograms and NPCs are
+     entities and move to their new places by themselves; the podium
+     mannequins are spawned afterwards.
+4. The content log shows lines like:
+   - `[TierPvP] backed up N player profiles before the V2.2 update`
+   - `[TierPvP] updated N profile(s) to schema 2 + V2.2 defaults (all stats kept)`
+
+## What V2.2 changes in storage
+
+| Key | Change |
+|---|---|
+| `tpvp:p:<playerId>` | Adds `settings.hud` (boolean) if missing, and `seenV22` after the one-time welcome note. A player who turns the bar off keeps that choice; later starts never reset it. **No field is deleted, renamed or lowered.** Schema stays 2 |
+| `tpvp:t:<playerId>` (playtime) | **Never touched** |
+| `tpvp:bak:pre_v2_2:*` | **New** backup, written once |
+| `tpvp:adminlog` | **New**: the last 50 admin Elo edits / resets (who, whom, before → after) |
+| `tpvp:trapj:zr` | **New**: Trapper repair areas + queued repairs (so a restart finishes them) |
+| `tpvp:arenas` | Lobby version 3 is recorded after the one-time lobby update |
+
+The V2.2 step (`applyV22Defaults` in `scripts/migrate.js`) is **idempotent**:
+a second run changes nothing (unit-tested), and it also runs on profiles
+restored from a backup. Restoring `pre_v2_2` from */admin → Data & barriers*
+gives back the exact V2.1 data (the current data is saved as
+`before_restore` first).
+
+## Tested
+
+- `tests/migration-e2e.test.mjs`: V2-shaped storage → load → every value kept,
+  `settings` only gains `hud: true`, a `hints: false` choice is kept,
+  `pre_v2_2` equals the stored JSON, playtime untouched.
+- `tests/v22.test.mjs`: idempotency of the V2.2 defaults; an "off" choice is
+  never reset.
+- **Not tested** in a real Minecraft Education 26.32 world with real player
+  data. Before updating a busy server, *Export World* as an extra backup.
+
+---
+
 # Upgrading from V2 (or V1) to V2.1: what happens to player data
 
 **Short version:** install V2.1 over V2 and keep using the same world. Nobody

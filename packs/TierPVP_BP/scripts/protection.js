@@ -23,7 +23,7 @@ import { isTrapper, trapperMayEdit, journalChange, trapperKeeps, BUCKETS, bucket
 import { isAfkLeaveItem, leaveAfk } from "./afk.js";
 import { key, now, dim, isValid, msg } from "./util.js";
 import { lobbyActionFor } from "./kitapply.js";
-import { openLobbyMenu } from "./ui.js";
+import { openLobbyMenu, showProfileOf } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 
@@ -291,6 +291,16 @@ world.beforeEvents.itemUse.subscribe((ev) => {
 function useNpc(player, npc) {
   try {
     if (npc.typeId !== "tpvp:lobby_npc") return;
+    // V2.2 podium mannequins: show the profile of the player standing there.
+    const podium = npc.getDynamicProperty("tpvp:podium");
+    if (typeof podium === "string") {
+      const s = session(player);
+      if (!podium || s.mode !== "lobby" || now() - s.lastMenuTick < 10) return;
+      s.lastMenuTick = now();
+      player.playSound("random.click", { pitch: 1.2 });
+      system.run(() => showProfileOf(player, podium));
+      return;
+    }
     const action = npc.getDynamicProperty("tpvp:action");
     if (typeof action !== "string") return;
     const s = session(player);

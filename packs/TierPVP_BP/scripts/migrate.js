@@ -69,6 +69,26 @@ export function migrateProfile(raw, eloCfg) {
 }
 
 /**
+ * V2.2 additive defaults (no schema bump, nothing is ever removed or
+ * changed): adds `settings.hud` (stats HUD on) where it is missing.
+ * Idempotent: a second run changes nothing.
+ * @returns {boolean} whether anything was added
+ */
+export function applyV22Defaults(p) {
+  if (!p || typeof p !== "object") return false;
+  let changed = false;
+  if (!p.settings || typeof p.settings !== "object") {
+    p.settings = { hints: true };
+    changed = true;
+  }
+  if (typeof p.settings.hud !== "boolean") {
+    p.settings.hud = true;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
  * Split a list of JSON strings into chunks that each fit in one dynamic
  * property (limit 32 767 chars; we stay well under it).
  * @param {string[]} items

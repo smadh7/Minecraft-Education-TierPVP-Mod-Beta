@@ -6,6 +6,7 @@
 //  No Beta APIs / experiments, no graphics.pbr.
 // =============================================================================
 import { world, system, InputPermissionCategory } from "@minecraft/server";
+import { giveLobbyItems, purgeFightItems } from "./kitapply.js";
 import { registerCommands } from "./commands.js";
 import { initArenaState, isLobbyBuilt, inLobby } from "./arenas.js";
 import { session, dropSession } from "./state.js";
@@ -70,6 +71,14 @@ function onJoin(player, reload = false) {
     player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
   } catch {}
   if (isLobbyBuilt() || inLobby(player.location)) sendToLobby(player, true);
+  else {
+    // V2.2: the lobby is still (re)building (first run / lobby update): they
+    // are moved to spawn when it is done, but their inventory is cleaned
+    // NOW, so nothing from a fight before the restart (a Trapper's lava
+    // bucket...) survives a disconnect / restart.
+    giveLobbyItems(player);
+    system.runTimeout(() => purgeFightItems(player, true), 20);
+  }
   updateNameTag(player);
   if (!reload) {
     const t = tierOf(p);
@@ -79,6 +88,11 @@ function onJoin(player, reload = false) {
       p.seenV21 = true;
       save(p);
       msg(player, "§6TierPvP V2.1: §7the tier ladder moved down (LT5 now starts at §f900§7). All your stats were kept - nobody lost a tier.");
+    }
+    if (!p.seenV22) {
+      p.seenV22 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.2: §7your stats bar is now at the §ftop§7 of the screen. Hide/show it with the §bspyglass§7, §e/hud§7 or Help & Settings.");
     }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");

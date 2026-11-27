@@ -12,8 +12,10 @@ import { ActionFormData, ModalFormData, MessageFormData } from "@minecraft/serve
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { showForm, msg, sound, kd, playerById, teleport } from "./util.js";
-import { allProfiles, findProfileByName, profileOf, save, resetProfile, topByElo, topByKills, backupInfo, writeBackup, restoreBackup } from "./data.js";
-import { TIERS, tierOf, tierBadge, tierLabel } from "./tiers.js";
+import { allProfiles, profileOf, save, resetProfile, topByElo, topByKills, backupInfo, writeBackup, restoreBackup, kitStats } from "./data.js";
+import { matchProfiles, parseAmount, computeElo, applyElo, describeEdit, OP_LABEL, ELO_MAX } from "./eloedit.js";
+import { ALL_KITS, getKit } from "./kits.js";
+import { TIERS, tierOf, kitTierOf, tierBadge, tierLabel } from "./tiers.js";
 import { isAdminName, displayBadge, adminBadge } from "./titles.js";
 import { settings, updateSettings } from "./settings.js";
 import { playtimeSeconds, setPlaytime, topByPlaytime, flushAll } from "./playtime.js";
@@ -25,7 +27,7 @@ import { ffaCount } from "./ffa.js";
 import { MAP_IDS } from "./maps.js";
 import { setupWorld, setupRunning } from "./setup.js";
 import { anyBuilding, ALL_ARENAS, AFK_ARENA, verifyArena } from "./arenas.js";
-import { sendToLobby, updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
+import { sendToLobby, updateNameTag, requestLeaderboardRefresh, refreshLeaderboardsNow } from "./lobby.js";
 
 const startedMs = Date.now();
 
@@ -64,7 +66,8 @@ export async function adminPanel(player) {
     .button("§0Rebuild arenas\n§8Lobby, FFA, duel and practice maps", "textures/items/iron_pickaxe")
     .button("§0Server stats", "textures/items/clock_item")
     .button(`§0Build mode: ${player.hasTag("tpvp_admin") ? "§2ON" : "§4OFF"}\n§8Bypass spawn protection`, "textures/items/brick")
-    .button("§0Data & barriers\n§8Backups, restore, verify arena walls", "textures/items/book_writable");
+    .button("§0Data & barriers\n§8Backups, restore, verify arena walls", "textures/items/book_writable")
+    .button("§0Edit Elo\n§8Any player, online or offline", "textures/items/emerald");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -86,6 +89,8 @@ export async function adminPanel(player) {
       return toggleBuildMode(player);
     case 8:
       return dataMenu(player);
+    case 9:
+      return eloSearch(player);
   }
 }
 
@@ -109,13 +114,9 @@ async function playersMenu(player) {
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return back(player);
   if (res.selection === 0) {
-    const f = new ModalFormData().title("§lFind player").textField("Name (or the start of it)", "MADHUP");
-    const r = await showForm(player, f);
-    if (!r || r.canceled || !guard(player)) return;
-    const name = String(r.formValues?.[0] ?? "").trim();
-    const p = name ? findProfileByName(name) : undefined;
-    if (!p) return msg(player, `§cNo profile found for '${name}'.`);
-    return playerActions(player, p.id);
+    const id = await searchPlayer(player);
+    if (id) return playerActions(player, id);
+    return;
   }
   const p = shown[res.selection - 1];
   if (p) return playerActions(player, p.id);
@@ -148,7 +149,7 @@ async function playerActions(player, id) {
   const form = new ActionFormData()
     .title(`§l${p.name}`)
     .body(profileSummary(p))
-    .button("§0Set Elo", "textures/items/emerald")
+    .button("§0Edit Elo\n§8Set exact, add or subtract (overall or a kit)", "textures/items/emerald")
     .button("§0Set tier\n§8Sets Elo to the tier's minimum", "textures/items/diamond")
     .button("§0Set playtime", "textures/items/clock_item")
     .button("§cReset stats\n§8Elo, tiers, kills (not playtime)", "textures/items/dye_powder_red");
@@ -166,12 +167,7 @@ async function playerActions(player, id) {
   if (!p) return;
 
   if (action === "elo") {
-    const f = new ModalFormData().title(`§lElo: ${p.name}`).textField(`Current: ${p.elo}. New overall Elo (0-5000):`, String(p.elo), { defaultValue: String(p.elo) });
-    const r = await showForm(player, f);
-    if (!r || r.canceled || !guard(player)) return;
-    const v = Math.round(Number(r.formValues?.[0]));
-    if (!Number.isFinite(v) || v < 0 || v > 5000) return msg(player, "§cEnter a number from 0 to 5000.");
-    setElo(player, id, v);
+    return editEloForm(player, id);
   } else if (action === "tier") {
     const options = ["Unranked", ...[...TIERS].reverse().map((t) => `${t.id} - ${t.title} (${t.min})`)];
     const f = new ModalFormData().title(`§lTier: ${p.name}`).dropdown(`Current: ${tierOf(p).id}`, options, { defaultValueIndex: tierOf(p).rank });
@@ -179,7 +175,7 @@ async function playerActions(player, id) {
     if (!r || r.canceled || !guard(player)) return;
     const idx = Number(r.formValues?.[0] ?? 0);
     const elo = idx === 0 ? Math.min(p.elo, TIERS[TIERS.length - 1].min - 1, CONFIG.elo.start) : [...TIERS].reverse()[idx - 1].min;
-    setElo(player, id, Math.max(0, elo));
+    return confirmEloEdit(player, id, "set", Math.max(0, elo), undefined);
   } else if (action === "playtime") {
     const cur = playtimeSeconds(id);
     const f = new ModalFormData()
@@ -195,17 +191,7 @@ async function playerActions(player, id) {
     msg(player, `§aSet ${p.name}'s playtime to ${fmtDuration(playtimeSeconds(id))}.`);
     requestLeaderboardRefresh();
   } else if (action === "reset") {
-    const c = await showForm(player, new MessageFormData().title("§lReset stats?").body(`§fReset §e${p.name}§f's Elo, tiers, kills, deaths and duel record?\n§7Playtime and practice record are kept.`).button1("§cReset").button2("§0Cancel"));
-    if (!c || c.canceled || c.selection !== 0 || !guard(player)) return;
-    resetProfile(p);
-    const t = playerById(id);
-    if (t) {
-      updateNameTag(t);
-      msg(t, "§eYour stats were reset by an admin.");
-    }
-    requestLeaderboardRefresh();
-    msg(player, `§aReset ${p.name}'s stats.`);
-    console.log(`[TierPvP] admin ${player.name} reset ${p.name}`);
+    return confirmReset(player, id);
   } else if (action === "lobby") {
     const t = playerById(id);
     if (t) sendPlayerHome(t);
@@ -218,22 +204,189 @@ async function playerActions(player, id) {
   } else if (action === "back") return playersMenu(player);
 }
 
-function setElo(admin, id, elo) {
+// ---------------------------------------------------------------------------
+//  Elo editing (V2.2): works on saved profiles, so offline players too.
+//  Flow: search -> choose rating + set/add/subtract + amount -> confirm.
+//  Permission is re-checked after every form, and the change is computed
+//  again from the profile's CURRENT value at confirm time.
+// ---------------------------------------------------------------------------
+const EDIT_LOG_KEY = `${CONFIG.ns}:adminlog`;
+const EDIT_LOG_MAX = 50;
+
+/** Recent admin Elo edits (newest first). */
+export function recentEdits() {
+  try {
+    const raw = world.getDynamicProperty(EDIT_LOG_KEY);
+    return typeof raw === "string" ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function logEdit(entry) {
+  try {
+    const list = [entry, ...recentEdits()].slice(0, EDIT_LOG_MAX);
+    world.setDynamicProperty(EDIT_LOG_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+/**
+ * Ask for a name and resolve it to ONE profile id (a list is shown when
+ * several players match). Returns undefined if cancelled / not found.
+ */
+async function searchPlayer(player, initial = "") {
+  const f = new ModalFormData().title("§lFind player").textField("Username (full name, or the start of it). Works for offline players too.", "MADHUP", { defaultValue: initial });
+  const r = await showForm(player, f);
+  if (!r || r.canceled || !guard(player)) return undefined;
+  return pickProfile(player, String(r.formValues?.[0] ?? ""));
+}
+
+/** Resolve a typed name to one profile id, showing a picker on ambiguity. */
+export async function pickProfile(player, query) {
+  const matches = matchProfiles(query, allProfiles());
+  if (matches.length === 0) {
+    msg(player, `§cNo saved player matches '${String(query).trim()}'. §7(Players appear here after they have joined this world once.)`);
+    return undefined;
+  }
+  if (matches.length === 1) return matches[0].id;
+  const onlineIds = new Set(world.getAllPlayers().map((p) => p.id));
+  const shown = matches.slice(0, 40);
+  const f = new ActionFormData().title("§lWhich player?").body(`§7${matches.length} players match '${String(query).trim()}'${matches.length > shown.length ? ` §8(first ${shown.length})` : ""}.`);
+  for (const p of shown) f.button(`${onlineIds.has(p.id) ? "§2●" : "§8○"} §0${p.name}\n§8${p.elo} Elo · ${tierOf(p).id}`);
+  const r = await showForm(player, f);
+  if (!r || r.canceled || r.selection === undefined || !guard(player)) return undefined;
+  return shown[r.selection]?.id;
+}
+
+async function eloSearch(player) {
+  const id = await searchPlayer(player);
+  if (id) return editEloForm(player, id);
+}
+
+/** Rating choices: overall first, then every kit. */
+function ratingOptions() {
+  return [{ id: undefined, label: "Overall Elo" }, ...ALL_KITS.map((k) => ({ id: k.id, label: `${k.name} (kit)` }))];
+}
+
+function currentRating(p, kitId) {
+  return kitId ? (p.kits?.[kitId]?.e ?? CONFIG.elo.start) : p.elo;
+}
+
+function ratingTier(p, kitId) {
+  return kitId ? kitTierOf(p, currentRating(p, kitId)) : tierOf(p);
+}
+
+async function editEloForm(player, id) {
   const p = freshProfile(id);
   if (!p) return;
-  const before = p.elo;
-  p.elo = elo;
-  p.peak = Math.max(p.peak, elo);
-  p.placed = true; // an admin-set rating ends placement
+  const ratings = ratingOptions();
+  const ops = /** @type {const} */ (["set", "add", "sub"]);
+  const online = !!playerById(id);
+  const f = new ModalFormData()
+    .title(`§lEdit Elo: ${p.name}`)
+    .dropdown(`${online ? "§2online" : "§7offline"} §r§f${p.name}§r\nOverall: §e${p.elo}§r (${tierOf(p).id})\n\nRating to change:`, ratings.map((r) => (r.id ? `${r.label}: ${currentRating(p, r.id)}` : `${r.label}: ${p.elo}`)), { defaultValueIndex: 0 })
+    .dropdown("Operation:", ops.map((o) => OP_LABEL[o]), { defaultValueIndex: 0 })
+    .textField(`Amount (whole number; exact Elo 0-${ELO_MAX}):`, "e.g. 1200 or 50");
+  const r = await showForm(player, f);
+  if (!r || r.canceled || !guard(player)) return;
+  const rating = ratings[Number(r.formValues?.[0] ?? 0)] ?? ratings[0];
+  const op = ops[Number(r.formValues?.[1] ?? 0)] ?? "set";
+  const parsed = parseAmount(r.formValues?.[2]);
+  if (!parsed.ok) {
+    msg(player, `§c${parsed.error}`);
+    return;
+  }
+  return confirmEloEdit(player, id, op, parsed.value, rating.id);
+}
+
+/**
+ * Show what will change and apply it only after the admin confirms.
+ * Used by the panel and by /setelo and /addelo.
+ * @param {import("@minecraft/server").Player} admin
+ * @param {string} id profile id
+ * @param {"set"|"add"|"sub"} op
+ * @param {number} amount
+ * @param {string|undefined} kitId undefined = overall
+ */
+export async function confirmEloEdit(admin, id, op, amount, kitId) {
+  if (!guard(admin)) return false;
+  if (kitId && !getKit(kitId)) {
+    msg(admin, `§cUnknown kit '${kitId}'.`);
+    return false;
+  }
+  let p = freshProfile(id);
+  if (!p) return false;
+  const preview = computeElo(currentRating(p, kitId), op, amount);
+  if (!preview.ok) {
+    msg(admin, `§c${preview.error}`);
+    return false;
+  }
+  const what = kitId ? `${getKit(kitId)?.name} kit Elo` : "overall Elo";
+  const tierBefore = ratingTier(p, kitId);
+  const tierAfter = kitId ? kitTierOf(p, preview.after) : tierOf({ ...p, elo: preview.after, placed: true });
+  const body = [
+    `§fPlayer: §e${p.name} ${playerById(id) ? "§2(online)" : "§7(offline - saved data)"}`,
+    `§fRating: §b${what}`,
+    `§fChange: §7${OP_LABEL[op]} §f${op === "sub" ? Math.abs(amount) : amount}`,
+    "",
+    `§f${preview.before} §8→ §a§l${preview.after}`,
+    `§fTier: ${tierLabel(tierBefore)} §8→ ${tierLabel(tierAfter)}`,
+    preview.clamped ? `§6Limited to the allowed range 0-${ELO_MAX}.` : "",
+    !kitId && p.placed === false ? "§7This also ends the player's placement." : "",
+  ]
+    .filter((l) => l !== "")
+    .join("\n");
+  const c = await showForm(admin, new MessageFormData().title("§lConfirm Elo change").body(body).button1("§2Apply").button2("§0Cancel"));
+  if (!c || c.canceled || c.selection !== 0) {
+    msg(admin, "§7Elo change cancelled. Nothing was changed.");
+    return false;
+  }
+  if (!guard(admin)) return false;
+  // Re-read and re-compute: the rating may have changed while the form was open.
+  p = freshProfile(id);
+  if (!p) return false;
+  const res = computeElo(currentRating(p, kitId), op, amount);
+  if (!res.ok) {
+    msg(admin, `§c${res.error}`);
+    return false;
+  }
+  applyElo(p, kitId, res.after, kitStats);
   save(p);
+  const entry = { t: Date.now(), admin: admin.name, target: p.name, id: p.id, kitId, op, amount, before: res.before, after: res.after };
+  logEdit(entry);
+  console.log(`[TierPvP] admin ${admin.name}: ${describeEdit(entry)}`);
   const t = playerById(id);
   if (t) {
     updateNameTag(t);
-    msg(t, `§eAn admin set your Elo: §7${before} §8→ §f${elo} §7(${tierLabel(tierOf(p))}§7)`);
+    msg(t, `§eAn admin changed your ${what}: §7${res.before} §8→ §f${res.after} §7(${tierLabel(ratingTier(p, kitId))}§7)`);
   }
-  requestLeaderboardRefresh();
-  msg(admin, `§aSet ${p.name}'s Elo to ${elo} (${tierBadge(tierOf(p))}§a).`);
-  console.log(`[TierPvP] admin ${admin.name} set ${p.name} Elo ${before} -> ${elo}`);
+  refreshLeaderboardsNow();
+  msg(admin, `§aDone: ${p.name}'s ${what} §7${res.before} §8→ §f${res.after} §7(${tierBadge(ratingTier(p, kitId))}§7). Leaderboards updated.`);
+  if (res.before !== preview.before) msg(admin, "§6Note: the rating changed while the form was open; the change was applied to the newest value.");
+  return true;
+}
+
+/** Reset a profile (online or offline) after a confirmation. Playtime is kept. */
+export async function confirmReset(admin, id) {
+  if (!guard(admin)) return false;
+  const p = freshProfile(id);
+  if (!p) return false;
+  const c = await showForm(admin, new MessageFormData().title("§lReset stats?").body(`§fReset §e${p.name}§f's Elo, tiers, kills, deaths and duel record?\n§7${playerById(id) ? "Online" : "Offline (saved data)"}. Playtime and practice record are kept.\n§7Tip: /admin > Data & barriers > Back up now first.`).button1("§cReset").button2("§0Cancel"));
+  if (!c || c.canceled || c.selection !== 0 || !guard(admin)) return false;
+  const fresh = freshProfile(id);
+  if (!fresh) return false;
+  const beforeElo = fresh.elo;
+  resetProfile(fresh);
+  const t = playerById(id);
+  if (t) {
+    updateNameTag(t);
+    msg(t, "§eYour stats were reset by an admin.");
+  }
+  refreshLeaderboardsNow();
+  msg(admin, `§aReset ${fresh.name}'s stats.`);
+  console.log(`[TierPvP] admin ${admin.name} reset ${fresh.name}`);
+  logEdit({ t: Date.now(), admin: admin.name, target: fresh.name, id, op: "reset", amount: 0, before: beforeElo, after: freshProfile(id)?.elo ?? 0 });
+  return true;
 }
 
 /** Safely end whatever the player is doing and send them to spawn. */
@@ -393,6 +546,7 @@ async function rebuildMenu(player) {
 // ---------------------------------------------------------------------------
 const BACKUPS = [
   { label: "pre_v2_1", name: "Before V2.1 update", auto: true },
+  { label: "pre_v2_2", name: "Before V2.2 update", auto: true },
   { label: "manual", name: "Manual backup" },
   { label: "before_restore", name: "Before last restore", auto: true },
 ];
@@ -405,9 +559,12 @@ function backupLine(b) {
 
 async function dataMenu(player) {
   const body = [
-    "§7Profiles are never deleted by updates or rebuilds. A full copy was saved automatically before the V2.1 migration. Playtime is stored separately and is never touched by a restore.",
+    "§7Profiles are never deleted by updates or rebuilds. A full copy is saved automatically before each update (V2.1, V2.2). Playtime is stored separately and is never touched by a restore.",
     "",
     ...BACKUPS.map(backupLine),
+    "",
+    "§6Recent admin Elo edits",
+    ...(recentEdits().length ? recentEdits().slice(0, 6).map((e) => `§7${new Date(e.t).toISOString().slice(5, 16).replace("T", " ")} §f${e.admin}§7: ${describeEdit(e)}`) : ["§8none"]),
   ].join("\n");
   const form = new ActionFormData()
     .title("§lData & barriers")

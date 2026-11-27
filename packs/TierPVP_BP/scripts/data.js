@@ -7,7 +7,7 @@ import { world, DisplaySlotId, ObjectiveSortOrder } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
 import { tierOf, tierBadge } from "./tiers.js";
-import { migrateProfile, chunkJson, PROFILE_SCHEMA } from "./migrate.js";
+import { migrateProfile, applyV22Defaults, chunkJson, PROFILE_SCHEMA } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -26,7 +26,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} streak
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
- * @property {{hints:boolean, animal?:string}} settings
+ * @property {{hints:boolean, animal?:string, hud?:boolean}} settings  hud: stats HUD shown (V2.2, default on)
  * @property {number} [combatLogs]
  * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
  * @property {{w:number,l:number,boss:number,best:Record<string,number>}} [practice]
@@ -34,6 +34,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} [schema]      storage schema (V2.1 = 2; V1/V2 had none)
  * @property {boolean} [placed]     finished placement (V2.1)
  * @property {boolean} [seenV21]    saw the V2.1 welcome note
+ * @property {boolean} [seenV22]    saw the V2.2 welcome note
  */
 
 /** @type {Map<string, Profile>} */
@@ -54,7 +55,7 @@ function blank(id, name) {
     streak: 0,
     bestStreak: 0,
     kits: {},
-    settings: { hints: CONFIG.attributeSwap.defaultHints },
+    settings: { hints: CONFIG.attributeSwap.defaultHints, hud: true },
     placed: false,
     schema: PROFILE_SCHEMA,
   };
@@ -81,6 +82,13 @@ function loadAll() {
       } catch {}
     }
   }
+  // V2.2 safety copy: the profiles exactly as stored by the previous version
+  // (written once per world, before V2.2 changes anything). V2.2 itself
+  // only ever adds fields; see docs/MIGRATION.md.
+  if (!backupExists("pre_v2_2")) {
+    const n = writeBackup("pre_v2_2", raws.map(([, r]) => JSON.stringify(r)));
+    if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.2 update`);
+  }
   // Pre-migration safety copy (written once, before anything is changed).
   const needsMigration = raws.some(([, r]) => !(typeof r?.schema === "number" && r.schema >= PROFILE_SCHEMA));
   if (needsMigration && !backupExists("pre_v2_1")) {
@@ -91,13 +99,14 @@ function loadAll() {
   for (const [k, r] of raws) {
     const res = migrateProfile(r, CONFIG.elo);
     const p = Object.assign(blank(k.slice(KEY_PREFIX.length), "?"), res.profile);
+    const added = applyV22Defaults(p);
     cache.set(p.id, p);
-    if (res.changed) {
+    if (res.changed || added) {
       migrated++;
       save(p);
     }
   }
-  if (migrated) console.log(`[TierPVP] migrated ${migrated} profile(s) to schema ${PROFILE_SCHEMA} (all stats kept)`);
+  if (migrated) console.log(`[TierPVP] updated ${migrated} profile(s) to schema ${PROFILE_SCHEMA} + V2.2 defaults (all stats kept)`);
 }
 
 // ---------------------------------------------------------------------------
@@ -171,6 +180,7 @@ export function restoreBackup(label) {
     if (!r || typeof r.id !== "string") continue;
     const res = migrateProfile(r, CONFIG.elo);
     const p = Object.assign(blank(r.id, r.name ?? "?"), res.profile);
+    applyV22Defaults(p);
     cache.set(p.id, p);
     save(p);
   }

@@ -27,12 +27,12 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.1.0.mcaddon`](releases/v2.1.0/TierPVP-v2.1.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.1.0.mcpack`](releases/v2.1.0/TierPVP_BP-v2.1.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.1.0.mcpack`](releases/v2.1.0/TierPVP_RP-v2.1.0.mcpack) | Resource pack only (needed by the BP) |
-| [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
+| [`TierPVP-v2.2.0.mcaddon`](releases/v2.2.0/TierPVP-v2.2.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.2.0.mcpack`](releases/v2.2.0/TierPVP_BP-v2.2.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.2.0.mcpack`](releases/v2.2.0/TierPVP_RP-v2.2.0.mcpack) | Resource pack only (needed by the BP; it also moves the stats bar to the top) |
+| [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
-**Updating from V2?** Install the V2.1 `.mcaddon` and open the same world. All player data is kept, and a backup is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Updating from V2.1 (or V2)?** Install the V2.2 `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 1. Open the file on GitHub and click **Download raw file** (the ⤓ button).
    - The file is already a proper `.mcaddon` / `.mcpack`. Don't unzip or rename it.
@@ -62,8 +62,9 @@ At spawn you get a few menu items. Use them like any item (right-click, or long-
 | Compass | Rejoin your last FFA |
 | Netherite sword | **Practice vs AI** |
 | Nether star | Profile, per-kit stats, leaderboards |
+| Spyglass | Show / hide your **stats bar** (rank, Elo, K/D, W/L, playtime at the top of the screen). Saved per player |
 | Red dye | Leave the queue |
-| Book | Help, and the toggle for swap hints |
+| Book | Help & Settings: swap hints and stats bar toggles |
 | Cherry sapling | **AFK garden** (`/afk`). Inside, the clock takes you back |
 
 ### Commands
@@ -85,10 +86,14 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/practice` | Practice against AI opponents (never changes Elo) |
 | `/playtime [player]` | Total time played (hours and minutes) |
 | `/afk` | Go to the protected AFK garden, or leave it. Not allowed in combat or while in a game |
+| `/hud` | Show / hide your stats bar (saved for you) |
 | `/admin` | **Admin panel.** Only for the admin username (`MADHUP`); checked on the server. For other operators it toggles build mode, as in V1 |
 | `/setup [force]` *(admin)* | Build or rebuild the lobby and arenas |
-| `/setelo <player> <elo>` *(admin)* | Set a player's Elo |
-| `/resetstats <player>` *(admin)* | Reset a profile |
+| `/setelo <player> <elo>` *(MADHUP)* | Set a player's overall Elo (0–5000). **Works for offline players** (saved data). Shows a confirmation first |
+| `/addelo <player> <amount>` *(MADHUP)* | Add to a player's Elo; a negative amount subtracts. Offline players too. Confirmation first |
+| `/resetstats <player>` *(MADHUP)* | Reset a profile (playtime kept). Offline players too. Confirmation first |
+
+Names with spaces need quotes: `/setelo "Some Name" 1200`. A partial name works; if several players match, a list opens.
 
 ## Ranking
 
@@ -175,7 +180,7 @@ The kit menu has three pages: **Normal kits**, **Animal Kits** and **Trapper**. 
 | Diamond SMP | FFA, Duel | Diamond Survivor | SMP with enchanted diamond, 3 stacks of wind charges |
 | Spear | FFA, Duel | Lancer | Lunge spears, sword, shield, 3 stacks of wind charges |
 | Classic | FFA, Duel | Old-School | Iron gear, rod, bow, flint and steel |
-| **Trapper** | FFA, Duel, Practice | Trap Engineer | Blocks, pickaxe, redstone, tripwires, pressure plates, dispensers, webs, powder snow. Pistons and observers are given in Duels and Practice only. |
+| **Trapper** | FFA, Duel, Practice | Trap Engineer | Blocks, pickaxe, redstone, repeaters, comparators, buttons, levers, target blocks, redstone blocks, **pistons, sticky pistons and observers** (every mode since V2.2), tripwires, pressure plates, dispensers, webs, lava, water, powder snow. |
 | **Animal Kits** | FFA, Duel, Practice | Beast Tamer | Plain diamond armour, diamond sword, and spawn eggs of one mob you pick |
 
 **Mace elytra:** the elytra comes with exactly 21 durability. Vanilla elytras use 1 durability per second of gliding and stop at 1, so that is about 20 s of flight.
@@ -185,6 +190,9 @@ A fresh elytra comes only from a new life or a legitimate FFA kill. A farmed kil
 **Trapper:** you can place blocks and mine the map inside your own arena, down to 1 block below the floor.
 Every change is recorded in a journal, and the arena is restored when your life there ends: death, `/spawn`, disconnect, combat log, or map/kit switch.
 The journal is saved in the world, so a crash or restart restores the blocks on the next start. Two Trappers in one arena never undo each other's live traps.
+**Blueprint repair (V2.2):** pistons, observers and lava + water (cobblestone/obsidian) change blocks without a player event, so in FFA (never rebuilt) the area around everything a Trapper touched is compared with the map's own build plan when their life ends, and every block that differs is put back, spread over a few ticks. Duel and practice arenas are rebuilt from the plan anyway.
+Not in the kit on purpose: slime / honey blocks (flying machines could carry blocks out of the repair area) and TNT (explosions).
+Kit items never survive into the lobby: everything that isn't a lobby item (e.g. the lava bucket) is removed after a death, `/spawn`, forfeit, disconnect/combat log or restart, re-checked a few ticks later and then every second.
 Limit: 600 changed blocks per life.
 
 **Animal Kits:** pick from Wolf (tamed to you), Zombie, Husk, Drowned, Zombie Villager, Skeleton, Stray, Bogged, Parched, Pillager, Witch, Silverfish and Endermite. You get 2 eggs per life, with at most 3 mobs alive at once.
@@ -239,7 +247,8 @@ How it works and how abuse is prevented:
 Only the username **MADHUP** has access. This is set in `CONFIG.admin.names`, and `allowOperators` is off. **Every action re-checks the permission on the server.** The admin gets an animated **rainbow ADMIN title** above their head and in chat, separate from their tier, plus a soft sparkle in the lobby.
 
 The panel can:
-- **Players:** list players with their Elo, tier and playtime. Open a player to set their Elo or tier, set their playtime, reset their stats, send them to the lobby, or teleport to them.
+- **Players:** list players with their Elo, tier and playtime, or search any saved player by name (online or offline). Open a player to edit their Elo or tier, set their playtime, reset their stats, send them to the lobby, or teleport to them.
+- **Edit Elo (V2.2):** search a username (offline players work: profiles are saved in the world), choose overall Elo or one kit's Elo, then **set an exact value** or **add / subtract** an amount. Input is validated (whole numbers, 0–5000) and a confirmation shows *before → after* and the tier change before anything is saved. Leaderboards, podium, name tag and tier update immediately. The last edits are listed under *Data & barriers*.
 - **Leaderboards:** Elo, kills and playtime.
 - **Game modes:** turn FFA, Duels and Practice on or off.
 - **Practice AI:** set the default difficulty, scale bot damage and health, spawn a free opponent, or clear the free opponents.
@@ -247,7 +256,7 @@ The panel can:
 - **Rebuild arenas:** run a full `/setup force`.
 - **Server stats:** players online, active games, tier spread, storage used and uptime.
 - **Build mode:** toggle it.
-- **Data & barriers (V2.1):** see the backups (`pre_v2_1`, manual, `before_restore`), **back up now**, **restore a backup** (the current data is saved first, and playtime is never touched), and **verify arena barriers** (finds and patches holes without a rebuild).
+- **Data & barriers (V2.1):** see the backups (`pre_v2_1`, `pre_v2_2`, manual, `before_restore`) and recent admin Elo edits, **back up now**, **restore a backup** (the current data is saved first, and playtime is never touched), and **verify arena barriers** (finds and patches holes without a rebuild).
 - **Boxing hits:** in Game modes, choose 30 or 50 hits to win (default 50).
 
 ## Playtime
@@ -281,7 +290,7 @@ The full explanation is in [`docs/ATTRIBUTE_SWAPPING.md`](docs/ATTRIBUTE_SWAPPIN
 
 **The spawn hub (V2)** is a 93×93 network-style lobby:
 - **Spawn plaza:** a beacon monument and fountain ring.
-- **North:** the **Leaderboard Hall**, with a podium for the top 3, Top Elo, Top Kills and Most Playtime boards.
+- **North:** the **Leaderboard Hall**, with Top Elo, Top Kills and Most Playtime boards at eye level, and a podium where **mannequins of the current top 3** stand (Steve/Alex skin per player, gold / iron / copper armour; names update live; click one to see that player's profile).
 - **East:** the **FFA wing**, with a board per map showing live player counts.
 - **West:** the **Duels wing**, with live duel and queue counts and the kit boards.
 - **South:** the **Practice wing**, with the AI info board, difficulty list and Boss Slayers board.
@@ -316,10 +325,12 @@ The lobby and maps are protected from breaking.
 - **Admin "glow"** is an animated rainbow name plus particles. Bedrock has no glowing outline effect for players without experiments.
 - **Lowfire** lowers the fire textures by 7 pixels. Fire blocks and burning mobs look lower too, because the stable API has no way to change only the first-person overlay. It is cosmetic only.
 - **Animal-kit hostile mobs** choose their own targets. The stable API can't aim them, but they can never hurt their owner.
-- **V2.1 has not been tested in-game.** V1 was confirmed working in Education 26.32. V2 and V2.1 are only checked in Node, without the game:
+- **Stats bar position** comes from a resource-pack UI file (`ui/hud_screen.json`) that only moves the vanilla action bar to the top. The Script API has no way to place text, and UI files are not an official API, so a future client update could ignore it; then the bar shows in the old spot, but it still pauses while menus are open and right after you change hotbar slot, so it doesn't sit on top of the item name.
+- **Hologram text size can't be changed** (name tags have a fixed size). V2.2 makes boards readable by placing the text at eye level, close to the boards, instead.
+- **V2.1 was tried by the owner on a copy of a world; V2.2 has not been tested in-game.** V1 was confirmed working in Education 26.32. V2.2 is only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,
   - the static validator: blocks, items, kits, textures and imports,
-  - 69 unit and simulation tests, including a module-load smoke test, a barrier flood-fill of every map, and an end-to-end V2 → V2.1 data migration.
+  - 92 unit and simulation tests, including a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.
 
   Multiplayer behaviour (duels, combat logging, Trapper restore, admin permissions) has **not** been tested with real players yet.
 

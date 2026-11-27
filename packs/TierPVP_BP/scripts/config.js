@@ -167,8 +167,11 @@ export const CONFIG = {
     sumoSpacing: 60,
     /** Bump to force every arena to rebuild after an update. */
     buildVersion: 2,
-    /** Bump to rebuild only the spawn lobby (V2 = network-style lobby). */
-    lobbyVersion: 2,
+    /**
+     * Bump to rebuild only the spawn lobby. 1 = V1 lobby, 2+ = network-style
+     * hub. V2.2 = 3: lower leaderboard boards, podium mannequins.
+     */
+    lobbyVersion: 3,
     /** Practice wing: private training pits (one player + one AI opponent each). */
     practiceY: 140,
     practiceBaseX: 3000,
@@ -201,6 +204,18 @@ export const CONFIG = {
     trapperDigDepth: 1,
     /** Trapper: max blocks one Trapper can change per life (bounds the restore journal). */
     trapperMaxBlocks: 600,
+    /**
+     * Trapper blueprint repair (V2.2, FFA only). When a Trapper's life ends,
+     * the area around everything they changed is compared with the map's own
+     * build plan and every block that differs is put back (lava + water
+     * cobblestone / obsidian, blocks moved by pistons, ...). Padding around
+     * the Trapper's changes, in blocks: liquids flow up to ~7, a piston line
+     * reaches 13 (and a piston pushed by another piston 13 further).
+     */
+    trapperRepairPad: 8,
+    trapperRepairPistonPad: 27,
+    /** Blocks compared per tick by the repair job (spread over ticks: no lag spike). */
+    trapperRepairPerTick: 3000,
   },
 
   // ---------------------------------------------------------------------------
@@ -248,8 +263,8 @@ export const CONFIG = {
     names: ["MADHUP"],
     /**
      * Also let world operators open /admin. Off by default: only the names
-     * above get the panel. (Operators keep the older /setup, /setelo,
-     * /resetstats commands either way.)
+     * above get the panel. Since V2.2 /setelo, /addelo and /resetstats
+     * follow the same rule (MADHUP only); operators keep /setup.
      */
     allowOperators: false,
   },

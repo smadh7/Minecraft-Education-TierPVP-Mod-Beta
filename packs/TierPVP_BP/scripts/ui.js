@@ -18,6 +18,7 @@ import { startPractice, leavePractice, runOf, practiceSlotsFree, practiceStats }
 import { settings } from "./settings.js";
 import { playtimeText } from "./playtime.js";
 import { displayBadge } from "./titles.js";
+import { hudEnabled, toggleHud } from "./lobby.js";
 
 export async function openLobbyMenu(player, action) {
   switch (action) {
@@ -40,6 +41,8 @@ export async function openLobbyMenu(player, action) {
       return practiceMenu(player);
     case "afk":
       return toggleAfk(player);
+    case "hud":
+      return toggleHud(player);
   }
 }
 
@@ -307,6 +310,7 @@ export async function helpMenu(player) {
     "§e/afk §7- relax in the protected AFK garden (again to leave)",
     "§e/stats [player] §7/ §e/leaderboard [kit] §7/ §e/tiers",
     "§e/c <message> §7- chat with your tier tag",
+    "§e/hud §7- show / hide your stats bar (top of the screen)",
     "",
     "§6§lAttribute swapping",
     "§7Like Java: switch hotbar slot and hit within ~1 tick.",
@@ -319,6 +323,7 @@ export async function helpMenu(player) {
     .title("§lHelp & Settings")
     .body(body)
     .button(`§0Swap hints: ${p.settings.hints ? "§2ON" : "§4OFF"}\n§8Action-bar note when a swap lands`)
+    .button(`§0Stats HUD: ${hudEnabled(player) ? "§2ON" : "§4OFF"}\n§8Rank, Elo, K/D at the top of the screen`)
     .button("§0Tier Ladder")
     .button("§0Close");
   const res = await showForm(player, form);
@@ -327,7 +332,10 @@ export async function helpMenu(player) {
     p.settings.hints = !p.settings.hints;
     save(p);
     msg(player, `§7Attribute swap hints ${p.settings.hints ? "§aenabled" : "§cdisabled"}§7.`);
-  } else if (res.selection === 1) await tierLadderForm(player);
+  } else if (res.selection === 1) {
+    const on = toggleHud(player);
+    msg(player, `§7Stats HUD ${on ? "§aon" : "§coff"}§7. (Also: /hud or the spyglass in your hotbar.)`);
+  } else if (res.selection === 2) await tierLadderForm(player);
 }
 
 // ---------------------------------------------------------------------------

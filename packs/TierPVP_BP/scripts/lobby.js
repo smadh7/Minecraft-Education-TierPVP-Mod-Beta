@@ -7,11 +7,11 @@ import { world, system } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { dim, teleport, isValid, actionbar, kd } from "./util.js";
 import { session } from "./state.js";
-import { giveLobbyItems } from "./kitapply.js";
-import { profileOf, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ } from "./data.js";
+import { giveLobbyItems, purgeFightItems } from "./kitapply.js";
+import { profileOf, save, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ } from "./data.js";
 import { TIERS, tierOf, tierBadge } from "./tiers.js";
 import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
-import { LOBBY2_NPCS } from "./lobbymap.js";
+import { LOBBY2_NPCS, LOBBY2_PODIUMS, podiumSkin } from "./lobbymap.js";
 import { KITS } from "./kits.js";
 import { overheadTag, isAdminName, displayBadge } from "./titles.js";
 import { playtimeSeconds, topByPlaytime } from "./playtime.js";
@@ -25,6 +25,7 @@ const HOLO_TYPE = "tpvp:hologram";
 const HOLO_TAG = "tpvp_holo";
 const NPC_TYPE = "tpvp:lobby_npc";
 const NPC_TAG = "tpvp_npc";
+const PODIUM_TAG = "tpvp_podium";
 const V2 = W.lobbyVersion >= 2;
 
 export function lobbySpawn() {
@@ -46,8 +47,10 @@ export function sendToLobby(player, silent = false) {
   } catch {}
   teleport(player, W.lobbySpawn, { x: W.lobby.x + 0.5, y: W.lobbySpawn.y, z: W.lobby.z - 20 });
   giveLobbyItems(player);
+  // V2.2: re-check a few ticks later (items can come back after a respawn).
+  for (const t of [3, 20, 60]) system.runTimeout(() => isValid(player) && purgeFightItems(player, true), t);
   updateNameTag(player);
-  if (!silent) player.onScreenDisplay.setActionBar("§7Welcome back to spawn");
+  if (!silent) hudNotice(player, "§7Welcome back to spawn");
   // A title unlocked mid-fight is celebrated now, in safety.
   system.runTimeout(() => playPendingUnlock(player), 30);
 }
@@ -298,7 +301,19 @@ export function requestLeaderboardRefresh() {
     refreshQueued = false;
     refreshHolograms();
     refreshSidebar();
+    refreshPodiums();
   }, 10);
+}
+
+/** Immediate refresh (admin Elo edits / resets: show the result right away). */
+export function refreshLeaderboardsNow() {
+  try {
+    refreshHolograms();
+    refreshSidebar();
+    refreshPodiums();
+  } catch (e) {
+    console.warn(`[TierPvP] leaderboard refresh failed: ${e}`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -316,6 +331,7 @@ export function refreshNpcs() {
   }
   for (const e of existing) {
     try {
+      if (e.hasTag(PODIUM_TAG)) continue; // podium mannequins: refreshPodiums()
       if (!LOBBY2_NPCS.some((n) => e.hasTag(`${NPC_TAG}_${n.id}`))) e.remove();
     } catch {}
   }
@@ -361,6 +377,82 @@ export function refreshNpcs() {
       if ((l.x - loc.x) ** 2 + (l.y - loc.y) ** 2 + (l.z - loc.z) ** 2 > 0.5) ent.teleport(loc);
     } catch {}
   }
+  refreshPodiums();
+}
+
+// ---------------------------------------------------------------------------
+//  Podium mannequins (V2.2): decorative NPCs on the #1 / #2 / #3 podium.
+//  Same stable custom entity as the menu NPCs (immune, can't move or be
+//  pushed). Name tag = live Top Elo leaderboard; skin = Steve or Alex,
+//  picked from the player's name (stable per player); each place has its
+//  own armour (gold / iron / copper). Clicking one opens that player's
+//  profile. When nobody holds a place yet the mannequin shows "???".
+// ---------------------------------------------------------------------------
+export function podiumName(rank, p) {
+  const head = LOBBY2_PODIUMS[rank - 1]?.head ?? `§7#${rank}`;
+  if (!p) return `${head}\n§7???`;
+  return `${head} ${displayBadge(p.name, tierOf(p))}\n§f§l${p.name}\n§e${p.elo} Elo`;
+}
+
+export function refreshPodiums() {
+  if (!V2 || !lobbyLoaded()) return;
+  const d = dim();
+  const center = { x: W.lobby.x, y: W.lobby.y, z: W.lobby.z };
+  let existing = [];
+  try {
+    existing = d.getEntities({ type: NPC_TYPE, location: center, maxDistance: 100, tags: [PODIUM_TAG] });
+  } catch {
+    return;
+  }
+  const top = topByElo(3);
+  for (const spot of LOBBY2_PODIUMS) {
+    const tag = `${PODIUM_TAG}_${spot.rank}`;
+    const mine = existing.filter((e) => {
+      try {
+        return e.isValid && e.hasTag(tag);
+      } catch {
+        return false;
+      }
+    });
+    for (const extra of mine.slice(1)) {
+      try {
+        extra.remove();
+      } catch {}
+    }
+    const loc = { x: W.lobby.x + spot.x, y: W.lobby.y + spot.y, z: W.lobby.z + spot.z };
+    let ent = mine[0];
+    if (!ent) {
+      try {
+        ent = d.spawnEntity(NPC_TYPE, loc);
+        ent.addTag(PODIUM_TAG);
+        ent.addTag(tag);
+        const e = ent;
+        system.runTimeout(() => {
+          if (!isValid(e)) return;
+          for (const [slot, item] of Object.entries(spot.gear)) {
+            try {
+              e.runCommand(`replaceitem entity @s ${slot} 0 ${item}`);
+            } catch {}
+          }
+        }, 2);
+      } catch {
+        continue;
+      }
+    }
+    try {
+      const p = top[spot.rank - 1];
+      const skin = p ? podiumSkin(p.name) : spot.rank === 2 ? 1 : 0;
+      if (ent.getDynamicProperty("tpvp:skin") !== skin) {
+        ent.triggerEvent(`tpvp:variant_${skin}`);
+        ent.setDynamicProperty("tpvp:skin", skin);
+      }
+      ent.setDynamicProperty("tpvp:podium", p?.name ?? "");
+      const name = podiumName(spot.rank, p);
+      if (ent.nameTag !== name) ent.nameTag = name;
+      const l = ent.location;
+      if ((l.x - loc.x) ** 2 + (l.y - loc.y) ** 2 + (l.z - loc.z) ** 2 > 0.5) ent.teleport(loc, { rotation: { x: 0, y: 0 } }); // face south (the plaza)
+    } catch {}
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -375,8 +467,7 @@ function ambient() {
   const spots = [
     ["minecraft:endrod", P(0.5 + Math.cos(a) * 2.6, 3 + (ambientStep % 10) * 0.35, 0.5 + Math.sin(a) * 2.6)],
     ["minecraft:endrod", P(0.5 - Math.cos(a) * 2.6, 3 + ((ambientStep + 5) % 10) * 0.35, 0.5 - Math.sin(a) * 2.6)],
-    ["minecraft:villager_happy", P(0.5, 4.2, -30.5)],
-    ["minecraft:totem_particle", P(0.5 + (Math.random() - 0.5) * 2, 4.5, -30.5)],
+    ...LOBBY2_PODIUMS.map((sp) => [`minecraft:${sp.particle}`, P(sp.x + (Math.random() - 0.5) * 1.2, sp.y + 2.4 + Math.random() * 0.4, sp.z + (Math.random() - 0.5) * 1.2)]),
     ["minecraft:blue_flame_particle", P(-11.5, 4.6, 38.5)],
     ["minecraft:blue_flame_particle", P(12.5, 4.6, 38.5)],
     ["minecraft:basic_flame_particle", P(31.5, 0.3 + Math.random(), 0.5 + (Math.random() - 0.5) * 3)],
@@ -396,14 +487,104 @@ function statsLine(player) {
   return `${t.color}${t.id} §8| §e${p.elo} Elo §8| §fK/D §a${kd(p.kills, p.deaths)} §8| §fW/L §a${p.wins}§7/§c${p.losses} §8| §b${fmtDuration(playtimeSeconds(player.id))}`;
 }
 
+// ---------------------------------------------------------------------------
+//  Stats HUD (V2.2)
+//  The lobby stats line (tier | Elo | K/D | W/L | playtime) uses the action
+//  bar. The resource pack (ui/hud_screen.json) moves the action bar to the
+//  TOP of the screen, away from the hotbar item name ("Duels (use)" etc.)
+//  and the sword / menu UI. Extra safety (and the fallback if a client
+//  ignores the UI override): the line pauses while a menu is open, for 2.5 s
+//  after a hotbar slot change (that's when the item name pops up) and while
+//  another notice is showing. Each player can turn it off; saved per player.
+// ---------------------------------------------------------------------------
+const HUD_SLOT_PAUSE = 50;
+const HUD_NOTICE_PAUSE = 60;
+
+export function hudEnabled(player) {
+  return profileOf(player).settings?.hud !== false;
+}
+
+/** Turn the stats HUD on/off for a player (saved in their profile). */
+export function setHud(player, on) {
+  const p = profileOf(player);
+  p.settings = { ...(p.settings ?? { hints: true }), hud: !!on };
+  save(p);
+  if (!on) clearActionbar(player);
+  else session(player).hudHoldUntil = 0;
+  return !!on;
+}
+
+export function toggleHud(player) {
+  const on = setHud(player, !hudEnabled(player));
+  actionbar(player, on ? "§aStats HUD on §7(top of the screen)" : "§7Stats HUD off §8(Help & Settings or /hud to turn it back on)");
+  session(player).hudHoldUntil = system.currentTick + HUD_NOTICE_PAUSE;
+  return on;
+}
+
+function clearActionbar(player) {
+  actionbar(player, "§r");
+}
+
+/** Show a one-off action-bar notice without the stats line overwriting it. */
+export function hudNotice(player, text) {
+  actionbar(player, text);
+  session(player).hudHoldUntil = system.currentTick + HUD_NOTICE_PAUSE;
+}
+
+/**
+ * Decide whether the stats line may be drawn now (pure: unit tested).
+ * @returns {"show"|"hide"|"clear"} clear = it was showing and must go now
+ */
+export function hudDecision({ enabled, mode, queued, cutscene, formsOpen, tick, holdUntil, slotChanged, shownTick }) {
+  const recentlyShown = shownTick !== undefined && tick - shownTick < 70;
+  if (!enabled || mode !== "lobby" || queued || cutscene) return "hide";
+  if (slotChanged || (formsOpen ?? 0) > 0) return recentlyShown ? "clear" : "hide";
+  if ((holdUntil ?? 0) > tick) return "hide";
+  return "show";
+}
+
+// Fast loop: notices hotbar changes quickly (item-name popup) and pauses the HUD.
 system.runInterval(() => {
   if (!V2) return;
-  let anyone = false;
+  const tick = system.currentTick;
   for (const pl of world.getAllPlayers()) {
     const s = session(pl);
     if (s.mode !== "lobby") continue;
+    let slot;
+    try {
+      slot = pl.selectedSlotIndex;
+    } catch {
+      continue;
+    }
+    const changed = s.hudSlot !== undefined && s.hudSlot !== slot;
+    s.hudSlot = slot;
+    if (!changed) continue;
+    const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: true, shownTick: s.hudShownTick });
+    s.hudHoldUntil = Math.max(s.hudHoldUntil ?? 0, tick + HUD_SLOT_PAUSE);
+    if (d === "clear") {
+      clearActionbar(pl);
+      s.hudShownTick = undefined;
+    }
+  }
+}, 4);
+
+system.runInterval(() => {
+  if (!V2) return;
+  let anyone = false;
+  const tick = system.currentTick;
+  for (const pl of world.getAllPlayers()) {
+    const s = session(pl);
+    if (s.mode === "lobby" || s.mode === "afk") purgeFightItems(pl);
+    if (s.mode !== "lobby") continue;
     anyone = true;
-    if (!s.queueKit && !inCutscene(pl)) actionbar(pl, statsLine(pl));
+    const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: false, shownTick: s.hudShownTick });
+    if (d === "show") {
+      actionbar(pl, statsLine(pl));
+      s.hudShownTick = tick;
+    } else if (d === "clear") {
+      clearActionbar(pl);
+      s.hudShownTick = undefined;
+    }
   }
   if (anyone && lobbyLoaded()) ambient();
   // Admin "glow": a soft sparkle around recognised admins in the lobby.

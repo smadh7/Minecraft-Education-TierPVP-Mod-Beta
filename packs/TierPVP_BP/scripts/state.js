@@ -32,6 +32,10 @@
  * @property {number[]} [slotChanges] recent hotbar-change ticks (swap spam guard)
  * @property {{x:number,y:number,z:number}} [lastSafe] last position inside the arena shell
  * @property {number} [afkSince]
+ * @property {number} [hudHoldUntil] V2.2: stats HUD paused until this tick (a notice / item name is showing)
+ * @property {number} [hudSlot]      V2.2: hotbar slot seen by the HUD loop (item-name popup detection)
+ * @property {number} [hudShownTick] V2.2: last tick the stats line was sent
+ * @property {number} [formsOpen]    V2.2: server forms currently open for this player
  */
 
 /** @type {Map<string, Session>} */

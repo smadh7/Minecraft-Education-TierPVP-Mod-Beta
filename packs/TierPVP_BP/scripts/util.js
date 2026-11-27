@@ -4,6 +4,7 @@
 import { world, system, Player } from "@minecraft/server";
 import { FormCancelationReason } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
+import { session } from "./state.js";
 
 export const dim = () => world.getDimension(CONFIG.world.dimension);
 export const now = () => system.currentTick;
@@ -115,16 +116,23 @@ export function isAdmin(player) {
  * @returns {Promise<T|undefined>}
  */
 export async function showForm(player, form, attempts = 40) {
-  for (let i = 0; i < attempts; i++) {
-    if (!isValid(player)) return undefined;
-    const res = /** @type {any} */ (await form.show(player));
-    if (res?.canceled && res.cancelationReason === FormCancelationReason.UserBusy) {
-      await system.waitTicks(5);
-      continue;
+  // V2.2: while a menu is open the lobby stats HUD stays quiet (no overlap).
+  const s = session(player);
+  s.formsOpen = (s.formsOpen ?? 0) + 1;
+  try {
+    for (let i = 0; i < attempts; i++) {
+      if (!isValid(player)) return undefined;
+      const res = /** @type {any} */ (await form.show(player));
+      if (res?.canceled && res.cancelationReason === FormCancelationReason.UserBusy) {
+        await system.waitTicks(5);
+        continue;
+      }
+      return res;
     }
-    return res;
+    return undefined;
+  } finally {
+    s.formsOpen = Math.max(0, (s.formsOpen ?? 1) - 1);
   }
-  return undefined;
 }
 
 export function fmtDelta(n) {

@@ -7,7 +7,7 @@ import { world, system, WeatherType } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { dim, broadcast, isAdmin } from "./util.js";
 import { ensureObjectives } from "./data.js";
-import { FFA_ARENAS, DUEL_ARENAS, AFK_ARENA, buildArena, buildLobbyArea, buildAfkArea, isLobbyBuilt } from "./arenas.js";
+import { FFA_ARENAS, DUEL_ARENAS, AFK_ARENA, buildArena, buildLobbyArea, buildAfkArea, isLobbyBuilt, lobbyPatchable, patchLobbyArea } from "./arenas.js";
 import { loadRegion } from "./builder.js";
 import { lobbyBounds } from "./maps.js";
 import { refreshHolograms, sendToLobby } from "./lobby.js";
@@ -65,7 +65,16 @@ export async function setupWorld(force = false) {
   try {
     applyGameRules();
     ensureObjectives();
-    if (force || !isLobbyBuilt()) {
+    if (!force && !isLobbyBuilt() && lobbyPatchable()) {
+      // V2.2: boards + podium only, in place (no full clear, nobody falls).
+      notifyAdmins("Updating the spawn lobby (leaderboard boards + podium)...");
+      const ok = await patchLobbyArea();
+      if (!ok) {
+        notifyAdmins("Lobby update could not run, rebuilding the lobby instead...");
+        await buildLobbyArea();
+        for (const p of world.getAllPlayers()) if (session(p).mode === "lobby") sendToLobby(p, true);
+      }
+    } else if (force || !isLobbyBuilt()) {
       notifyAdmins("Building spawn lobby...");
       await buildLobbyArea();
       for (const p of world.getAllPlayers()) if (session(p).mode === "lobby") sendToLobby(p, true);

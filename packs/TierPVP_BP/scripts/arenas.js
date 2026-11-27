@@ -7,6 +7,7 @@ import { world } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { MAPS, MAP_IDS, SUMO_MAP, PRACTICE_MAP, AFK_MAP, SHELL_DEPTH, buildLobby, lobbyBounds } from "./maps.js";
 import { Plan, queueBuild } from "./builder.js";
+import { lobbyPatchV3Plan } from "./lobbymap.js";
 
 const W = CONFIG.world;
 const STATE_KEY = `${CONFIG.ns}:arenas`;
@@ -111,12 +112,15 @@ function saveState() {
 }
 
 let lobbyBuilt = false;
+/** Built lobby revision that can be patched in place to the current one (V2.2: 2 -> 3). */
+let lobbyPatchFrom = 0;
 
 export function initArenaState() {
   const st = loadState();
   // The lobby is independent of the arena build version (V2.1 rebuilds the
   // arenas with sealed barrier boxes, the lobby stays as it is).
   lobbyBuilt = !!st.lobby && (st.lv ?? 1) === W.lobbyVersion;
+  lobbyPatchFrom = !lobbyBuilt && !!st.lobby && st.lv === 2 && W.lobbyVersion === 3 ? 2 : 0;
   AFK_ARENA.ready = (st.av ?? 0) === W.afkVersion;
   if (st.v !== W.buildVersion) return;
   for (const a of ALL_ARENAS) a.ready = !!st.ready[a.id];
@@ -180,6 +184,16 @@ function mapOf(a) {
   return a.mapId === "sumo" ? SUMO_MAP : a.mapId === "practice" ? PRACTICE_MAP : a.mapId === "afk" ? AFK_MAP : MAPS[a.mapId];
 }
 
+/**
+ * The arena's build plan (deterministic: the same blocks every time). Used
+ * to build it, and by the Trapper repair to know the original blocks.
+ */
+export function arenaPlan(a) {
+  const p = new Plan();
+  mapOf(a).build(p, a.center, a.radius, a.kind);
+  return p;
+}
+
 /** Build (or rebuild) one arena. */
 export function buildArena(a) {
   if (a.building) return Promise.resolve(false);
@@ -190,11 +204,7 @@ export function buildArena(a) {
     label: a.id,
     min: b.min,
     max: b.max,
-    plan: () => {
-      const p = new Plan();
-      mapOf(a).build(p, a.center, a.radius, a.kind);
-      return p;
-    },
+    plan: () => arenaPlan(a),
   }).then((ok) => {
     a.building = false;
     a.ready = ok;
@@ -240,6 +250,34 @@ export function buildAfkArea() {
     a.building = false;
     a.ready = ok;
     saveState();
+    return ok;
+  });
+}
+
+/** Can the built lobby be updated in place instead of a full rebuild? */
+export function lobbyPatchable() {
+  return lobbyPatchFrom === 2 && W.lobbyVersion === 3;
+}
+
+/**
+ * V2.2: update a revision-2 lobby to revision 3 in place (only the boards
+ * and the podium stage are re-placed; nobody standing in the lobby falls).
+ */
+export function patchLobbyArea() {
+  const b = lobbyBounds(W.lobby);
+  return queueBuild({
+    label: "lobby update",
+    min: b.min,
+    max: b.max,
+    area: "tpvp_lobby",
+    keepLoaded: true,
+    plan: () => lobbyPatchV3Plan(W.lobby),
+  }).then((ok) => {
+    if (ok) {
+      lobbyBuilt = true;
+      lobbyPatchFrom = 0;
+      saveState();
+    }
     return ok;
   });
 }

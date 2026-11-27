@@ -1,5 +1,129 @@
 # Changelog
 
+## v2.2.0 "Playtest Feedback & Improvements"
+
+### Admin: edit any player's Elo, online or offline (MADHUP only)
+- New */admin → Edit Elo* button, and *Edit Elo* on every player page.
+  - Search by username: exact name, the start of it, or part of it. If
+    several saved players match, a list opens (online ones marked). Offline
+    players work because profiles are saved in the world.
+  - Choose the **overall** Elo or one **kit's** Elo, then **set an exact
+    value**, **add** or **subtract**.
+  - Input is validated: whole numbers only, exact values 0–5000, results are
+    kept within 0–5000 (the confirmation says when that happens).
+  - A **confirmation** shows player, online/offline, *before → after* and the
+    tier change. Nothing is saved before *Apply*. The value is re-read at
+    confirm time, so an Elo change during the form isn't lost.
+  - Leaderboards, sidebar, podium mannequins, the name tag and tier update
+    **immediately**. An online target is told about the change.
+  - The last 50 edits are kept (`tpvp:adminlog`) and the newest are shown under
+    *Data & barriers*.
+- Commands: `/setelo <player> <elo>` and `/resetstats <player>` now work for
+  **offline** players and ask for confirmation; new `/addelo <player> <amount>`
+  (negative subtracts). All three are **MADHUP only**, checked in the script,
+  and no longer need operator permission. Before, they were operator-only and
+  online-only.
+- *Reset stats* (panel and command) also works offline and is logged.
+
+### Leaderboard hall: podium mannequins
+- The #1 / #2 / #3 podium now has **mannequins of the current top 3**. They use
+  the same stable custom NPC entity as the menu NPCs: immune, they can't move
+  or be pushed, and they have no AI apart from looking at players.
+  - Skin: built-in Steve or Alex, picked from the player's name, so the same
+    player always looks the same.
+  - Armour per place: gold (#1), iron (#2), copper (#3), with a different
+    sword each and particles above their heads.
+  - The name tag shows rank, tier badge, name and Elo. It updates with the
+    leaderboard (every kill, admin edits, every 30 s). An empty place shows
+    `???`.
+  - Click (or punch) one to open that player's profile.
+- The podium got a stage: a trim, lanterns and floor lights.
+
+### Readable leaderboards and boards
+- Name-tag text has a fixed size (no API can scale it), so readability comes
+  from placement. Every board was checked and moved so its **lowest line is
+  just above head height (2.4–3.8 blocks)** and its top ends by about 6.5
+  blocks, instead of 9–14 blocks up:
+  - Top Elo, Top Kills, Most Playtime: lowered and moved 2 blocks closer to
+    their backdrops;
+  - FFA info, kits 1/2, rules, tier ladder (it used to float above the
+    pillars), Boss Slayers, Difficulties, practice info, welcome sign and gate
+    signs (now hang under the arch).
+- The black backdrops were lowered to match: hall boards end at 8 instead of
+  12–13; the FFA, kits and rules boards were shortened as well.
+- The lobby is updated **in place** (revision 3): only the boards and podium
+  are re-placed, so there is no full rebuild and nobody falls.
+
+### Stats bar moved to the top, with a toggle
+- The lobby stats line (tier | Elo | K/D | W/L | playtime) used the action bar
+  just above the hotbar, on top of the held item's name, e.g. the sword's
+  *Duels (use)*. The resource pack now moves the action bar to the **top
+  centre** (`ui/hud_screen.json`, which only changes its anchor and offset).
+- Extra safety (and the fallback if a client ignores the UI file): the line
+  pauses while any menu is open, for 2.5 s after a hotbar slot change (when the
+  item name pops up), and while another notice is showing.
+- **Toggle:** the new **spyglass** in lobby slot 7, `/hud`, or *Help &
+  Settings → Stats HUD*. It is saved per player (`settings.hud`, default on).
+
+### Trapper: lava buckets (and other kit items) no longer survive
+- Every death, `/spawn`, forfeit, disconnect and combat-log path already
+  cleared the inventory, but Bedrock can hand items back a few ticks after a
+  respawn. One confirmed gap: a player joining while the lobby was still
+  building (first start, or a lobby update after a restart) wasn't cleaned
+  until the build finished.
+- Now:
+  - **Lobby inventory guard:** players in the lobby or the AFK garden may only
+    hold lobby items. Anything else (lava/water/powder-snow buckets, empty
+    buckets, cobblestone, pistons, weapons...) is removed at 3, 20 and 60
+    ticks after arriving (including the cursor slot, via `/clear`) and then
+    checked every second.
+  - Joining while the lobby builds cleans the inventory immediately.
+  - Admins in Creative build mode are left alone.
+
+### Trapper redstone: pistons, sticky pistons and observers everywhere
+- **Why they were missing:** V2.1 gave pistons, sticky pistons and observers
+  only in Duels and Practice. Pistons move blocks without any player
+  break/place event, so the restore journal couldn't see the moved blocks, and
+  FFA maps are never rebuilt. Nothing in the protection code blocked them; the
+  kit simply didn't include them in FFA.
+- **Fix: blueprint repair.** Every arena is generated from a deterministic
+  build plan, so the original block at any position can be recomputed. When a
+  Trapper's life ends in FFA, the area around everything they touched is
+  compared with the plan and every block that differs is put back. The area is
+  padded by 8 blocks, or 27 if they fired a piston (a 12-block push plus the
+  head, chained once). The work is spread over ticks (`system.runJob`).
+  - This also repairs lava + water cobblestone/obsidian and anything moved by
+    pistons.
+  - Positions another live Trapper is keeping, and their whole area, are
+    skipped; they are repaired when that Trapper's life ends.
+  - Repair areas and queued repairs are saved, so a restart finishes them.
+  - Duel and practice arenas are still rebuilt from the plan after the match.
+- The kit now has sticky pistons ×4, pistons ×4 and observers ×4 in **every
+  mode**, plus comparators ×2, stone buttons ×4, target blocks ×2 and redstone
+  blocks ×2 (repeaters, torches, levers, pressure plates, tripwire hooks,
+  dispensers and trapdoors were already there).
+- Deliberately **not** included:
+  - slime and honey blocks: piston flying machines can carry blocks across
+    the whole arena, outside any bounded repair area;
+  - TNT: explosions.
+
+### Data
+- New one-time backup `pre_v2_2`. The only profile change is the additive,
+  idempotent `settings.hud` default. Playtime is untouched. See
+  [MIGRATION.md](MIGRATION.md).
+
+### Tests
+- 92 automated tests (was 69). New `tests/v22.test.mjs` covers:
+  - Elo search, validation and maths;
+  - command permission checks;
+  - podium placement against the real lobby build;
+  - every board's height, and that no board sits inside a block;
+  - the in-place lobby update;
+  - HUD rules and the RP UI file;
+  - the lobby inventory guard;
+  - Trapper kit contents;
+  - the blueprint against the real FFA maps.
+
 ## v2.1.0 "Playtest Overhaul"
 
 ### Critical fixes

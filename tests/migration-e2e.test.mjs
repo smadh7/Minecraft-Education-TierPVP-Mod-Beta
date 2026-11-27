@@ -26,7 +26,11 @@ const { tierOf } = await import("../packs/TierPVP_BP/scripts/tiers.js");
 
 test("V2 storage loads into V2.1: everything kept, backup written, playtime untouched", () => {
   const vet = data.getProfile("-111");
-  for (const [k, v] of Object.entries(V2["tpvp:p:-111"])) assert.deepEqual(vet[k], v, `Veteran.${k}`);
+  for (const [k, v] of Object.entries(V2["tpvp:p:-111"])) {
+    // V2.2 only ADDS settings.hud (stats HUD on); every V2 value is kept.
+    if (k === "settings") assert.deepEqual(vet.settings, { ...v, hud: true }, "Veteran.settings");
+    else assert.deepEqual(vet[k], v, `Veteran.${k}`);
+  }
   assert.equal(vet.placed, true);
   assert.equal(tierOf(vet).id, "HT3"); // V2: LT3 (>= 1450) -> V2.1: HT3 (>= 1375): promoted, never demoted
 
@@ -68,4 +72,13 @@ test("migration is idempotent and a restore gives back the V2 values (re-migrate
   assert.deepEqual(vet.kits.crystal, V2["tpvp:p:-111"].kits.crystal);
   // Untouched originals of every key we never meant to change.
   assert.equal(store.get("tpvp:t:-111"), before.get("tpvp:t:-111"));
+});
+
+test("V2.2: pre_v2_2 backup holds the profiles exactly as the previous version stored them", () => {
+  assert.ok(data.backupExists("pre_v2_2"));
+  const bak = data.readBackup("pre_v2_2");
+  assert.equal(bak.length, 3);
+  for (const b of bak) assert.deepEqual(b, V2[`tpvp:p:${b.id}`]);
+  // casual's hints:false preference survives the HUD default being added
+  assert.deepEqual(data.getProfile("-333").settings, { hints: false, hud: true });
 });

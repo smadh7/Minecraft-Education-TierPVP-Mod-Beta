@@ -16,6 +16,7 @@
 //  positions are exported below and spawned by lobby.js.
 // =============================================================================
 import { Plan } from "./builder.js";
+import { blueprintRegion } from "./blueprint.js";
 import { rng } from "./util.js";
 
 const AIR = "minecraft:air";
@@ -24,38 +25,66 @@ const persistent = (id) => ({ id, states: { persistent_bit: true } });
 
 export const LOBBY2_R = 46;
 
-/** Hologram anchors (relative to the lobby centre; y relative to the floor). */
+/**
+ * Hologram anchors (relative to the lobby centre; y relative to the floor).
+ *
+ * A hologram's text grows UPWARDS from its anchor (each line ~0.28 blocks),
+ * and name-tag text can't be made bigger by any stable API, so readability
+ * comes from placement: V2.2 (lobby revision 3) puts every board's first
+ * (lowest) line just above head height (~2.4-3 blocks) and in front of its
+ * backdrop, so it can be read standing on the floor from a few blocks away
+ * instead of craning up at 9-14 blocks. `lines` = max lines (tests check
+ * that no board's top edge ends higher than ~7.5 blocks).
+ * Podium names (#1-#3) are the podium mannequins' own name tags (below).
+ */
 export const LOBBY2_HOLOS = {
-  welcome: { x: 0.5, y: 4.4, z: 7.5 },
-  // Leaderboard hall (north)
-  topElo: { x: 0.5, y: 9.6, z: -38.5 },
-  topKills: { x: -14.5, y: 9.1, z: -38.5 },
-  topPlaytime: { x: 15.5, y: 9.1, z: -38.5 },
-  podium1: { x: 0.5, y: 5.4, z: -31.5 },
-  podium2: { x: -4.5, y: 4.4, z: -31.5 },
-  podium3: { x: 5.5, y: 3.4, z: -31.5 },
-  // Gates
-  gateN: { x: 0.5, y: 10.4, z: -19.5 },
-  gateE: { x: 20.5, y: 10.4, z: 0.5 },
-  gateW: { x: -19.5, y: 10.4, z: 0.5 },
-  gateS: { x: 0.5, y: 10.4, z: 20.5 },
+  welcome: { x: 0.5, y: 2.8, z: 7.5, lines: 4 },
+  // Leaderboard hall (north): boards on the back wall, text 1.5 in front.
+  topElo: { x: 0.5, y: 2.4, z: -40.5, lines: 14 },
+  topKills: { x: -14.5, y: 2.6, z: -40.5, lines: 12 },
+  topPlaytime: { x: 15.5, y: 2.6, z: -40.5, lines: 12 },
+  // Gates: hang under the arch lintel instead of on top of the arch.
+  gateN: { x: 0.5, y: 6.1, z: -19.5, lines: 2 },
+  gateE: { x: 20.5, y: 6.1, z: 0.5, lines: 2 },
+  gateW: { x: -19.5, y: 6.1, z: 0.5, lines: 2 },
+  gateS: { x: 0.5, y: 6.1, z: 20.5, lines: 2 },
   // FFA wing (east)
-  ffaInfo: { x: 42.5, y: 9.1, z: 0.5 },
-  ffaMap_colosseum: { x: 38.5, y: 3.6, z: -8.5 },
-  ffaMap_forest: { x: 38.5, y: 3.6, z: 0.5 },
-  ffaMap_citadel: { x: 38.5, y: 3.6, z: 9.5 },
+  ffaInfo: { x: 42.0, y: 3.6, z: 0.5, lines: 9 },
+  ffaMap_colosseum: { x: 38.5, y: 3.6, z: -8.5, lines: 2 },
+  ffaMap_forest: { x: 38.5, y: 3.6, z: 0.5, lines: 2 },
+  ffaMap_citadel: { x: 38.5, y: 3.6, z: 9.5, lines: 2 },
   // Duels wing (west)
-  duelInfo: { x: -38.5, y: 3.8, z: 0.5 },
-  kitsA: { x: -41.5, y: 9.4, z: -8.5 },
-  kitsB: { x: -41.5, y: 9.4, z: 9.5 },
+  duelInfo: { x: -38.5, y: 3.8, z: 0.5, lines: 4 },
+  kitsA: { x: -41.5, y: 2.6, z: -8.5, lines: 13 },
+  kitsB: { x: -41.5, y: 2.6, z: 9.5, lines: 13 },
   // Practice wing (south)
-  practiceInfo: { x: 0.5, y: 5.2, z: 36.5 },
-  practiceTop: { x: -12.5, y: 5.6, z: 36.5 },
-  practiceDiff: { x: 13.5, y: 5.6, z: 36.5 },
+  practiceInfo: { x: 0.5, y: 3.4, z: 36.5, lines: 7 },
+  practiceTop: { x: -12.5, y: 2.4, z: 35.0, lines: 10 },
+  practiceDiff: { x: 13.5, y: 2.4, z: 35.0, lines: 7 },
   // Corners
-  tiers: { x: 35.5, y: 13.6, z: -33.5 },
-  rules: { x: -31.5, y: 8.6, z: -41.5 },
+  tiers: { x: 35.5, y: 2.4, z: -31.5, lines: 14 },
+  rules: { x: -31.5, y: 2.6, z: -41.5, lines: 10 },
 };
+
+/**
+ * Top-3 podium mannequins (V2.2). Decorative lobby NPC entities (the same
+ * stable custom entity as the menu NPCs) standing on the podium blocks.
+ * Name, skin (Steve / Alex, picked from the player's name so it stays the
+ * same for that player) and position follow the live Top Elo leaderboard.
+ * Each place wears its own armour so they are easy to tell apart.
+ */
+export const LOBBY2_PODIUMS = [
+  { rank: 1, x: 0.5, y: 4, z: -30.5, head: "§6§l#1", particle: "totem_particle", gear: { "slot.weapon.mainhand": "netherite_sword", "slot.armor.head": "golden_helmet", "slot.armor.chest": "golden_chestplate", "slot.armor.legs": "golden_leggings", "slot.armor.feet": "golden_boots" } },
+  { rank: 2, x: -4.5, y: 3, z: -30.5, head: "§f§l#2", particle: "endrod", gear: { "slot.weapon.mainhand": "diamond_sword", "slot.armor.head": "iron_helmet", "slot.armor.chest": "iron_chestplate", "slot.armor.legs": "iron_leggings", "slot.armor.feet": "iron_boots" } },
+  { rank: 3, x: 5.5, y: 2, z: -30.5, head: "§c§l#3", particle: "basic_flame_particle", gear: { "slot.weapon.mainhand": "iron_sword", "slot.armor.head": "copper_helmet", "slot.armor.chest": "copper_chestplate", "slot.armor.legs": "copper_leggings", "slot.armor.feet": "copper_boots" } },
+];
+
+/** Steve (0) or Alex (1) for a leaderboard name: "random" but stable per player. */
+export function podiumSkin(name) {
+  let h = 0;
+  for (const ch of String(name ?? "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % 2;
+}
 
 /**
  * Interactive NPCs. `action` is what clicking them opens (see ui.js).
@@ -184,14 +213,25 @@ export function buildLobbyV2(c) {
     B(x1 - 1, 2, -42, x2 + 1, top + 1, -42, frame);
     B(x1, 3, -42, x2, top, -42, "minecraft:black_concrete");
   };
-  board(-6, 6, 13, "minecraft:gold_block"); // Top Elo
-  board(-20, -9, 12, "minecraft:diamond_block"); // Top Kills
-  board(10, 21, 12, "minecraft:emerald_block"); // Most Playtime
-  // Podium #2 #1 #3.
+  // V2.2: backdrops end at ~8 so the text (2.4-6.5) sits in their middle.
+  board(-6, 6, 8, "minecraft:gold_block"); // Top Elo
+  board(-20, -9, 8, "minecraft:diamond_block"); // Top Kills
+  board(10, 21, 8, "minecraft:emerald_block"); // Most Playtime
+  // Podium #2 #1 #3 (mannequins stand on top, see LOBBY2_PODIUMS).
   B(-1, 1, -32, 1, 3, -30, "minecraft:gold_block");
   B(-6, 1, -32, -4, 2, -30, "minecraft:iron_block");
   B(4, 1, -32, 6, 1, -30, "minecraft:waxed_copper");
   S(0, 1, -29, "minecraft:polished_blackstone_bricks");
+  // Trim + light so the podium reads as a stage, not three blocks.
+  B(-7, 0, -33, 7, 0, -29, "minecraft:polished_blackstone_bricks");
+  B(-7, 0, -29, 7, 0, -29, "minecraft:chiseled_quartz_block");
+  for (const x of [-7, 7]) {
+    B(x, 1, -33, x, 2, -33, "minecraft:polished_blackstone_wall");
+    S(x, 3, -33, "minecraft:lantern");
+  }
+  S(0, 0, -34, "minecraft:sea_lantern");
+  S(-5, 0, -34, "minecraft:sea_lantern");
+  S(5, 0, -34, "minecraft:sea_lantern");
   // Hall pillars with lights.
   for (const x of [-22, -12, 12, 22]) {
     B(x, 1, -40, x, 9, -40, "minecraft:quartz_pillar");
@@ -206,8 +246,8 @@ export function buildLobbyV2(c) {
   p.grid(c.x + 24, c.z - 14, c.x + 44, c.z + 14, y, y, (x, z) => ((x + z) & 1 ? "minecraft:red_nether_brick" : "minecraft:crimson_planks"));
   B(24, 0, -3, 44, 0, 3, "minecraft:polished_blackstone_bricks");
   B(44, 1, -12, 44, 12, 12, "minecraft:red_nether_brick");
-  B(43, 2, -9, 43, 11, 9, "minecraft:polished_blackstone_bricks");
-  B(43, 3, -8, 43, 10, 8, "minecraft:black_concrete");
+  B(43, 2, -9, 43, 8, 9, "minecraft:polished_blackstone_bricks");
+  B(43, 3, -8, 43, 7, 8, "minecraft:black_concrete");
   // Map pedestals (one per FFA map).
   const pedestal = (x, z, base, top) => {
     B(x - 1, 1, z - 1, x + 1, 1, z + 1, base);
@@ -227,8 +267,8 @@ export function buildLobbyV2(c) {
   B(-44, 0, -3, -24, 0, 3, "minecraft:polished_blackstone_bricks");
   B(-44, 1, -16, -44, 12, 16, "minecraft:dark_prismarine");
   for (const [z1, z2] of [[-15, -2], [2, 15]]) {
-    B(-43, 2, z1, -43, 12, z2, "minecraft:prismarine_bricks");
-    B(-43, 3, z1 + 1, -43, 11, z2 - 1, "minecraft:black_concrete");
+    B(-43, 2, z1, -43, 8, z2, "minecraft:prismarine_bricks");
+    B(-43, 3, z1 + 1, -43, 7, z2 - 1, "minecraft:black_concrete");
   }
   pedestal(-38, 0, "minecraft:dark_prismarine", "minecraft:sea_lantern");
   p.ring(c.x - 30, c.z, y, y, 2, 2, "minecraft:light_blue_concrete");
@@ -276,8 +316,8 @@ export function buildLobbyV2(c) {
   //  NW: rules board + reading garden
   // ---------------------------------------------------------------------------
   B(-44, 0, -44, -24, 0, -24, "minecraft:polished_tuff");
-  B(-38, 1, -44, -25, 11, -44, "minecraft:tuff_bricks");
-  B(-37, 2, -43, -26, 10, -43, "minecraft:black_concrete");
+  B(-38, 1, -44, -25, 8, -44, "minecraft:tuff_bricks");
+  B(-37, 2, -43, -26, 7, -43, "minecraft:black_concrete");
   for (const x of [-38, -32, -26]) B(x, 1, -30, x, 1, -29, "minecraft:bookshelf");
 
   // ---------------------------------------------------------------------------
@@ -338,4 +378,46 @@ export function buildLobbyV2(c) {
 export function lobbyBoundsV2(c) {
   const r = LOBBY2_R + 4;
   return { min: { x: c.x - r, y: c.y - 6, z: c.z - r }, max: { x: c.x + r, y: c.y + 30, z: c.z + r } };
+}
+
+/**
+ * V2.2 in-place lobby update (lobby revision 2 -> 3). Instead of clearing and
+ * rebuilding the whole floating lobby (players standing in it could fall),
+ * only the boxes that changed are re-placed, taken block for block from the
+ * full revision-3 build plan: the leaderboard / FFA / kits / rules boards
+ * and the podium stage. Floors stay solid the whole time.
+ * Boxes are relative to the lobby centre (y relative to the floor).
+ */
+export const LOBBY_V3_PATCH_BOXES = [
+  { a: [-23, 1, -42], b: [23, 14, -42] }, // hall boards (lowered)
+  { a: [-8, 0, -34], b: [8, 4, -29] }, // podium stage + lights
+  { a: [43, 2, -10], b: [43, 12, 10] }, // FFA board
+  { a: [-43, 2, -16], b: [-43, 13, 16] }, // kits boards
+  { a: [-38, 1, -44], b: [-25, 12, -43] }, // rules board
+];
+
+/** Plan that turns a revision-2 lobby into revision 3 (see LOBBY_V3_PATCH_BOXES). */
+export function lobbyPatchV3Plan(c) {
+  const full = buildLobbyV2(c);
+  const out = new Plan();
+  for (const bx of LOBBY_V3_PATCH_BOXES) {
+    const min = { x: c.x + bx.a[0], y: c.y + bx.a[1], z: c.z + bx.a[2] };
+    const max = { x: c.x + bx.b[0], y: c.y + bx.b[1], z: c.z + bx.b[2] };
+    const bp = blueprintRegion(full, min, max);
+    for (let y = min.y; y <= max.y; y++) {
+      for (let z = min.z; z <= max.z; z++) {
+        // Merge runs of the same block along x into one fill.
+        let runStart = min.x;
+        let runSpec = bp.at(min.x, y, z);
+        for (let x = min.x + 1; x <= max.x + 1; x++) {
+          const spec = x <= max.x ? bp.at(x, y, z) : undefined;
+          if (x <= max.x && spec === runSpec) continue;
+          if (runSpec !== undefined) out.box(runStart, y, z, x - 1, y, z, runSpec);
+          runStart = x;
+          runSpec = spec;
+        }
+      }
+    }
+  }
+  return out;
 }
