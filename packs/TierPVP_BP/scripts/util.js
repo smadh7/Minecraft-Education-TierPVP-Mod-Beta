@@ -58,6 +58,31 @@ export function trackerTitle(player, text) {
   } catch {}
 }
 
+/**
+ * V2.4.1 Victory Flash prompt marker: the resource pack (ui/hud_screen.json,
+ * "tpvp_flash_prompt") draws titles that carry it at the BOTTOM of the
+ * screen, above the hotbar, instead of the big centre title.
+ */
+export const FLASH_MARK = "§j§f§p";
+
+/** Show / refresh the bottom-screen flash prompt (short stay: it vanishes by itself if not refreshed). */
+export function flashPromptTitle(player, text, stayTicks = 8) {
+  try {
+    player.onScreenDisplay.setTitle(FLASH_MARK + text, { fadeInDuration: 0, stayDuration: stayTicks, fadeOutDuration: 0, subtitle: "" });
+    session(player).titleBusyUntil = system.currentTick + stayTicks + 1; // the quest tracker waits
+  } catch {}
+}
+
+/** Hide the flash prompt now (an empty marker title is invisible) and let the quest tracker redraw. */
+export function clearFlashPrompt(player) {
+  try {
+    player.onScreenDisplay.setTitle(FLASH_MARK, { fadeInDuration: 0, stayDuration: 1, fadeOutDuration: 0, subtitle: "" });
+    const s = session(player);
+    s.titleBusyUntil = 0;
+    s.questHud = undefined;
+  } catch {}
+}
+
 export function sound(player, id, pitch = 1, volume = 1) {
   try {
     player.playSound(id, { pitch, volume });

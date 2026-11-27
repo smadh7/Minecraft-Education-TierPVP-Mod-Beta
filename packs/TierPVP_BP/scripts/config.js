@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.4.0";
+export const ADDON_VERSION = "2.4.1";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -351,8 +351,12 @@ export const CONFIG = {
       fireworkRockets: 64,
     },
     flash: {
-      /** Ticks the killer has to press SNEAK (B on controller) after a legit kill. */
-      windowTicks: 40,
+      /**
+       * Ticks the killer has to press SNEAK after a legit kill (V2.4.1: 3 s,
+       * was 2 s - long enough to read the bottom-screen prompt + countdown).
+       * Only Sneak is supported; a controller's B button is NOT claimed.
+       */
+      windowTicks: 60,
       /** Hard cap for any Victory Flash (safety restore after this many ticks). */
       maxTicks: 90,
       /** Players within this many blocks also see / hear the flash (they are in the same world anyway). */
@@ -369,6 +373,37 @@ export const CONFIG = {
     buttons: {
       /** Secret lobby buttons (BUTTON LOVER). Positions are picked from these offsets around the lobby centre. */
       count: 3,
+    },
+  },
+
+  // ---------------------------------------------------------------------------
+  //  V2.4.1 polish
+  // ---------------------------------------------------------------------------
+  v241: {
+    spear: {
+      /** Spear variant until a player picks one. NO ELY = the Spear kit exactly as before V2.4.1. */
+      defaultVariant: "noely",
+      /** Where the elytra goes in the PERMA ELY / FIREWORKS variants (the web moves to a free inventory slot). */
+      elytraSlot: 7,
+    },
+    titles: {
+      /** FORMER GOD: permanent, earned by holding a Top 3 Elo spot once ... */
+      formerGod: {
+        /** ... with a leaderboard of at least this many players (no "3 players = 3 gods") ... */
+        minBoard: 5,
+        /** ... after placement and at least this many games. */
+        minGames: 10,
+      },
+      /** Veteran (permanent achievement): total playtime in hours. */
+      veteranHours: 10,
+    },
+    flash: {
+      /** Bottom "VICTORY FLASH AVAILABLE" prompt refresh (ticks). */
+      promptEveryTicks: 4,
+    },
+    companion: {
+      /** TOJI WORM follows its owner in the lobby / AFK garden only (never in fights). */
+      followEveryTicks: 2,
     },
   },
 

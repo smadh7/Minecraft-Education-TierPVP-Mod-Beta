@@ -38,15 +38,40 @@ export function adminBadge(phase = 0) {
   return `§8[${rainbow("ADMIN", phase)}§8]§r`;
 }
 
-/** Badge shown in chat / kill feed: admins get ADMIN in front of their tier. */
-export function displayBadge(name, tier, phase = 0) {
-  return isAdminName(name) ? `${adminBadge(phase)} ${tierBadge(tier)}` : tierBadge(tier);
+/**
+ * Badge shown in chat / kill feed / boards. `adminShown` = the player has the
+ * ADMIN title EQUIPPED (V2.4.1: admins can take it off; permissions are not
+ * affected). Default (old callers): every admin name shows it.
+ */
+export function displayBadge(name, tier, phase = 0, adminShown = isAdminName(name)) {
+  return adminShown && isAdminName(name) ? `${adminBadge(phase)} ${tierBadge(tier)}` : tierBadge(tier);
 }
 
-/** Overhead name tag. Admins get an extra animated ADMIN line on top. */
-export function overheadTag(name, tier, phase = 0) {
-  const base = nameTagFor(name, tier);
-  if (!isAdminName(name)) return base;
-  const tierLine = base.split("\n")[0];
-  return `${rainbow("ADMIN", phase)}\n${tierLine}\n${rainbow(name, phase + 3)}`;
+/**
+ * Same, from a profile: ADMIN only if equipped (cos.title === "admin") by a
+ * real admin. Never adds a cosmetic title - names stay short.
+ * @param {{name:string, cos?:{title?:string}}} p
+ */
+export function profileBadge(p, tier, phase = 0) {
+  return displayBadge(p?.name, tier, phase, p?.cos?.title === "admin");
+}
+
+/**
+ * Overhead name tag (V2.4.1). Roles, tiers and cosmetic titles are separate
+ * and never repeated:
+ *   ADMIN equipped:   "[ADMIN] [LT4] MADHUP"          (animated rainbow)
+ *   cosmetic title:   "[LT4] Steve" + "\n" + "Sparring Partner"
+ *   nothing:          "[LT4] Steve"
+ *   unranked:         "Unranked Steve"
+ * @param {string} name
+ * @param {{id:string, color:string, rank:number}} tier
+ * @param {number} [phase]
+ * @param {{admin?:boolean, title?:string}} [opts] admin = ADMIN equipped; title = coloured cosmetic title text
+ */
+export function overheadTag(name, tier, phase = 0, opts = {}) {
+  const admin = !!opts.admin && isAdminName(name);
+  const ranked = !!tier && tier.rank >= 1;
+  const tierPart = ranked ? `${tier.color}${tier.rank >= 9 ? "§l" : ""}[${tier.id}]§r` : "§7Unranked§r";
+  const head = admin ? `§8[${rainbow("ADMIN", phase)}§8]§r ${tierPart} ${rainbow(name, phase + 3)}` : `${tierPart} §f${name}`;
+  return opts.title && !admin ? `${head}\n${opts.title}` : head;
 }

@@ -167,9 +167,9 @@ test("quests: only the active quest (and secret ones) progress; rewards granted 
   assert.deepEqual(r.completed.map((d) => d.id), ["first_blood"]);
   assert.deepEqual(r.unlocked.titles, ["rookie"]);
   // exploits: completing again, restarting, repairing
-  assert.deepEqual(QL.completeQuest(p, QL.questById("first_blood")), { titles: [], flashes: [] });
+  assert.deepEqual(QL.completeQuest(p, QL.questById("first_blood")), { titles: [], flashes: [], companions: [] });
   assert.equal(QL.startQuest(p, "first_blood").ok, false);
-  assert.deepEqual(QL.repairRewards(p), { titles: [], flashes: [] });
+  assert.deepEqual(QL.repairRewards(p), { titles: [], flashes: [], companions: [] });
   assert.equal(cosOf(p).titles.filter((t) => t === "rookie").length, 1);
 });
 
@@ -201,9 +201,9 @@ test("quests: secret BUTTON LOVER counts without being active, is REDACTED until
   QL.applyQuestEvent(p, { type: "buttons", buttons: 2 });
   assert.equal(QL.isDone(p, "button_lover"), false);
   const r = QL.applyQuestEvent(p, { type: "buttons", buttons: 3 });
-  assert.deepEqual(r.unlocked, { titles: ["button_man"], flashes: ["button"] });
+  assert.deepEqual(r.unlocked, { titles: ["button_man"], flashes: ["button"], companions: [] });
   assert.equal(QL.questName(p, def), "BUTTON LOVER");
-  assert.deepEqual(QL.applyQuestEvent(p, { type: "buttons", buttons: 3 }).unlocked, { titles: [], flashes: [] }, "no duplicate rewards");
+  assert.deepEqual(QL.applyQuestEvent(p, { type: "buttons", buttons: 3 }).unlocked, { titles: [], flashes: [], companions: [] }, "no duplicate rewards");
 });
 
 test("quests: chain length + FOUR... the hardest quest needs a real chain and a 7-kill life", () => {
@@ -239,8 +239,8 @@ test("quests: tracker text shows the active quest only", () => {
 // ---------------------------------------------------------------- 7. cosmetics / titles
 test("cosmetics: unlocks are idempotent; locked items can't be equipped; dynamic titles follow the board", () => {
   const p = blank();
-  assert.deepEqual(grantUnlocks(p, { titles: ["rookie", "rookie", "champion"], flashes: ["spark", "ratio"] }), { titles: ["rookie"], flashes: ["ratio"] });
-  assert.deepEqual(grantUnlocks(p, { titles: ["rookie"], flashes: ["ratio"] }), { titles: [], flashes: [] });
+  assert.deepEqual(grantUnlocks(p, { titles: ["rookie", "rookie", "champion"], flashes: ["spark", "ratio"] }), { titles: ["rookie"], flashes: ["ratio"], companions: [] });
+  assert.deepEqual(grantUnlocks(p, { titles: ["rookie"], flashes: ["ratio"] }), { titles: [], flashes: [], companions: [] });
   assert.equal(equipTitle(p, "hired_killer"), false);
   assert.equal(equipFlash(p, "four_black"), false);
   assert.equal(equipFlash(p, "spark"), true, "free flash");
@@ -251,7 +251,7 @@ test("cosmetics: unlocks are idempotent; locked items can't be equipped; dynamic
   assert.equal(dyn.elo1, "a", "tie -> id order (same as the leaderboard)");
   assert.equal(dyn.elo2, "b");
   assert.equal(dyn.elo3, "c");
-  assert.equal(dyn.playtime1, "b", "playtime tie -> id order");
+  assert.equal(dyn.playtime1, undefined, "V2.4.1: no live playtime title any more (Veteran is a permanent achievement)");
   assert.equal(hasTitle(a, "champion", dyn), true);
   a.cos = { title: "champion", flash: "", titles: [], flashes: [] };
   assert.match(titleTag(a, dyn), /Champion/);
@@ -397,7 +397,7 @@ test("migration V2.4: additive + idempotent, stats untouched", () => {
   applyV24Defaults(old);
   assert.equal(JSON.stringify(old), once, "idempotent");
   assert.equal(JSON.stringify({ elo: old.elo, kills: old.kills, deaths: old.deaths }), before);
-  assert.deepEqual(old.cos, { title: "", flash: "", titles: [], flashes: [] });
+  assert.deepEqual(old.cos, { title: "", flash: "", titles: [], flashes: [], companion: "", companions: [] });
 });
 
 const ELO = { floor: 0, start: 1000 };
@@ -456,8 +456,8 @@ test("transfer: cross-world import unions unlocks, keeps local choices, repeat i
 test("quest reward exploit: imported 'done' without 'claimed' is rewarded once on join, never twice", () => {
   const p = blank();
   p.quests.done = ["duelist"];
-  assert.deepEqual(QL.repairRewards(p), { titles: ["duelist"], flashes: [] });
-  assert.deepEqual(QL.repairRewards(p), { titles: [], flashes: [] });
+  assert.deepEqual(QL.repairRewards(p), { titles: ["duelist"], flashes: [], companions: [] });
+  assert.deepEqual(QL.repairRewards(p), { titles: [], flashes: [], companions: [] });
 });
 
 // ---------------------------------------------------------------- 11. wiring

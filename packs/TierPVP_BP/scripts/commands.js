@@ -19,7 +19,7 @@ import { toggleAfk, leaveAfk } from "./afk.js";
 import { adminPanel, canAdmin, pickProfile, confirmEloEdit, confirmReset, eventsMenu } from "./admin.js";
 import { playtimeSeconds, playtimeOfName } from "./playtime.js";
 import { fmtDurationLong } from "./format.js";
-import { displayBadge } from "./titles.js";
+import { profileBadge } from "./titles.js";
 import { profileOf, save, topByElo, topByKit } from "./data.js";
 import { tierOf, kitTierOf, tierBadge } from "./tiers.js";
 import { setupWorld } from "./setup.js";
@@ -216,7 +216,7 @@ export function registerCommands(reg) {
       const t = system.currentTick;
       if (t - (s.lastChatTick ?? -100) < CHAT_COOLDOWN_TICKS) return msg(player, "§cSlow down a little!");
       s.lastChatTick = t;
-      world.sendMessage(`${displayBadge(player.name, tierOf(profileOf(player)))} §f${player.name}§7: §f${text}`);
+      world.sendMessage(`${profileBadge(profileOf(player), tierOf(profileOf(player)))} §f${player.name}§7: §f${text}`);
     })
   );
 

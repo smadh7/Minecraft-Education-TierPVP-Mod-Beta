@@ -14,7 +14,7 @@ import { recordResult, recordUnratedDeath } from "./ranking.js";
 import { leaveQueue } from "./duels.js";
 import { profileOf } from "./data.js";
 import { tierOf } from "./tiers.js";
-import { displayBadge } from "./titles.js";
+import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
 import { fireArenaExit } from "./hooks.js";
 import { eventKillRule } from "./eventhooks.js";
@@ -95,8 +95,8 @@ export function onFfaDeath(victim, killer) {
   const rule = eventKillRule(victim, killer) ?? {};
   if (killer && ks && ks.mode === "ffa" && ks.arenaId === vs.arenaId && !rule.unrated) {
     const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "" });
-    const kt = displayBadge(killer.name, tierOf(profileOf(killer)));
-    const vt = displayBadge(victim.name, tierOf(profileOf(victim)));
+    const kt = profileBadge(profileOf(killer), tierOf(profileOf(killer)));
+    const vt = profileBadge(profileOf(victim), tierOf(profileOf(victim)));
     const farmNote = (r.farm < 1 ? " §8(repeat kill)" : "") + (rule.note ? ` §8(${rule.note}§8)` : "");
     for (const p of ffaPlayers(vs.arenaId)) {
       p.sendMessage(`§c${victim.name} ${vt} §7was killed by §a${killer.name} ${kt} §8[${fmtDelta(r.gain)}§8/${fmtDelta(-r.loss)}§8]${farmNote}`);

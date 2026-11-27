@@ -1,6 +1,7 @@
 // =============================================================================
 //  V2.4 loadouts (pure module, unit tested in Node - no @minecraft imports).
 //   * Mace kit variants: PERMA ELY / FIREWORKS / NO ELY.
+//   * V2.4.1: the same three variants for the Spear kit (shared code).
 //   * Per-kit hotbar / inventory layouts chosen by the player.
 //   * Which potion effects survive a kill refill.
 //  kitapply.js turns the result into real items.
@@ -21,9 +22,22 @@ export const MACE_VARIANTS = {
 };
 export const MACE_VARIANT_IDS = Object.keys(MACE_VARIANTS);
 
+/**
+ * V2.4.1: the Spear kit gets the same three variants (shared code). The
+ * Spear never gets a mace and keeps its spears / enchantments in every variant;
+ * NO ELY is the Spear kit exactly as it was before V2.4.1.
+ * @type {Record<string, MaceVariant>}
+ */
+export const SPEAR_VARIANTS = {
+  perma: { id: "perma", name: "PERMA ELY", short: "Perma Ely", desc: "Spear kit + a permanent elytra. No fireworks, no timer.", icon: "textures/items/elytra" },
+  fireworks: { id: "fireworks", name: "FIREWORKS", short: "Fireworks", desc: `Spear kit + elytra + 64 rockets. The elytra wears out after ~${V.mace.fireworksFlightSeconds}s of flight; a legit kill restores it.`, icon: "textures/items/fireworks" },
+  noely: { id: "noely", name: "NO ELY", short: "No Ely", desc: "The classic Spear kit: spears, sword, wind charges. No elytra.", icon: "textures/items/spear/diamond_spear" },
+};
+export const SPEAR_VARIANT_IDS = Object.keys(SPEAR_VARIANTS);
+
 /** A valid variant id (unknown / missing -> the default). */
-export function cleanVariant(v) {
-  return typeof v === "string" && MACE_VARIANTS[v] ? v : V.mace.defaultVariant;
+export function cleanVariant(v, fallback = V.mace.defaultVariant) {
+  return typeof v === "string" && MACE_VARIANTS[v] ? v : fallback;
 }
 
 /** The Mace variant a profile uses. */
@@ -31,25 +45,92 @@ export function maceVariantOf(profile) {
   return cleanVariant(profile?.mace);
 }
 
+/** The Spear variant a profile uses (default NO ELY = the pre-V2.4.1 kit). */
+export function spearVariantOf(profile) {
+  return cleanVariant(profile?.spear, CONFIG.v241.spear.defaultVariant);
+}
+
+/** Which variant family a kit has: "mace", "spear" or "" (none). */
+export function variantFamily(kit) {
+  if (kit?.rules?.maceVariants) return "mace";
+  if (kit?.rules?.spearVariants) return "spear";
+  return "";
+}
+
 /** Does this kit have selectable variants? */
 export function hasVariants(kit) {
-  return !!kit?.rules?.maceVariants;
+  return !!variantFamily(kit);
 }
+
+/** The variant table of a kit (undefined = no variants). */
+export function variantsFor(kit) {
+  const f = variantFamily(kit);
+  return f === "mace" ? MACE_VARIANTS : f === "spear" ? SPEAR_VARIANTS : undefined;
+}
+
+/** The variant a profile uses for this kit (undefined = the kit has none). */
+export function variantOf(profile, kit) {
+  const f = variantFamily(kit);
+  return f === "mace" ? maceVariantOf(profile) : f === "spear" ? spearVariantOf(profile) : undefined;
+}
+
+/** Profile field that stores a family's choice. */
+export function variantField(kit) {
+  return /** @type {"mace"|"spear"|""} */ (variantFamily(kit));
+}
+
+/** Display name of a kit's variant ("" when the kit has none). */
+export function variantName(kit, variant) {
+  const t = variantsFor(kit);
+  return t && variant ? t[cleanVariant(variant)].name : "";
+}
+
+/** First free inventory slot 9-35 (-1 = none). */
+function firstFree(items) {
+  const used = new Set(items.map((i) => i.slot));
+  for (let s = 9; s <= MAX_SLOT; s++) if (!used.has(s)) return s;
+  return -1;
+}
+
+/** Put `item` in `slot`; whatever was there moves to the first free inventory slot. */
+function placeAt(items, slot, item) {
+  const blocker = items.find((i) => i.slot === slot);
+  if (blocker) {
+    const free = firstFree(items);
+    if (free < 0) return false;
+    blocker.slot = free;
+  }
+  items.push({ ...item, slot });
+  return true;
+}
+
+const SPEAR_ELYTRA = { id: "minecraft:elytra", count: 1 };
 
 /**
  * The kit's items for one variant (copies; the kit itself is never changed).
- * PERMA ELY: the kit as defined (elytra in slot 4, full durability).
- * FIREWORKS: elytra + 64 rockets in the hotbar (the hotbar totem moves to
- *            the first free inventory slot).
- * NO ELY:    the elytra is removed, nothing else changes.
+ * Mace (V2.4, unchanged):
+ *   PERMA ELY: the kit as defined (elytra in slot 4, full durability).
+ *   FIREWORKS: elytra + 64 rockets in the hotbar (the hotbar totem moves to
+ *              the first free inventory slot).
+ *   NO ELY:    the elytra is removed, nothing else changes.
+ * Spear (V2.4.1): the kit has no elytra of its own.
+ *   PERMA ELY: + elytra in the hotbar (CONFIG.v241.spear.elytraSlot; the web
+ *              moves to a free inventory slot).
+ *   FIREWORKS: + elytra + 64 rockets in slot 8 (the steak moves).
+ *   NO ELY:    the kit exactly as before.
  * @param {{items:any[], rules:any}} kit
  * @param {string} variant
  * @returns {any[]}
  */
 export function variantItems(kit, variant) {
   const items = kit.items.map((i) => ({ ...i }));
-  if (!hasVariants(kit)) return items;
-  const v = cleanVariant(variant);
+  const family = variantFamily(kit);
+  if (!family) return items;
+  const v = cleanVariant(variant, family === "spear" ? CONFIG.v241.spear.defaultVariant : V.mace.defaultVariant);
+  if (family === "spear") {
+    if (v === "noely") return items;
+    if (!items.some((i) => i.id === "minecraft:elytra")) placeAt(items, CONFIG.v241.spear.elytraSlot, SPEAR_ELYTRA);
+  }
   const ely = items.find((i) => i.id === "minecraft:elytra");
   if (v === "noely") return items.filter((i) => i.id !== "minecraft:elytra");
   if (ely) {
@@ -62,25 +143,11 @@ export function variantItems(kit, variant) {
       ely.lore = ["§7Full durability. Wears out after", `§7~${V.mace.fireworksFlightSeconds}s of flight. Legit kills restore it.`];
     }
   }
-  if (v === "fireworks") {
-    const used = new Set(items.map((i) => i.slot));
-    let rocketSlot = 8;
-    const blocker = items.find((i) => i.slot === rocketSlot);
-    if (blocker) {
-      let free = -1;
-      for (let s = 9; s <= MAX_SLOT; s++) if (!used.has(s)) {
-        free = s;
-        break;
-      }
-      if (free >= 0) blocker.slot = free;
-      else rocketSlot = -1;
-    }
-    if (rocketSlot >= 0) items.push({ slot: rocketSlot, id: "minecraft:firework_rocket", count: V.mace.fireworkRockets, name: "§eRockets", lore: ["§7Boost while gliding."] });
-  }
+  if (v === "fireworks") placeAt(items, 8, { id: "minecraft:firework_rocket", count: V.mace.fireworkRockets, name: "§eRockets", lore: ["§7Boost while gliding."] });
   return items;
 }
 
-/** Storage key of a layout: one per kit, Mace one per variant (their items differ). */
+/** Storage key of a layout: one per kit; Mace / Spear one per variant (their items differ). */
 export function layoutKey(kitId, variant = undefined) {
   return variant ? `${kitId}:${cleanVariant(variant)}` : kitId;
 }

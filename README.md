@@ -15,6 +15,7 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
   - **rank-up effects**.
 - **V2.3:** `/export` + `/import` between worlds and 8 FFA minigame events.
 - **V2.4:** **quests** and questlines, equippable **titles** (including live #1/#2/#3 and Veteran), cosmetic **Victory Flashes**, 3 **Mace variants**, a **kit layout editor**, potion effects that survive kill refills, Trapper sand + netherrack and a real fix for the bucket bug.
+- **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
 - Uses **only stable Script APIs**: `@minecraft/server` 2.6.0 and `@minecraft/server-ui` 2.0.0. It needs **no experiments**, no Beta APIs and no `graphics.pbr`.
 
 ![Colosseum](docs/maps/colosseum.png) ![Forest Ruins](docs/maps/forest.png) ![Nether Citadel](docs/maps/citadel.png)
@@ -307,27 +308,34 @@ Open the **book** in the lobby (or `/quest`).
 
 The questlines are original content inspired by the brief: no copied scenes, dialogue, models or likenesses.
 
-**Titles** come from quests and achievements (Centurion: 100 kills, Gladiator: 25 wins, Unstoppable: a 10-kill streak). **Dynamic titles** are #1 Champion, #2 Contender and #3 Challenger (Elo) and Veteran (most playtime). They update every ~10 s, ties follow the leaderboard order, and a title is lost together with the position. Your equipped title shows on a small line above your tier tag, in your profile and on the boards.
+**Titles** (book → Cosmetics → Titles) come from quests and achievements: Centurion (100 kills), Gladiator (25 wins), Unstoppable (a 10-kill streak), **Veteran (10 h total playtime)** and **FORMER GOD**. FORMER GOD is a permanent unlock for reaching the Elo Top 3 once, with 10+ games and a board of 5+ players.
+- **Live titles:** #1 Champion, #2 Contender and #3 Challenger update every ~10 s and are lost together with the position.
+- **ADMIN:** a title that only the configured admins can see, equip, switch and unequip. It is cosmetic and has nothing to do with admin permissions.
+- **One title at a time:** the overhead tag is `[TIER] Name` with the title on a second line, or `[ADMIN] [TIER] Name` when ADMIN is equipped. Nothing is added automatically.
 
 **Victory Flashes (cosmetic only).**
-- **How to trigger:** after a legit kill in FFA or Duels, **sneak within 2 seconds**. The stable API can only read Jump and Sneak, so a specific controller button such as B can't be used.
-- **What happens:** a 2.5–4 s camera cinematic plays for you and your victim. Nearby players see the effects but keep their own camera.
+- **How to trigger:** after a legit kill in FFA or Duels, **"VICTORY FLASH AVAILABLE / SNEAK TO ACTIVATE"** appears at the bottom of the screen with a countdown. **Sneak within 3 seconds.** The stable API can only read Jump and Sneak, so a specific controller button such as B can't be used.
+- **What happens:** a 2.7–4.4 s cinematic plays for you and your victim. You dash, glide, hop and pose around your victim, who reacts by stepping back, dodging, staggering, getting knocked away or launched, and vanishing. Afterwards you're put back exactly where you stood. Nearby players see the effects but keep their own camera.
 - **Fairness:** both of you are untouchable and can't attack meanwhile. One flash runs per arena at a time.
 - **Safety:** camera, movement and items always come back, even after death, a disconnect or a restart.
 - **Settings:** preview any flash from the lobby. Turn off "watch Victory Flashes" to be replaced by a mannequin in other people's flashes.
 
-## Mace variants and kit layouts (V2.4)
+**Cosmetics page (V2.4.1):** the book has Quests, **Cosmetics** (Titles, Victory Flashes, Companions), Kit Variants, Kit Layouts and Help & Settings, with Back on every page. Locked items show their requirement.
 
-**Mace** has enchanted diamond armour and the same maces in every variant. You pick the variant when choosing Mace (change it any time from the book):
+**TOJI WORM (V2.4.1):** an original cosmetic worm companion, the reward for finishing THE ONE WHO LEFT IT ALL BEHIND. Equip it in Cosmetics → Companions. It follows you in the lobby and AFK garden only, never in fights or during flashes, and can't be hit.
+
+## Mace / Spear variants and kit layouts (V2.4, V2.4.1)
+
+**Mace** has enchanted diamond armour and the same maces in every variant. **Spear** (V2.4.1) keeps its own spears and enchantments and never gets a mace. You pick the variant when choosing the kit, and can change it any time in the book → Kit Variants:
 - **PERMA ELY:** the elytra never breaks.
 - **FIREWORKS:** 64 rockets, and the elytra lasts about 25 s of gliding. A legit kill restores it.
-- **NO ELY:** no elytra.
+- **NO ELY:** no elytra. This is the default for Spear and the exact pre-V2.4.1 Spear kit.
 
 **Kit layouts** (book → Kit Layouts, or `/layout`):
-- **Drag and drop:** your kit appears in your inventory. Arrange it, and it autosaves. Sneak twice or `/layout done` to finish.
-- **Menu:** pick an item, then a slot.
+- **Main editor:** kit → (variant) → item → slot → **Confirm**. If the slot is taken, the two items swap. It saves instantly.
+- **Drag and drop (optional):** your kit appears in your inventory. Arrange it and it saves after every change. Sneak twice or `/layout done` to finish.
 
-RESTORE DEFAULTS resets a kit. Layouts are per kit (Mace: per variant) and are used on every kit give and kill refill. Event items, armour and the offhand never move.
+RESTORE DEFAULTS resets one kit, or one variant. Every variant of Mace and Spear has its own layout. Layouts are used on every kit give and kill refill. Event items, armour and the offhand never move.
 
 **Potion effects you drank survive kill refills** with their exact remaining time; they are never refreshed or extended.
 
@@ -429,7 +437,13 @@ The lobby and maps are protected from breaking.
   - **Trigger:** the flash uses Sneak. The stable API can't read the B button.
   - **Quest tracker:** its top-right position is a resource-pack UI override (JSON UI is unofficial and being phased out). On a client that ignores it, the tracker shows as a normal title instead.
   - **Layout editor:** drag and drop shows potions as plain potion items.
-- **V2.1 was tried by the owner on a copy of a world. V2.2, v2.2.1, V2.3 and V2.4 have not been tested in-game.** V2.4 is checked only in Node: typecheck, the validator and 204 automated tests with simulated APIs, including flashes interrupted by disconnect, death or restart, simultaneous flashes, a kit change mid-quest, reward exploits, cross-world import of V2.4 data and falling Trapper sand. V1 was confirmed working in Education 26.32. V2.3 (transfers and all 8 events) is only checked in Node, without the game:
+- **V2.4.1 limits:**
+  - **Flash and Cosmic movement** uses staged teleports (one per tick) with no custom player animations. A wall stops a move early (`tryTeleport` with `checkForBlocks`), and the Cosmic rise stops at a ceiling.
+  - **Bottom flash prompt:** a resource-pack UI override, like the quest tracker. A client that ignores it shows the prompt as a normal title, and a short action-bar line is also shown.
+  - **TOJI WORM** is moved by script every 2 ticks (no AI pathfinding) and only exists in the lobby and AFK garden. It may lag a step behind on a busy server.
+  - **Black hole miss outside the arena** is shown as a short visual only, with no pull, because the rules only allow pulls inside the arena.
+- **V2.4.0 was played in real Education multiplayer by the owner.** The Mace kit and bucket placement and reset were confirmed working there, and the issues reported are what V2.4.1 fixes. **V2.4.1 itself has not been tested in-game.** It is checked only in Node: typecheck, the validator (including every particle and sound id) and 237 automated tests with simulated APIs. These include flashes that run on a simulated tick queue (killer moves, victim reactions, coloured particles, the prompt, cleanup and putting the killer back), title permissions, per-variant layouts, Spear variants and the 24 → 25 migration.
+- **V2.1 was tried by the owner on a copy of a world. V2.2, v2.2.1 and V2.3 have not been tested in-game.** V2.4 is checked only in Node: typecheck, the validator and 204 automated tests with simulated APIs, including flashes interrupted by disconnect, death or restart, simultaneous flashes, a kit change mid-quest, reward exploits, cross-world import of V2.4 data and falling Trapper sand. V1 was confirmed working in Education 26.32. V2.3 (transfers and all 8 events) is only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,
   - the static validator: blocks, items, kits, textures and imports,
   - 166 unit and simulation tests, including the full export -> import -> repeat -> first-join path on a simulated world, every bunker orientation and every event Elo rule, plus a module-load smoke test, a barrier flood-fill of every map, end-to-end data migration, the board / podium positions against the real lobby build, and the blueprint repair against the real FFA maps.

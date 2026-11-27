@@ -1,0 +1,14 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "tpvp:toji_worm",
+      "materials": { "default": "entity_alphatest" },
+      "textures": { "default": "textures/entity/tpvp/toji_worm" },
+      "geometry": { "default": "geometry.tpvp.toji_worm" },
+      "animations": { "wiggle": "animation.tpvp.toji_worm.wiggle" },
+      "scripts": { "animate": ["wiggle"] },
+      "render_controllers": ["controller.render.default"]
+    }
+  }
+}

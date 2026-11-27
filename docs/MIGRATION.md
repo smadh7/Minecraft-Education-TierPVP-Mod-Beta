@@ -1,3 +1,28 @@
+# Upgrading to V2.4.1: what happens to player data
+
+**Short version:** install `TierPVP-v2.4.1.mcaddon` over v2.4.0 (or older). It uses the same pack UUIDs, version 2.4.1; remove older packs if the world still lists them. Keep using the same world. **Nothing is reset.**
+
+1. **Backup first.** On the first start, before any profile is touched, every profile is written to the backup **`pre_v2_4_1`** (`/admin` → Backups). It is written once, only if some profile still has V2.4.0 data (`dataVersion` 24). Worlds coming straight from V2.3 get the `pre_v2_4` backup instead.
+2. **Versioned, additive migration** (`dataVersion` 24 → **25**). It only adds what is missing:
+
+   | Field | Default | What it is |
+   |---|---|---|
+   | `cos.companion`, `cos.companions` | `""`, `[]` | equipped companion and unlocked ones (TOJI WORM) |
+   | `spear` | *(not written until the player picks)* | Spear variant (`perma` / `fireworks` / `noely`; missing = **NO ELY**, the old kit) |
+   | `layouts["spear:<variant>"]` | *(only when edited)* | Spear layouts, one per variant, next to the existing `mace:<variant>` ones |
+
+   - Elo, per-kit Elo, tiers, kills, deaths, wins, streaks, playtime, the Mace variant, all layouts, quests, titles, flashes, secret progress and settings are **not changed** (tested).
+   - A damaged `spear` value is kept as `legacy_spear`, never silently dropped.
+   - **Idempotent:** running it again changes nothing (tested).
+3. **Titles:**
+   - **ADMIN** is never stored. It is available to the configured admin names only.
+   - **FORMER GOD** is granted to current Top 3 holders who qualify, on the next leaderboard refresh.
+   - **Veteran** is now a permanent playtime achievement (10 h): granted on join or on the playtime check if you qualify. If you had it equipped, it stays valid.
+4. **TOJI WORM** is granted on join to everyone who already finished THE ONE WHO LEFT IT ALL BEHIND. It is unlocked, not equipped automatically.
+5. **Going back to v2.4.0 is safe:** it ignores `spear`, the companions and the `spear:*` layouts. The profiles keep them.
+
+**Export / import:** V2.4.1 exports carry the Spear variant and companions, and V2.4.0 and V2.3 exports still import. Unlocks are merged, and the destination's own choices win (equipped title, flash and companion, Mace and Spear variant, layouts). The ADMIN title is never imported.
+
 # Upgrading to V2.4: what happens to player data
 
 **Short version:** install `TierPVP-v2.4.0.mcaddon` over v2.3.0 or v2.2.x. It uses the same pack UUIDs, version 2.4.0; remove older packs if the world still lists them. Keep using the same world. **Nothing is reset.**

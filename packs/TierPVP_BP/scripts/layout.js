@@ -1,13 +1,16 @@
 // =============================================================================
 //  V2.4 kit layout editor (lobby only).
 //
-//  Two ways to edit, both saved per kit (Mace: per variant) in
+//  Two ways to edit, both saved per kit (Mace / Spear: per variant) in
 //  profile.layouts and applied by applyKit() on EVERY give / refill:
-//   1. Drag & drop: the kit's items are put in your inventory (locked to the
+//   1. Menu (V2.4.1 main way, works everywhere): select an item -> select a
+//      slot -> confirm (swaps with what is there).
+//   2. Drag & drop: the kit's items are put in your inventory (locked to the
 //      inventory, so they can't be dropped), you arrange them like in a
-//      chest, it autosaves every 2 s. Finish with SNEAK twice, /layout done,
+//      chest. V2.4.1: saved after EVERY inventory change (+ every 2 s as a
+//      safety net); items are found by a hidden lore tag and, if a client
+//      strips lore, by item type. Finish with SNEAK twice, /layout done,
 //      /spawn - or just join a game (it saves first).
-//   2. Menu: pick an item, then pick its slot (swaps with what is there).
 //  RESTORE DEFAULTS deletes the layout. Only kit items move: armour,
 //  offhand, event items and temporary items are never part of a layout.
 // =============================================================================
@@ -16,7 +19,7 @@ import { session } from "./state.js";
 import { profileOf, save } from "./data.js";
 import { getKit } from "./kits.js";
 import { makeItem, giveLobbyItems, onBeforeInventoryReset } from "./kitapply.js";
-import { variantItems, hasVariants, maceVariantOf, layoutKey, resolveSlots, layoutFromEntries, isDefaultLayout, cleanLayout, MACE_VARIANTS } from "./loadout.js";
+import { variantItems, variantOf, variantName, hasVariants, cleanVariant, layoutKey, resolveSlots, layoutFromEntries, isDefaultLayout, cleanLayout } from "./loadout.js";
 import { msg, sound, now, isValid } from "./util.js";
 
 const MARK = "§8§o#layout:";
@@ -72,6 +75,48 @@ export function slotLabel(s) {
   return s < 9 ? `Hotbar ${s + 1}` : `Inventory ${s - 8}`;
 }
 
+/** Item id the editor puts in the inventory for an editor item (potions show as plain potions). */
+export function editorStackId(it) {
+  return it.data !== undefined ? "minecraft:potion" : it.id;
+}
+
+/**
+ * Work out which editor item each inventory stack is (pure, unit tested).
+ * 1. Stacks with the hidden lore tag (`from`) are taken as they are.
+ * 2. V2.4.1 fallback: stacks WITHOUT the tag (a client that strips lore)
+ *    are matched by item id to editor items not found yet - the stack
+ *    closest to that item's previous slot wins, so swapping two identical
+ *    items can't scramble the layout.
+ * @param {{slot:number, id:string, count:number, from?:number}[]} stacks
+ * @param {{from:number, id:string, data?:number}[]} items editor items
+ * @param {Map<number, number>} prevSlots default slot -> slot before this change
+ * @returns {{slot:number, from:number, count:number}[]}
+ */
+export function identifyStacks(stacks, items, prevSlots = new Map()) {
+  const out = [];
+  const found = new Set();
+  for (const st of stacks) {
+    if (st.from === undefined || !items.some((i) => i.from === st.from)) continue;
+    out.push({ slot: st.slot, from: st.from, count: st.count });
+    found.add(st.from);
+  }
+  const loose = stacks.filter((st) => st.from === undefined);
+  const open = items.filter((i) => !found.has(i.from));
+  for (const it of open) {
+    const want = editorStackId(it);
+    const prev = prevSlots.get(it.from) ?? it.from;
+    let best = -1;
+    for (let k = 0; k < loose.length; k++) {
+      if (loose[k].id !== want) continue;
+      if (best < 0 || Math.abs(loose[k].slot - prev) < Math.abs(loose[best].slot - prev)) best = k;
+    }
+    if (best < 0) continue;
+    const [st] = loose.splice(best, 1);
+    out.push({ slot: st.slot, from: it.from, count: st.count });
+  }
+  return out;
+}
+
 // -----------------------------------------------------------------------------
 //  Drag & drop editor
 // -----------------------------------------------------------------------------
@@ -84,7 +129,7 @@ export function startInventoryEdit(player, kitId, variant) {
   }
   const kit = getKit(kitId);
   if (!kit) return false;
-  const v = hasVariants(kit) ? variant ?? maceVariantOf(profileOf(player)) : undefined;
+  const v = hasVariants(kit) ? (variant ? cleanVariant(variant) : variantOf(profileOf(player), kit)) : undefined;
   giveLobbyItems(player); // clean inventory (saves an editor that was open)
   const inv = player.getComponent("minecraft:inventory")?.container;
   if (!inv) return false;
@@ -102,7 +147,7 @@ export function startInventoryEdit(player, kitId, variant) {
     }
   }
   s.layoutEdit = { kitId, variant: v, since: now() };
-  msg(player, `§aLayout editor: §f${kit.name}${v ? ` §7(${MACE_VARIANTS[v].name})` : ""}§a. Move the items where you want them - it §fautosaves§a.`);
+  msg(player, `§aLayout editor: §f${kit.name}${v ? ` §7(${variantName(kit, v)})` : ""}§a. Move the items where you want them - every move is §fsaved§a.`);
   msg(player, "§7Finish: §fSNEAK twice§7, §e/layout done§7 or §e/spawn§7. Joining a game also saves first.");
   sound(player, "random.orb", 1.2);
   return true;
@@ -115,7 +160,7 @@ export function saveInventoryEdit(player) {
   if (!ed) return false;
   const inv = player.getComponent("minecraft:inventory")?.container;
   if (!inv) return false;
-  const entries = [];
+  const stacks = [];
   for (let i = 0; i < Math.min(inv.size, 36); i++) {
     const it = inv.getItem(i);
     if (!it) continue;
@@ -124,13 +169,14 @@ export function saveInventoryEdit(player) {
       lore = it.getLore();
     } catch {}
     const tag = lore.find((l) => l.startsWith(MARK));
-    if (!tag) continue;
-    entries.push({ slot: i, from: Number(tag.slice(MARK.length)), count: it.amount });
+    const from = tag ? Number(tag.slice(MARK.length)) : undefined;
+    stacks.push({ slot: i, id: it.typeId, count: it.amount, from: Number.isInteger(from) ? from : undefined });
   }
   const defaults = defaultSlotsOf(ed.kitId, ed.variant);
+  const prev = layoutOf(profileOf(player), ed.kitId, ed.variant) ?? {};
+  const entries = identifyStacks(stacks, editorItems(ed.kitId, ed.variant), resolveSlots(defaults, prev));
   const { layout } = layoutFromEntries(entries, defaults);
   // Items missing (e.g. still on the cursor) keep their saved slot.
-  const prev = layoutOf(profileOf(player), ed.kitId, ed.variant) ?? {};
   const merged = { ...layout };
   const used = new Set(Object.values(layout));
   for (const [f, sl] of Object.entries(prev)) if (merged[f] === undefined && !used.has(sl)) merged[f] = sl;
@@ -168,7 +214,25 @@ onBeforeInventoryReset((player) => {
   s.layoutEdit = undefined;
 });
 
-// Autosave + timeout + "left the lobby" safety.
+// V2.4.1: save right after every inventory change (debounced: one save per
+// player per few ticks, so dragging a stack around doesn't spam saves).
+const pendingSave = new Set();
+world.afterEvents.playerInventoryItemChange.subscribe((ev) => {
+  const pl = ev.player;
+  if (!session(pl).layoutEdit || pendingSave.has(pl.id)) return;
+  pendingSave.add(pl.id);
+  system.runTimeout(() => {
+    pendingSave.delete(pl.id);
+    if (!isValid(pl) || !session(pl).layoutEdit || session(pl).mode !== "lobby") return;
+    if (saveInventoryEdit(pl)) {
+      try {
+        pl.onScreenDisplay.setActionBar("§aLayout saved §7- SNEAK twice or §e/layout done§7 to finish");
+      } catch {}
+    }
+  }, 3);
+});
+
+// Autosave (safety net) + timeout + "left the lobby" safety.
 system.runInterval(() => {
   const t = now();
   for (const pl of world.getAllPlayers()) {

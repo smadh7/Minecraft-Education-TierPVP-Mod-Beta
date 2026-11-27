@@ -15,7 +15,11 @@ import { onV24, flashBusy } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
 import { msg, title, sound, now, trackerTitle, isValid } from "./util.js";
 import { applyQuestEvent, questsOf, questById, startQuest, cancelQuest, objectiveLine, questName, QUESTS, questStatus, repairRewards } from "./questlogic.js";
-import { grantAchievements, TITLES, FLASHES } from "./cosmetics.js";
+import { grantAchievements, TITLES, FLASHES, COMPANIONS } from "./cosmetics.js";
+import { playtimeSeconds } from "./playtime.js";
+
+/** Achievement context (Veteran needs the total playtime). */
+const achCtx = (id) => ({ playtime: playtimeSeconds(id) });
 
 const Q = CONFIG.v24.quests;
 /** "killer|victim" -> tick the kill last counted */
@@ -40,8 +44,9 @@ function announce(player, res) {
     sound(player, "random.levelup", 1.1);
     sound(player, "firework.twinkle", 1);
   }
-  for (const t of res.unlocked.titles) msg(player, `§7Title unlocked: ${TITLES[t].color}${TITLES[t].name}§r §8(equip it: Quests & Cosmetics book)`);
-  for (const f of res.unlocked.flashes) msg(player, `§7Victory Flash unlocked: §d${FLASHES[f].name}§r §8(equip it: Quests & Cosmetics book)`);
+  for (const t of res.unlocked.titles) msg(player, `§7Title unlocked: ${TITLES[t].color}${TITLES[t].name}§r §8(equip it: book > Cosmetics > Titles)`);
+  for (const f of res.unlocked.flashes) msg(player, `§7Victory Flash unlocked: §d${FLASHES[f].name}§r §8(equip it: book > Cosmetics > Victory Flashes)`);
+  for (const c of res.unlocked.companions ?? []) msg(player, `§7Companion unlocked: §6${COMPANIONS[c].name}§r §8(equip it: book > Cosmetics > Companions)`);
   if (res.completed.length || res.unlocked.titles.length || res.unlocked.flashes.length) session(player).questHud = undefined; // redraw
 }
 
@@ -49,7 +54,7 @@ function announce(player, res) {
 export function feed(player, ev) {
   const p = profileOf(player);
   const res = applyQuestEvent(p, ev);
-  const ach = grantAchievements(p);
+  const ach = grantAchievements(p, achCtx(p.id));
   if (ach.length) res.unlocked.titles.push(...ach);
   if (res.changed || ach.length) save(p);
   announce(player, res);
@@ -105,13 +110,27 @@ export function pressSecretButton(player, color) {
 export function questJoinCheck(player) {
   const p = profileOf(player);
   const r = repairRewards(p);
-  const ach = grantAchievements(p);
-  if (r.titles.length || r.flashes.length || ach.length) {
+  const ach = grantAchievements(p, achCtx(p.id));
+  if (r.titles.length || r.flashes.length || (r.companions ?? []).length || ach.length) {
     save(p);
-    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: r.flashes } });
+    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: r.flashes, companions: r.companions ?? [] } });
   }
   session(player).questHud = undefined;
 }
+
+// Playtime grows without any event: check the Veteran achievement every minute.
+system.runInterval(() => {
+  for (const pl of world.getAllPlayers()) {
+    try {
+      const p = profileOf(pl);
+      const ach = grantAchievements(p, achCtx(p.id));
+      if (ach.length) {
+        save(p);
+        announce(pl, { completed: [], unlocked: { titles: ach, flashes: [], companions: [] } });
+      }
+    } catch {}
+  }
+}, 1200);
 
 // -----------------------------------------------------------------------------
 //  Commands / menus

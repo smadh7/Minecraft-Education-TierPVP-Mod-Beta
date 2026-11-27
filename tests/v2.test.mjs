@@ -67,9 +67,11 @@ test("MADHUP is the admin (case-insensitive) and gets a rainbow ADMIN title", ()
   const t = tierForElo(1500);
   assert.ok(strip(displayBadge("MADHUP", t)).includes("ADMIN"));
   assert.equal(displayBadge("Steve", t), tierBadge(t));
-  const tag = overheadTag("MADHUP", t);
-  assert.ok(strip(tag).startsWith("ADMIN\n"));
+  // V2.4.1: ADMIN is a title the admin equips ("[ADMIN] [tier] NAME", one line).
+  const tag = overheadTag("MADHUP", t, 0, { admin: true });
+  assert.ok(strip(tag).startsWith("[ADMIN] "));
   assert.ok(strip(tag).includes("MADHUP"));
+  assert.ok(!strip(overheadTag("MADHUP", t)).includes("ADMIN"), "unequipped -> no ADMIN");
   assert.ok(!strip(overheadTag("Steve", t)).includes("ADMIN"));
   assert.ok(strip(adminBadge()).includes("[ADMIN]"));
   // Admin title is separate from tiers: an unranked admin is still ADMIN, still Unranked.

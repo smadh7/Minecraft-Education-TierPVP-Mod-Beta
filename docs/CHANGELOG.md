@@ -1,5 +1,58 @@
 # Changelog
 
+## v2.4.1 "Polish from real multiplayer testing"
+
+Fixes and polish after the first real Minecraft Education multiplayer session on V2.4.0. The confirmed-working Mace kit, water/lava bucket placement and the liquid reset on death were left untouched.
+
+### Data
+- Migration step `dataVersion` 24 → **25** (additive, idempotent). A **`pre_v2_4_1`** backup of every profile is written first (once per world, listed in `/admin` → Backups). V2.3-shaped data still gets the `pre_v2_4` backup.
+- New fields: `cos.companion` / `cos.companions` (always added), and `spear` (written only once a player picks a Spear variant). A damaged `spear` value is kept as `legacy_spear`.
+- Spear layouts use the existing `layouts` map with keys `spear:<variant>`. FORMER GOD is a normal title unlock. ADMIN is never stored.
+- Elo, kills, deaths, playtime, tiers, Mace variants and layouts, quests and flashes are unchanged (tested).
+- Export/import carries the Spear variant and companions. Unlocks are merged and local choices win. The ADMIN title is never imported, and a non-admin can never equip it from an import.
+
+### Titles
+- **ADMIN** is a selectable title in the Titles menu for recognised admins only. They can equip, unequip and switch it like any other title. It is never listed for anyone else, never stored, and can't be forged with an edited profile or an import. Admin **permissions are unchanged** and don't depend on the title.
+- **No automatic suffixes.** The overhead tag is `[TIER] Name` with the equipped title on its own second line. With ADMIN equipped it is one line: `[ADMIN] [TIER] Name` (rainbow). The admin glow only shows when ADMIN is equipped.
+- **FORMER GOD** (new, permanent): unlocked the first time you hold a Top 3 Elo spot. It needs at least 10 games and a board of at least 5 players, so 3 players can't all become gods. Existing Top 3 holders get it on the next leaderboard refresh.
+- The live **#1 Champion / #2 Contender / #3 Challenger** titles still follow the position and stop showing when it is lost.
+- **Veteran** is now a permanent playtime achievement (10 h total) instead of a "most playtime" leaderboard title. If you already had it equipped, it stays valid.
+- The Titles menu lists role, live, unlocked and locked titles, each with its state and requirement.
+
+### Kit editor and layouts
+- **Select → slot → confirm** editor (book → Kit Layouts → kit → item → slot → Confirm). It swaps when the slot is taken and saves instantly, so it's the reliable main path.
+- **Drag & drop** is optional now. It saves after every inventory change (instead of every 40 ticks), and each stack is followed by a hidden lore tag, with a fallback to the item id near its last slot. Items can't be lost or duplicated.
+- **Per-variant layouts:** Mace PERMA ELY / FIREWORKS / NO ELY and Spear PERMA ELY / FIREWORKS / NO ELY each have their own layout and their own RESTORE DEFAULTS.
+
+### Spear variants (new)
+- **PERMA ELY** (elytra, no rockets, no limit), **FIREWORKS** (elytra + 64 rockets, ~25 s of gliding, a legit kill restores it) and **NO ELY** (the exact pre-V2.4.1 Spear kit and the default).
+- You pick the variant when you choose Spear. It can be changed in the book (Kit Variants), is saved per player and comes back after death, refill and restart. It shares the Mace variant code. Spear never gets a mace, and its spears, enchantments and abilities are unchanged.
+
+### Victory Flashes
+- **Bottom-screen prompt:** "VICTORY FLASH AVAILABLE / SNEAK TO ACTIVATE (2.4s)" above the hotbar, counting down. It disappears on activation or expiry and never shows for farmed kills. The window is now **3 s** (was 2 s). The trigger is still Sneak only.
+- **Killer movement:** the killer now dashes, glides, hops and poses in stages (one teleport per tick, `tryTeleport` with `checkForBlocks`, so never into walls). They are put back on the **exact** spot and rotation afterwards.
+- **Victim reactions:** turns to face the killer, steps back, dodges, staggers, gets knocked away or launched, lands, spins, shakes its head and vanishes. Directions always point away from the killer.
+- **VFX for all 8:** coloured particles via Molang `variable.color`, impact sounds, dash trails, camera shake and transitions. Each flash is distinct. There is a per-flash and per-tick particle budget (tested) and every id is checked against the vanilla lists.
+- **OOH A BUTTON:** the killer walks to the button and presses it. The victim shakes its head, steps back and dodges, then three multi-colour **confetti bursts** go off in every direction, with toast, chicken-plop and bell sounds. The victim spins, then vanishes.
+- **Fix:** a victim who disconnected during a flash stayed marked as "in a flash" until the world restarted, which made them unhittable after rejoining. That flag is now released.
+
+### Cosmic transformation
+- The transformation is staged: energy gathers inward, the player **rises** about 2.2 blocks while slowly turning (staged `tryTeleport`; a ceiling just stops the rise), hovers while rings tighten, then there's a final coloured burst and a white flash.
+- Control is restored at power start, as before (plus exit, end and restart recovery). The abilities and rules are unchanged.
+
+### Black hole (Supernova)
+- New look: a dark sphere shell, two tilted rings rotating in opposite directions (purple), spiral arms falling **inward**, and it grows, pulses and collapses. That's at most 44 particles per frame, drawn every 2 ticks (the shell every 4).
+- A miss that flies out of the arena now shows a 1.5 s visual-only collapse at its final spot, with no pull or damage there (the rules are unchanged). Hits and misses inside the arena open the real hole as before.
+- Damage, pull, radius and duration are unchanged (`radius 10, pull 0.7, coreDamage 2`).
+
+### Cosmetics
+- New **Cosmetics** page in the book: Titles, Victory Flashes and Companions, each with equipped, unlocked and locked status plus requirements. The book now shows Quests, Cosmetics, Kit Variants (Mace + Spear), Kit Layouts and Help & Settings, with Back everywhere.
+- **TOJI WORM** (new, cosmetic): an original little worm companion (own model, texture and wiggle animation), unlocked by finishing THE ONE WHO LEFT IT ALL BEHIND. Existing finishers get it on join. It follows you in the lobby and AFK garden only, and is removed in fights, during flashes, on leave and after restarts. It can't be hit and blocks nothing.
+
+### Tooling and tests
+- `tools/validate.mjs` checks every particle and sound id (flash scripts and literal ids in all scripts) against the vanilla lists in `tools/vanilla-particles.txt` and `tools/vanilla-sounds.txt`.
+- New `tests/v241.test.mjs`. Flashes run on a simulated tick queue, so killer moves, reactions, particles and the cleanup really execute in the test.
+
 ## v2.4.0 "Quests, Victory Flashes & Kit Control"
 
 ### Data (first priority)

@@ -16,7 +16,7 @@ import { allProfiles, profileOf, save, resetProfile, topByElo, topByKills, backu
 import { matchProfiles, parseAmount, computeElo, applyElo, describeEdit, OP_LABEL, ELO_MAX } from "./eloedit.js";
 import { ALL_KITS, getKit } from "./kits.js";
 import { TIERS, tierOf, kitTierOf, tierBadge, tierLabel } from "./tiers.js";
-import { isAdminName, displayBadge, adminBadge } from "./titles.js";
+import { isAdminName, profileBadge, adminBadge } from "./titles.js";
 import { settings, updateSettings } from "./settings.js";
 import { playtimeSeconds, setPlaytime, topByPlaytime, flushAll } from "./playtime.js";
 import { fmtDuration } from "./format.js";
@@ -60,7 +60,7 @@ export async function adminPanel(player) {
   const online = world.getAllPlayers().length;
   const form = new ActionFormData()
     .title(`§l${adminBadge(0)} §r§lPanel`)
-    .body(`§7Welcome, ${displayBadge(player.name, tierOf(profileOf(player)))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
+    .body(`§7Welcome, ${profileBadge(profileOf(player), tierOf(profileOf(player)))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
     .button(`§0Players §8(${online} online)\n§8Elo, tier, playtime, actions`, "textures/items/name_tag")
     .button("§0Leaderboards\n§8Elo, kills, playtime", "textures/items/nether_star")
     .button(`§0Game modes\n§8FFA ${onOff(st.ffaEnabled)} §8Duels ${onOff(st.duelsEnabled)} §8Practice ${onOff(st.practiceEnabled)}`, "textures/items/comparator")
@@ -115,7 +115,7 @@ async function playersMenu(player) {
   const shown = list.slice(0, 60);
   for (const p of shown) {
     const t = tierOf(p);
-    form.button(`${onlineIds.has(p.id) ? "§2●" : "§8○"} ${displayBadge(p.name, t)} §0${p.name}\n§8${p.elo} Elo | ${fmtDuration(playtimeSeconds(p.id))} played`);
+    form.button(`${onlineIds.has(p.id) ? "§2●" : "§8○"} ${profileBadge(p, t)} §0${p.name}\n§8${p.elo} Elo | ${fmtDuration(playtimeSeconds(p.id))} played`);
   }
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return back(player);
@@ -133,7 +133,7 @@ function profileSummary(p) {
   const online = playerById(p.id);
   const s = online ? session(online) : undefined;
   return [
-    `${displayBadge(p.name, t)} §f§l${p.name}§r ${online ? `§2online §8(${s?.mode})` : "§8offline"}`,
+    `${profileBadge(p, t)} §f§l${p.name}§r ${online ? `§2online §8(${s?.mode})` : "§8offline"}`,
     `§fTier ${tierLabel(t)}`,
     `§fElo §e${p.elo} §7(peak ${p.peak}) §8| §fGames §e${p.games}`,
     `§fKills §a${p.kills} §8| §fDeaths §c${p.deaths} §8| §fK/D §e${kd(p.kills, p.deaths)}`,
@@ -407,7 +407,7 @@ function sendPlayerHome(t) {
 //  Leaderboards
 // ---------------------------------------------------------------------------
 async function leaderboardsMenu(player) {
-  const elo = topByElo().map((p, i) => `§7#${i + 1} ${displayBadge(p.name, tierOf(p))} §f${p.name} §7- §e${p.elo}`);
+  const elo = topByElo().map((p, i) => `§7#${i + 1} ${profileBadge(p, tierOf(p))} §f${p.name} §7- §e${p.elo}`);
   const kills = topByKills().map((p, i) => `§7#${i + 1} §f${p.name} §7- §b${p.kills}`);
   const time = topByPlaytime().map((e, i) => `§7#${i + 1} §f${e.name} §7- §a${fmtDuration(e.seconds)}`);
   const body = ["§6§lTop Elo", ...(elo.length ? elo : ["§7-"]), "", "§b§lTop Kills", ...(kills.length ? kills : ["§7-"]), "", "§a§lMost Playtime", ...(time.length ? time : ["§7-"])].join("\n");
@@ -554,6 +554,7 @@ const BACKUPS = [
   { label: "pre_v2_1", name: "Before V2.1 update", auto: true },
   { label: "pre_v2_2", name: "Before V2.2 update", auto: true },
   { label: "pre_v2_4", name: "Before V2.4 update", auto: true },
+  { label: "pre_v2_4_1", name: "Before V2.4.1 update", auto: true },
   { label: "manual", name: "Manual backup" },
   { label: "before_restore", name: "Before last restore", auto: true },
   { label: "before_import", name: "Before last import", auto: true },

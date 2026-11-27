@@ -17,9 +17,9 @@ import { BOT_TYPES, BOT_TYPE_IDS, DIFFICULTIES, DIFFICULTY_IDS, GEAR_PRESETS } f
 import { startPractice, leavePractice, runOf, practiceSlotsFree, practiceStats } from "./practice.js";
 import { settings } from "./settings.js";
 import { playtimeText } from "./playtime.js";
-import { displayBadge } from "./titles.js";
+import { profileBadge } from "./titles.js";
 import { hudEnabled, toggleHud } from "./lobby.js";
-import { v24Menu, pickMaceVariant, toggleQuestHud } from "./v24ui.js";
+import { v24Menu, pickKitVariant, toggleQuestHud } from "./v24ui.js";
 import { hasVariants } from "./loadout.js";
 import { questHudOn } from "./quests.js";
 import { titleTag, equippedFlash } from "./cosmetics.js";
@@ -125,7 +125,8 @@ export async function pickKit(player, titleText, kits = KITS, extra = (k) => "")
     if (res.selection < normal.length) {
       const k = normal[res.selection];
       // V2.4: the Mace kit asks for its variant (saved; Back = choose again).
-      if (hasVariants(k) && !(await pickMaceVariant(player))) continue;
+      // V2.4.1: the Spear kit too (same picker, its own saved choice).
+      if (hasVariants(k) && !(await pickKitVariant(player, k.id))) continue;
       return k.id;
     }
     const k = pages[res.selection - normal.length];
@@ -236,7 +237,7 @@ export function profileText(p) {
   const t = tierOf(p);
   const nt = nextTier(p.elo);
   const lines = [
-    `§fTier: ${tierLabel(t)} ${displayBadge(p.name, t) !== tierBadge(t) ? displayBadge(p.name, t) : ""}`,
+    `§fTier: ${tierLabel(t)} ${profileBadge(p, t) !== tierBadge(t) ? profileBadge(p, t) : ""}`,
     `§fElo: §e${p.elo} §7(peak ${p.peak}) §8| §fRank: §e#${rankPosition(p)}`,
     !isPlaced(p)
       ? `§ePlacement: §f${p.kills}§7/${CONFIG.elo.placementKills} kills §8(tier shows after placement, rating starts at ${CONFIG.elo.start})`
@@ -330,7 +331,7 @@ export async function helpMenu(player) {
     "",
     "§6§lV2.4",
     "§7Victory Flash: §fSNEAK§7 within 2 s after a legit kill.",
-    "§7Mace variants, layouts, quests, titles: the §6Quests & Cosmetics§7 book.",
+    "§7Quests, cosmetics, Mace/Spear variants, layouts: the §6Quests & Cosmetics§7 book.",
     "",
     "§6§lAttribute swapping",
     "§7Like Java: switch hotbar slot and hit within ~1 tick.",

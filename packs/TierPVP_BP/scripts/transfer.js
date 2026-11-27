@@ -22,7 +22,8 @@
 //  Nothing in here touches the world: transferui.js does the I/O.
 // =============================================================================
 
-import { TITLES, FLASHES } from "./cosmetics.js";
+import { TITLES, FLASHES, COMPANIONS } from "./cosmetics.js";
+import { isAdminName } from "./titles.js";
 import { QUESTS } from "./questlogic.js";
 import { MACE_VARIANTS, MAX_SLOT } from "./loadout.js";
 
@@ -571,8 +572,10 @@ const uniqStr = (v, ok) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeo
 /**
  * V2.4 fields of an imported profile (all optional; V2.3 exports have none).
  * Only known ids survive; anything damaged is dropped with a note, never
- * guessed. Dynamic titles (#1-#3, Veteran) are never imported - they are
- * recomputed from this world's leaderboard.
+ * guessed. Live titles (#1-#3) are never imported - they are recomputed
+ * from this world's leaderboard. V2.4.1: the ADMIN role title is never an
+ * unlock and is only kept as the equipped choice of a real admin name;
+ * companions and the Spear variant are imported like the other unlocks.
  * @returns {Record<string, any>}
  */
 export function cleanV24Fields(raw, name = "?", notes = []) {
@@ -581,16 +584,26 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
     if (typeof raw.mace === "string" && MACE_VARIANTS[raw.mace]) out.mace = raw.mace;
     else notes.push(`${name}: unknown Mace variant dropped`);
   }
+  if (raw.spear !== undefined) {
+    if (typeof raw.spear === "string" && MACE_VARIANTS[raw.spear]) out.spear = raw.spear;
+    else notes.push(`${name}: unknown Spear variant dropped`);
+  }
   if (raw.cos && typeof raw.cos === "object" && !Array.isArray(raw.cos)) {
     const c = raw.cos;
-    const titles = uniqStr(c.titles, (t) => !!TITLES[t] && !TITLES[t].dynamic);
+    const titles = uniqStr(c.titles, (t) => !!TITLES[t] && !TITLES[t].dynamic && !TITLES[t].role);
     const flashes = uniqStr(c.flashes, (f) => !!FLASHES[f] && !FLASHES[f].free);
+    const companions = uniqStr(c.companions, (x) => !!COMPANIONS[x]);
+    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || isAdminName(raw.name ?? name));
     out.cos = {
-      title: typeof c.title === "string" && TITLES[c.title] ? c.title : "",
+      title: okTitle(c.title) ? c.title : "",
       flash: typeof c.flash === "string" && FLASHES[c.flash] ? c.flash : "",
       titles,
       flashes,
     };
+    if (companions.length || c.companion !== undefined) {
+      out.cos.companions = companions;
+      out.cos.companion = typeof c.companion === "string" && companions.includes(c.companion) ? c.companion : "";
+    }
   }
   if (raw.quests && typeof raw.quests === "object" && !Array.isArray(raw.quests)) {
     const q = raw.quests;
@@ -653,6 +666,12 @@ export function mergeV24(incoming, existing) {
     const ec = e.cos ?? {};
     const ic = p.cos ?? {};
     p.cos = { title: ec.title || ic.title || "", flash: ec.flash || ic.flash || "", titles: union(ec.titles, ic.titles), flashes: union(ec.flashes, ic.flashes) };
+    // V2.4.1 companions (only written when either side has them, so V2.4.0 data compares unchanged).
+    const comps = union(ec.companions, ic.companions);
+    if (comps.length || ec.companion !== undefined || ic.companion !== undefined) {
+      p.cos.companions = comps;
+      p.cos.companion = ec.companion || ic.companion || "";
+    }
   }
   if (e.quests || p.quests) {
     const eq = e.quests ?? {};
@@ -668,6 +687,7 @@ export function mergeV24(incoming, existing) {
   }
   if (e.layouts || p.layouts) p.layouts = { ...(p.layouts ?? {}), ...(e.layouts ?? {}) };
   if (typeof e.mace === "string") p.mace = e.mace;
+  if (typeof e.spear === "string") p.spear = e.spear;
   if (e.secret || p.secret) p.secret = { buttons: union(e.secret?.buttons, p.secret?.buttons) };
   if (e.settings && p.settings) {
     for (const k of ["questHud", "watchFlashes"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
@@ -676,7 +696,7 @@ export function mergeV24(incoming, existing) {
   return p;
 }
 
-const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace"];
+const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear"];
 
 /** JSON with sorted object keys and sorted string arrays (order-insensitive compare). */
 function canon(v) {
@@ -701,6 +721,7 @@ export function v24Additions(existing, incoming) {
   if (merged.cos && existing.cos) {
     merged.cos.title = existing.cos.title ?? "";
     merged.cos.flash = existing.cos.flash ?? "";
+    if (merged.cos.companion !== undefined) merged.cos.companion = existing.cos.companion ?? "";
   }
   if (merged.quests && existing.quests) {
     const act = existing.quests.active ?? "";

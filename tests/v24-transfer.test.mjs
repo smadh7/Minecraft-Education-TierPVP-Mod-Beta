@@ -40,7 +40,7 @@ const plan = (exp) => T.planImport(exp, { profiles: data.allProfiles(), playtime
 test("load: a V2.3-era profile in the world gets V2.4 defaults (pre_v2_4 backup first)", () => {
   const old = data.getProfile("-20");
   assert.equal(old.elo, 900);
-  assert.deepEqual(old.cos, { title: "", flash: "", titles: [], flashes: [] });
+  assert.deepEqual(old.cos, { title: "", flash: "", titles: [], flashes: [], companion: "", companions: [] }, "V2.4 + V2.4.1 defaults");
   assert.ok(data.backupExists("pre_v2_4") || data.backupExists("pre_v2_2"), "a backup exists before migrating");
 });
 
@@ -107,5 +107,5 @@ test("restoring the pre_v2_4 backup (V2.3-shaped data) still gives complete V2.4
   data.restoreBackup("v23_shape");
   const p = data.getProfile("-30");
   assert.deepEqual(p.quests.done, []);
-  assert.equal(p.dataVersion, 24);
+  assert.equal(p.dataVersion, 25, "V2.4.1 data version");
 });

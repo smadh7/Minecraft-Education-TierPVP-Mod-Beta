@@ -1,32 +1,42 @@
 {
   "namespace": "hud",
-
   "hud_actionbar_text": {
     "anchor_from": "top_middle",
     "anchor_to": "top_middle",
-    "offset": [ 0, 22 ]
+    "offset": [
+      0,
+      22
+    ]
   },
-
   "hud_title_text": {
     "bindings": [
-      { "binding_name": "#hud_title_text_string" },
+      {
+        "binding_name": "#hud_title_text_string"
+      },
       {
         "binding_type": "view",
-        "source_property_name": "((#hud_title_text_string - '§j§t§q') = #hud_title_text_string)",
+        "source_property_name": "(((#hud_title_text_string - '§j§t§q') = #hud_title_text_string) and ((#hud_title_text_string - '§j§f§p') = #hud_title_text_string))",
         "target_property_name": "#visible"
       }
     ]
   },
-
   "tpvp_quest_tracker": {
     "type": "panel",
-    "size": [ "100%c + 8px", "100%c + 6px" ],
+    "size": [
+      "100%c + 8px",
+      "100%c + 6px"
+    ],
     "anchor_from": "top_right",
     "anchor_to": "top_right",
-    "offset": [ -4, 4 ],
+    "offset": [
+      -4,
+      4
+    ],
     "layer": 20,
     "bindings": [
-      { "binding_name": "#hud_title_text_string" },
+      {
+        "binding_name": "#hud_title_text_string"
+      },
       {
         "binding_type": "view",
         "source_property_name": "((not ((#hud_title_text_string - '§j§t§q') = #hud_title_text_string)) and (not (#hud_title_text_string = '§j§t§q')))",
@@ -38,7 +48,10 @@
         "tpvp_quest_tracker_bg": {
           "type": "image",
           "texture": "textures/ui/hud_tip_text_background",
-          "size": [ "100%", "100%" ],
+          "size": [
+            "100%",
+            "100%"
+          ],
           "alpha": 0.55,
           "layer": 1
         }
@@ -46,24 +59,100 @@
       {
         "tpvp_quest_tracker_text": {
           "type": "label",
-          "size": [ "default", "default" ],
-          "max_size": [ 160, "default" ],
+          "size": [
+            "default",
+            "default"
+          ],
+          "max_size": [
+            160,
+            "default"
+          ],
           "font_scale_factor": 0.8,
           "shadow": true,
           "layer": 2,
           "text": "#hud_title_text_string",
-          "bindings": [ { "binding_name": "#hud_title_text_string" } ]
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            }
+          ]
         }
       }
     ]
   },
-
+  "tpvp_flash_prompt": {
+    "type": "panel",
+    "size": [
+      "100%c + 12px",
+      "100%c + 8px"
+    ],
+    "anchor_from": "bottom_middle",
+    "anchor_to": "bottom_middle",
+    "offset": [
+      0,
+      -64
+    ],
+    "layer": 21,
+    "bindings": [
+      {
+        "binding_name": "#hud_title_text_string"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "((not ((#hud_title_text_string - '§j§f§p') = #hud_title_text_string)) and (not (#hud_title_text_string = '§j§f§p')))",
+        "target_property_name": "#visible"
+      }
+    ],
+    "controls": [
+      {
+        "tpvp_flash_prompt_bg": {
+          "type": "image",
+          "texture": "textures/ui/hud_tip_text_background",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.6,
+          "layer": 1
+        }
+      },
+      {
+        "tpvp_flash_prompt_text": {
+          "type": "label",
+          "size": [
+            "default",
+            "default"
+          ],
+          "max_size": [
+            220,
+            "default"
+          ],
+          "text_alignment": "center",
+          "shadow": true,
+          "layer": 2,
+          "text": "#hud_title_text_string",
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            }
+          ]
+        }
+      }
+    ]
+  },
   "root_panel": {
     "modifications": [
       {
         "array_name": "controls",
         "operation": "insert_back",
-        "value": [ { "tpvp_quest_tracker@hud.tpvp_quest_tracker": {} } ]
+        "value": [
+          {
+            "tpvp_quest_tracker@hud.tpvp_quest_tracker": {}
+          },
+          {
+            "tpvp_flash_prompt@hud.tpvp_flash_prompt": {}
+          }
+        ]
       }
     ]
   }

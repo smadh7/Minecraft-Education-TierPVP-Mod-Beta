@@ -155,6 +155,42 @@ ok(`${files.length} script files, imports resolve, only stable modules used`);
   ok(`${n} texture references exist`);
 }
 
+// ---- particles + sounds (V2.4.1) ----------------------------------------------
+// A wrong particle id silently shows nothing and a wrong sound id is silent,
+// so every id used is checked against the vanilla lists (bedrock-samples main).
+{
+  const list = (f) => new Set(readFileSync(join(root, "tools", f), "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")));
+  const particles = list("vanilla-particles.txt");
+  const sounds = list("vanilla-sounds.txt");
+  let np = 0;
+  let ns = 0;
+  const P = (where, id) => {
+    np++;
+    if (!particles.has(id)) err(`${where}: particle ${id} does not exist in vanilla`);
+  };
+  const S = (where, id) => {
+    ns++;
+    if (!sounds.has(id)) err(`${where}: sound ${id} does not exist in vanilla`);
+  };
+  try {
+    const fs = await import("../packs/TierPVP_BP/scripts/flashscript.js");
+    for (const id of fs.FLASH_PARTICLES) P("flashscript FLASH_PARTICLES", id);
+    for (const id of fs.FLASH_SOUNDS) S("flashscript FLASH_SOUNDS", id);
+    for (const id of [...fs.RGBA_PARTICLES, ...fs.DIRECTED_PARTICLES, ...fs.COLOR_PARTICLES]) if (!fs.FLASH_PARTICLES.has(id)) err(`flashscript: ${id} is not in FLASH_PARTICLES`);
+  } catch (e) {
+    err(`flashscript.js could not be loaded for validation: ${e}`);
+  }
+  // Literal ids passed straight to the helpers in every script.
+  for (const f of files) {
+    const src = readFileSync(join(scriptsDir, f), "utf8");
+    for (const m of src.matchAll(/\b(?:particle|cparticle|spawnParticle)\(\s*"([a-z0-9_:]+)"/g)) P(f, m[1]);
+    for (const m of src.matchAll(/\bplayAt\(\s*"([a-z0-9_.]+)"/g)) S(f, m[1]);
+    for (const m of src.matchAll(/\bsound\(\s*[a-zA-Z_.]+\s*,\s*"([a-z0-9_.]+)"/g)) S(f, m[1]);
+    for (const m of src.matchAll(/\bplaySound\(\s*"([a-z0-9_.]+)"/g)) S(f, m[1]);
+  }
+  ok(`${np} particle + ${ns} sound references exist in vanilla`);
+}
+
 if (errors.length) {
   console.error(`\n${errors.length} problem(s):`);
   for (const e of errors) console.error(`  - ${e}`);

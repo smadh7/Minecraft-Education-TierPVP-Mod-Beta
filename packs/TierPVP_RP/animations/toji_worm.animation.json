@@ -1,0 +1,15 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.tpvp.toji_worm.wiggle": {
+      "loop": true,
+      "bones": {
+        "head": { "rotation": [0, "math.sin(query.life_time * 300) * 10", 0], "position": [0, "math.max(0, math.sin(query.life_time * 600)) * 0.6", 0] },
+        "seg1": { "rotation": [0, "math.sin(query.life_time * 300 - 60) * 16", 0] },
+        "seg2": { "rotation": [0, "math.sin(query.life_time * 300 - 120) * 16", 0] },
+        "seg3": { "rotation": [0, "math.sin(query.life_time * 300 - 180) * 16", 0] },
+        "tail": { "rotation": [0, "math.sin(query.life_time * 300 - 240) * 22", 0] }
+      }
+    }
+  }
+}

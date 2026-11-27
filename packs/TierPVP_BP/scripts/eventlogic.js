@@ -331,3 +331,92 @@ export const COSMIC_COLORS = {
   legs: { red: 0.1, green: 0.05, blue: 0.3 },
   boots: { red: 0.05, green: 0.55, blue: 0.6 },
 };
+
+// -----------------------------------------------------------------------------
+//  V2.4.1 Cosmic transformation stages (pure, unit tested)
+// -----------------------------------------------------------------------------
+/** Fraction of the cutscene spent in each stage. */
+export const COSMIC_STAGES = { gather: 0.3, rise: 0.8 };
+/** Highest the transforming player is lifted (blocks; tryTeleport refuses a ceiling). */
+export const COSMIC_RISE = 2.2;
+
+/** Stage name at cutscene tick t of `total`: gather -> rise -> charge -> burst (at total). */
+export function cosmicStage(t, total) {
+  const k = t / Math.max(1, total);
+  if (k >= 1) return "burst";
+  if (k < COSMIC_STAGES.gather) return "gather";
+  if (k < COSMIC_STAGES.rise) return "rise";
+  return "charge";
+}
+
+/** Height above the start at tick t: 0 while gathering, eased rise, hovering while charging. */
+export function cosmicRiseHeight(t, total, max = COSMIC_RISE) {
+  const k = Math.max(0, Math.min(1, t / Math.max(1, total)));
+  const { gather, rise } = COSMIC_STAGES;
+  if (k <= gather) return 0;
+  if (k >= rise) return max + Math.sin(t / 3) * 0.08; // small hover bob
+  const q = (k - gather) / (rise - gather);
+  return max * (q < 0.5 ? 2 * q * q : 1 - (-2 * q + 2) ** 2 / 2);
+}
+
+/** Energy motes flying INTO the player while gathering (n points on a shrinking ring). */
+export function cosmicGatherPoints(base, t, total, n = 8) {
+  const k = Math.min(1, t / Math.max(1, total * COSMIC_STAGES.gather));
+  const r = 4.5 - k * 3.6;
+  return ring({ x: base.x, y: base.y, z: base.z }, r, n, 0.4 + k * 1.2, t / 3);
+}
+
+// -----------------------------------------------------------------------------
+//  V2.4.1 Black hole visual (pure, unit tested). Purely cosmetic: the pull,
+//  damage, radius and duration are unchanged (blackHolePull + CONFIG).
+// -----------------------------------------------------------------------------
+/** Visual size of the hole at `age` of `total` ticks: grows, pulses, collapses. */
+export function blackHoleScale(age, total) {
+  const grow = Math.min(1, age / 10);
+  const collapse = Math.min(1, Math.max(0, (total - age) / 10));
+  return Math.max(0, grow * collapse * (1 + Math.sin(age / 4) * 0.12));
+}
+
+/**
+ * Particle points for one visual frame of the hole at `center`:
+ *   sphere - dark shell (dark dust), rings - two tilted rotating rings
+ *   (purple), swirl - spiral arms falling inward (portal particles).
+ * Budget: at most 12 + 2*10 + 12 = 44 points per frame (drawn every 2 ticks,
+ * the shell only every 4) - see tests.
+ */
+export function blackHoleVisual(center, age, total, opts = {}) {
+  const sc = blackHoleScale(age, total);
+  const core = (opts.core ?? 1.3) * sc;
+  const out = { scale: sc, sphere: [], rings: [], swirl: [] };
+  if (sc <= 0) return out;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const spin = age / 5;
+  if (age % 4 === 0) {
+    for (let i = 0; i < 12; i++) {
+      const y = 1 - (2 * (i + 0.5)) / 12;
+      const r = Math.sqrt(1 - y * y);
+      const a = i * golden + spin;
+      out.sphere.push({ x: center.x + Math.cos(a) * r * core, y: center.y + y * core, z: center.z + Math.sin(a) * r * core });
+    }
+  }
+  // Two rings, tilted against each other, rotating in opposite directions.
+  const ringR = core * 1.9;
+  for (const [tilt, dir] of [[0.45, 1], [-0.35, -1]]) {
+    for (let i = 0; i < 10; i++) {
+      const a = dir * spin * 1.6 + (i / 10) * Math.PI * 2;
+      const x = Math.cos(a) * ringR;
+      const z = Math.sin(a) * ringR;
+      out.rings.push({ x: center.x + x, y: center.y + z * Math.sin(tilt), z: center.z + z * Math.cos(tilt) });
+    }
+  }
+  // Spiral arms: 4 arms, 3 points each, radius shrinking with time = inward pull.
+  for (let arm = 0; arm < 4; arm++) {
+    for (let j = 0; j < 3; j++) {
+      // Each mote starts at the rim and falls toward the core, then respawns at the rim.
+      const r = (4.6 - ((age * 0.35 + j * 1.4) % 4.2)) * Math.max(0.4, sc) * 1.2;
+      const a = spin * 2 + (arm * Math.PI) / 2 + (4.6 - r) * 0.9;
+      out.swirl.push({ x: center.x + Math.cos(a) * r, y: center.y + Math.sin(age / 6 + arm) * 0.15, z: center.z + Math.sin(a) * r });
+    }
+  }
+  return out;
+}

@@ -3,24 +3,31 @@
 //
 //  A flash is a list of timed steps played by flash.js:
 //    cam    free camera shot      {pos:[right, forward, up], from, look, ease}
-//    p      particle burst        {id, at, off:[r,f,u], ring?, n?, dome?}
+//    p      particle burst        {id, at, off:[r,f,u], ring?, n?, dome?, rgb?, rainbow?}
+//    burst  V2.4.1 colour burst   {at, off, r, n, ids[], palette[]} (confetti: every direction)
 //    line   particle line         {id, from, to, n}
 //    s      sound (everybody near){id, pitch}
 //    fade   camera fade           {rgb:[r,g,b], in, hold, out} (seconds)
 //    sub    subtitle text         {text}
-//    actor  stand-in / victim op  {op: "face"|"back"|"lift"|"drop"|"shake"|"vanish"}
+//    actor  stand-in / victim op  {op} - V2.4.1 staged reactions (one teleport
+//           per tick): face, back, stepback, dodge, dodgeL, knock, launch,
+//           lift, land, drop, stagger, spin, shake, surprised, lookup, vanish
+//    killer V2.4.1 killer moves   {op: dash|glide|hop|face|pose|home, to, look, dur, h, trail}
 //    button temporary red button  {op: "place"|"press"|"remove"}
-//  Points: "K" killer, "A" actor (victim or stand-in), "M" midpoint.
+//  Points: "K" killer start, "A" actor start, "M" midpoint; V2.4.1 lower
+//  case "k" / "a" = where the killer / actor is NOW (they move). Forms:
+//  "A" (chest height), "A+up8", "A@r,f,u" (offset in the frame).
 //  Frame: f = unit vector K -> A (flattened), r = right of f, u = up.
 //
 //  Everything is ORIGINAL: shapes, names and timings are made for TierPvP
 //  (inspired by archetypes only - no copyrighted scenes, dialogue, models or
 //  likenesses). Nothing here edits the world except the temporary button of
-//  "OOH A BUTTON" (restored afterwards, also after a restart).
+//  "OOH A BUTTON" (restored afterwards, also after a restart). The killer is
+//  always put back on the exact spot (and rotation) they started from.
 // =============================================================================
 import { FLASHES } from "./cosmetics.js";
 
-/** Particle ids used (all vanilla; the same ones V2.0-V2.3 already use). */
+/** Particle ids used (all vanilla; checked by tools/validate.mjs against tools/vanilla-particles.txt). */
 export const FLASH_PARTICLES = new Set([
   "minecraft:endrod",
   "minecraft:critical_hit_emitter",
@@ -39,9 +46,32 @@ export const FLASH_PARTICLES = new Set([
   "minecraft:basic_flame_particle",
   "minecraft:lava_particle",
   "minecraft:redstone_wire_dust_particle",
+  // V2.4.1 (coloured via the molang variable "variable.color")
+  "minecraft:colored_flame_particle",
+  "minecraft:sparkler_emitter",
+  "minecraft:mobspell_emitter",
+  "minecraft:falling_dust",
+  "minecraft:glow_particle",
+  "minecraft:note_particle",
+  "minecraft:electric_spark_particle",
+  "minecraft:magic_critical_hit_emitter",
+  "minecraft:white_smoke_particle",
 ]);
 
-/** Sound ids used (vanilla Bedrock). */
+/** Particles that read an RGBA colour (the rest read RGB). */
+export const RGBA_PARTICLES = new Set(["minecraft:sparkler_emitter", "minecraft:mobspell_emitter"]);
+/** Particles that need "variable.direction" (they fly that way). */
+export const DIRECTED_PARTICLES = new Set(["minecraft:glow_particle", "minecraft:electric_spark_particle"]);
+/** Particles that need a colour to be visible at all. */
+export const COLOR_PARTICLES = new Set([
+  "minecraft:colored_flame_particle",
+  "minecraft:sparkler_emitter",
+  "minecraft:mobspell_emitter",
+  "minecraft:falling_dust",
+  "minecraft:glow_particle",
+]);
+
+/** Sound ids used (vanilla Bedrock; checked by tools/validate.mjs against tools/vanilla-sounds.txt). */
 export const FLASH_SOUNDS = new Set([
   "note.pling",
   "note.bass",
@@ -65,102 +95,179 @@ export const FLASH_SOUNDS = new Set([
   "ambient.weather.thunder",
   "beacon.activate",
   "portal.portal",
+  // V2.4.1
+  "note.bit",
+  "note.bell",
+  "note.xylophone",
+  "note.cow_bell",
+  "random.toast",
+  "mob.chicken.plop",
+  "mob.villager.haggle",
+  "item.trident.throw",
+  "item.trident.riptide_1",
+  "mob.phantom.swoop",
+  "block.bell.hit",
+  "armor.equip_netherite",
+  "mob.warden.sonic_charge",
+  "mob.shulker.teleport",
+  "mob.irongolem.hit",
+  "wind_charge.burst",
+  "random.totem",
 ]);
 
 const BLACK = [0, 0, 0];
 const WHITE = [1, 1, 1];
+/** Confetti palette. */
+export const RAINBOW = [
+  [1, 0.2, 0.25],
+  [1, 0.6, 0.1],
+  [1, 0.95, 0.2],
+  [0.3, 1, 0.35],
+  [0.2, 0.75, 1],
+  [0.6, 0.35, 1],
+  [1, 0.45, 0.85],
+];
 
 /** @param {number} t @param {[number,number,number]} pos @param {object} [o] */
 const cam = (t, pos, o = {}) => ({ t, k: "cam", pos, from: o.from ?? "M", look: o.look ?? "A", ease: o.ease ?? 0 });
-const p = (t, id, at = "A", o = {}) => ({ t, k: "p", id, at, off: o.off ?? [0, 0, 1], ring: o.ring ?? 0, n: o.n ?? 1, dome: !!o.dome });
+const p = (t, id, at = "A", o = {}) => ({ t, k: "p", id, at, off: o.off ?? [0, 0, 1], ring: o.ring ?? 0, n: o.n ?? 1, dome: !!o.dome, ...(o.rgb ? { rgb: o.rgb } : {}), ...(o.rainbow ? { rainbow: true } : {}) });
 const line = (t, id, from, to, n = 12) => ({ t, k: "line", id, from, to, n });
 const s = (t, id, pitch = 1) => ({ t, k: "s", id, pitch });
 const fade = (t, rgb, i, h, o) => ({ t, k: "fade", rgb, in: i, hold: h, out: o });
 const sub = (t, text) => ({ t, k: "sub", text });
 const actor = (t, op) => ({ t, k: "actor", op });
 const button = (t, op) => ({ t, k: "button", op });
+/** Killer move. to: where (feet), look: what to face (default: the actor). */
+const killer = (t, op, o = {}) => ({ t, k: "killer", op, to: o.to, look: o.look, dur: o.dur ?? 1, h: o.h ?? 0, trail: o.trail });
+/** Colour burst in every direction (confetti / sparks). */
+const burst = (t, at, o = {}) => ({ t, k: "burst", at, off: o.off ?? [0, 0, 1.2], r: o.r ?? 1.5, n: o.n ?? 36, ids: o.ids ?? ["minecraft:sparkler_emitter"], palette: o.palette ?? RAINBOW });
 
 /** @type {Record<string, () => any[]>} */
 const SCRIPTS = {
-  // Free for everyone: short and simple.
+  // Free for everyone: short, but with a real little sequence.
   spark: () => [
     fade(0, BLACK, 0.1, 0.05, 0.3),
     cam(0, [3.2, 0, 1.6]),
-    cam(2, [2.4, 0.6, 0.6], { ease: 30 }),
-    sub(4, "§eFinal Spark"),
-    p(8, "minecraft:endrod", "A", { ring: 1.2, n: 14, off: [0, 0, 0.2] }),
+    sub(2, "§eFinal Spark"),
+    killer(3, "glide", { to: "A@-0.8,-1.6,0", dur: 6 }),
+    actor(6, "face"),
+    p(10, "minecraft:endrod", "a", { ring: 1.2, n: 12, off: [0, 0, 0.2] }),
     s(10, "note.pling", 1.2),
-    p(18, "minecraft:endrod", "A", { ring: 0.8, n: 10, off: [0, 0, 1.2] }),
-    s(20, "note.pling", 1.6),
-    line(26, "minecraft:endrod", "A", "A+up8", 16),
-    s(26, "firework.launch", 1),
-    p(36, "minecraft:totem_particle", "A", { off: [0, 0, 8] }),
-    s(36, "firework.twinkle", 1),
-    p(38, "minecraft:critical_hit_emitter", "A"),
-    fade(44, BLACK, 0.15, 0.05, 0.3),
+    actor(12, "stepback"),
+    p(16, "minecraft:colored_flame_particle", "a", { ring: 0.9, n: 10, off: [0, 0, 1.1], rgb: [1, 0.85, 0.2] }),
+    s(18, "note.pling", 1.6),
+    killer(22, "dash", { to: "a@0,1.4,0", trail: "minecraft:endrod" }),
+    s(22, "item.trident.throw", 1.4),
+    p(24, "minecraft:critical_hit_emitter", "a"),
+    actor(24, "stagger"),
+    s(24, "block.bell.hit", 1.6),
+    cam(26, [2.4, 0.6, 0.6], { ease: 20 }),
+    line(30, "minecraft:endrod", "a", "a+up7", 14),
+    s(30, "firework.launch", 1),
+    actor(31, "launch"),
+    burst(38, "a", { off: [0, 0, 6], r: 1.4, n: 24, ids: ["minecraft:sparkler_emitter"], palette: [[1, 0.9, 0.3], [1, 1, 1], [1, 0.6, 0.2]] }),
+    p(38, "minecraft:totem_particle", "a", { off: [0, 0, 6] }),
+    s(38, "firework.twinkle", 1),
+    actor(42, "land"),
+    killer(42, "pose", { look: "a+up6" }),
+    p(44, "minecraft:critical_hit_emitter", "a"),
+    fade(48, BLACK, 0.15, 0.05, 0.3),
   ],
 
   // THE ONE WHO LEFT IT ALL BEHIND
   blitz: () => {
     /** @type {any[]} */
-    const out = [fade(0, BLACK, 0.05, 0.05, 0.2), cam(0, [4, -1, 1.2], { look: "A" }), sub(2, "§4Afterimage Blitz")];
+    const out = [fade(0, BLACK, 0.05, 0.05, 0.2), cam(0, [4, -1, 1.2], { look: "A" }), sub(2, "§4Afterimage Blitz"), actor(3, "face")];
     for (let i = 0; i < 6; i++) {
       const t = 6 + i * 6;
-      const a = (i / 6) * Math.PI * 2;
-      const off = [Math.cos(a) * 2.2, Math.sin(a) * 2.2, 1];
-      out.push(p(t, "minecraft:portal_reverse_particle", "A", { off: /** @type {any} */ (off) }));
-      out.push(line(t, "minecraft:endrod", `A@${off.map((v) => v.toFixed(2)).join(",")}`, "A", 6));
-      out.push(p(t + 1, "minecraft:critical_hit_emitter", "A"));
+      const a = (i / 6) * Math.PI * 2 + 0.5;
+      const pos = `A@${(Math.cos(a) * 2.2).toFixed(2)},${(Math.sin(a) * 2.2).toFixed(2)},0`;
+      out.push(killer(t, "dash", { to: pos, trail: "minecraft:portal_reverse_particle" }));
+      out.push(p(t, "minecraft:portal_reverse_particle", "k", { off: [0, 0, 1], ring: 0.4, n: 5 }));
+      out.push(p(t + 1, "minecraft:critical_hit_emitter", "a"));
+      out.push(p(t + 1, "minecraft:colored_flame_particle", "a", { ring: 0.5, n: 6, off: [0, 0, 1.1], rgb: [0.85, 0.05, 0.1] }));
       out.push(s(t, "mob.blaze.shoot", 1.6 + i * 0.08));
+      out.push(actor(t + 1, i % 2 === 0 ? "stagger" : "face"));
       if (i % 2 === 0) out.push(cam(t, [Math.cos(a + 1) * 3.4, Math.sin(a + 1) * 3.4, 1.4], { from: "A", look: "A", ease: 5 }));
     }
-    out.push(actor(44, "lift"), p(46, "minecraft:sonic_explosion", "A"), s(46, "random.explode", 1.4), cam(46, [2.8, -2.2, 2.6], { from: "A", ease: 8 }));
-    out.push(fade(54, BLACK, 0.15, 0.05, 0.3));
+    out.push(
+      killer(42, "dash", { to: "a@0,-1.2,0", trail: "minecraft:endrod" }),
+      actor(44, "launch"),
+      p(46, "minecraft:sonic_explosion", "a"),
+      p(46, "minecraft:colored_flame_particle", "a", { ring: 1.4, n: 14, off: [0, 0, 1], rgb: [0.7, 0, 0.05] }),
+      s(46, "random.explode", 1.4),
+      cam(46, [2.8, -2.2, 2.6], { from: "A", ease: 8 }),
+      killer(50, "pose", { look: "a+up3" }),
+      actor(54, "land"),
+      p(58, "minecraft:wind_explosion_emitter", "a", { off: [0, 0, 0.2] }),
+      s(58, "wind_charge.burst", 0.8),
+      fade(62, BLACK, 0.15, 0.05, 0.3),
+    );
     return out;
   },
   clash: () => [
     fade(0, BLACK, 0.1, 0.05, 0.3),
     cam(0, [0.9, -1.6, 0.6], { from: "K", look: "A" }),
     sub(2, "§4Severing Clash"),
-    p(4, "minecraft:sculk_soul_particle", "A", { ring: 2.6, n: 16, off: [0, 0, 0.4] }),
+    p(4, "minecraft:sculk_soul_particle", "A", { ring: 2.6, n: 14, off: [0, 0, 0.4] }),
     s(4, "mob.wither.ambient", 0.6),
-    p(10, "minecraft:sculk_soul_particle", "A", { ring: 2.2, n: 16, off: [0, 0, 1.6] }),
-    p(16, "minecraft:sculk_soul_particle", "A", { ring: 1.8, n: 16, off: [0, 0, 2.8] }),
+    actor(6, "face"),
+    killer(8, "glide", { to: "K@0,1.2,0", dur: 10 }),
+    s(8, "armor.equip_netherite", 0.8),
+    p(10, "minecraft:sculk_soul_particle", "A", { ring: 2.2, n: 14, off: [0, 0, 1.6] }),
+    p(16, "minecraft:sculk_soul_particle", "A", { ring: 1.8, n: 14, off: [0, 0, 2.8] }),
     s(16, "mob.wither.ambient", 0.5),
-    p(22, "minecraft:sculk_soul_particle", "A", { ring: 1.2, n: 12, off: [0, 0, 4] }),
+    killer(20, "pose", { look: "A+up4" }),
+    p(22, "minecraft:sculk_soul_particle", "A", { ring: 1.2, n: 10, off: [0, 0, 4] }),
     cam(26, [4.2, 0, 1.4], { ease: 6 }),
-    line(32, "minecraft:endrod", "K", "A", 18),
+    actor(28, "surprised"),
+    line(32, "minecraft:endrod", "k", "A@0,2,1", 16),
+    killer(32, "dash", { to: "A@0,2,0", look: "A" }),
     s(32, "random.anvil_land", 1.6),
     s(33, "mob.wither.shoot", 1.2),
     fade(36, WHITE, 0, 0.05, 0.15),
     p(36, "minecraft:sonic_explosion", "M"),
-    p(37, "minecraft:critical_hit_emitter", "A"),
-    p(44, "minecraft:knockback_roar_particle", "A"),
+    p(37, "minecraft:critical_hit_emitter", "a"),
+    killer(38, "face"),
+    cam(40, [2.2, 1.4, 2.4], { from: "A", ease: 10 }),
+    p(44, "minecraft:knockback_roar_particle", "a"),
     s(44, "random.explode", 0.9),
-    actor(44, "back"),
-    cam(46, [2.2, 1.4, 2.4], { from: "A", ease: 10 }),
-    fade(58, BLACK, 0.15, 0.05, 0.3),
+    actor(44, "knock"),
+    p(50, "minecraft:colored_flame_particle", "a", { ring: 1.8, n: 14, off: [0, 0, 0.6], rgb: [0.3, 0.85, 1] }),
+    actor(52, "stagger"),
+    fade(64, BLACK, 0.15, 0.05, 0.3),
   ],
   domain: () => [
     fade(0, BLACK, 0.1, 0.05, 0.3),
     cam(0, [5.5, 0, 3], { look: "M" }),
     sub(2, "§4Domain Breaker"),
-    p(6, "minecraft:portal_reverse_particle", "M", { dome: true, ring: 5, n: 28 }),
+    p(6, "minecraft:portal_reverse_particle", "M", { dome: true, ring: 5, n: 24 }),
     s(6, "mob.enderdragon.growl", 0.5),
-    p(14, "minecraft:portal_reverse_particle", "M", { dome: true, ring: 4, n: 28 }),
+    actor(10, "spin"),
+    p(14, "minecraft:portal_reverse_particle", "M", { dome: true, ring: 4, n: 24 }),
     cam(14, [3.6, 0, 1.6], { look: "M", ease: 8 }),
-    p(22, "minecraft:portal_reverse_particle", "M", { dome: true, ring: 3.2, n: 28 }),
+    killer(16, "pose", { look: "M+up4" }),
+    p(22, "minecraft:portal_reverse_particle", "M", { dome: true, ring: 3.2, n: 24 }),
     s(22, "portal.portal", 0.6),
     fade(28, BLACK, 0.2, 0.3, 0.1),
+    killer(32, "dash", { to: "a@0,-1.1,0" }),
+    s(32, "mob.shulker.teleport", 0.8),
     cam(34, [0.6, -1.2, 1.7], { from: "K", look: "A" }),
+    actor(36, "surprised"),
     p(38, "minecraft:huge_explosion_emitter", "M"),
-    p(38, "minecraft:endrod", "M", { dome: true, ring: 3.4, n: 32 }),
+    p(38, "minecraft:endrod", "M", { dome: true, ring: 3.4, n: 24 }),
+    p(38, "minecraft:colored_flame_particle", "M", { dome: true, ring: 3, n: 20, rgb: [0.55, 0.2, 0.95] }),
     s(38, "random.glass", 0.7),
     s(39, "random.explode", 1.2),
-    p(42, "minecraft:critical_hit_emitter", "A"),
-    actor(42, "lift"),
+    p(42, "minecraft:critical_hit_emitter", "a"),
+    actor(42, "launch"),
     cam(44, [4.6, 0, 2.8], { look: "A", ease: 12 }),
-    fade(62, BLACK, 0.15, 0.05, 0.3),
+    killer(48, "hop", { h: 1, dur: 8 }),
+    actor(54, "land"),
+    p(57, "minecraft:wind_explosion_emitter", "a", { off: [0, 0, 0.2] }),
+    s(57, "random.explode", 0.7),
+    killer(60, "face"),
+    fade(72, BLACK, 0.15, 0.05, 0.3),
   ],
 
   // CLOCKED OUT
@@ -169,23 +276,29 @@ const SCRIPTS = {
     cam(0, [0.7, -1.8, 1.0], { from: "K", look: "A" }),
     sub(2, "§eRATIO TECHNIQUE"),
     actor(4, "back"),
-    actor(8, "back"),
-    s(8, "random.orb", 0.6),
-    line(14, "minecraft:endrod", "K", "A", 16),
+    s(4, "random.orb", 0.6),
+    killer(8, "glide", { to: "K@0,1,0", dur: 4 }),
+    actor(10, "dodge"),
+    killer(14, "dash", { to: "a@0,-1.1,0", trail: "minecraft:endrod" }),
     s(14, "mob.blaze.shoot", 2),
-    cam(14, [1.6, -1.0, 1.4], { from: "A", look: "A", ease: 2 }),
-    line(20, "minecraft:redstone_wire_dust_particle", "A@-0.6,0,1.1", "A@0.6,0,1.1", 10),
-    p(22, "minecraft:critical_hit_emitter", "A", { off: [0.24, 0, 1.1] }),
+    cam(14, [1.6, -1.0, 1.4], { from: "a", look: "a", ease: 2 }),
+    line(20, "minecraft:redstone_wire_dust_particle", "a@-0.6,0,1.1", "a@0.6,0,1.1", 10),
+    p(22, "minecraft:critical_hit_emitter", "a", { off: [0.24, 0, 1.1] }),
     sub(22, "§e§l7 : 3"),
     s(22, "note.pling", 2),
+    actor(24, "stagger"),
     fade(32, WHITE, 0, 0.05, 0.12),
-    p(32, "minecraft:sonic_explosion", "A", { off: [0.24, 0, 1.1] }),
+    p(32, "minecraft:sonic_explosion", "a", { off: [0.24, 0, 1.1] }),
+    p(32, "minecraft:colored_flame_particle", "a", { ring: 1, n: 12, off: [0, 0, 1.1], rgb: [1, 0.85, 0.1] }),
     s(32, "random.anvil_land", 1.2),
     s(33, "random.explode", 1.3),
-    p(34, "minecraft:lava_particle", "A", { ring: 1.4, n: 14, off: [0, 0, 1] }),
-    actor(36, "lift"),
-    cam(38, [3.2, 0.8, 2.2], { from: "A", ease: 10 }),
-    fade(54, BLACK, 0.15, 0.05, 0.3),
+    p(34, "minecraft:lava_particle", "a", { ring: 1.4, n: 10, off: [0, 0, 1] }),
+    actor(35, "knock"),
+    cam(38, [3.2, 0.8, 2.2], { from: "a", ease: 10 }),
+    killer(44, "pose", { look: "a" }),
+    s(46, "random.click", 0.8),
+    killer(50, "face"),
+    fade(64, BLACK, 0.15, 0.05, 0.3),
   ],
   collapse: () => {
     /** @type {any[]} */
@@ -193,40 +306,57 @@ const SCRIPTS = {
       fade(0, BLACK, 0.1, 0.05, 0.3),
       cam(0, [2.8, -1, 4.5], { look: "A" }),
       sub(2, "§eCOLLAPSE"),
-      p(8, "minecraft:basic_flame_particle", "K", { ring: 0.6, n: 8, off: [0, 0, 2.2] }),
+      killer(4, "glide", { to: "A@0,-1.6,0", dur: 6 }),
+      p(8, "minecraft:basic_flame_particle", "k", { ring: 0.6, n: 8, off: [0, 0, 2.2] }),
       s(8, "beacon.activate", 0.7),
-      line(16, "minecraft:endrod", "K+up3", "A", 12),
-      p(20, "minecraft:huge_explosion_emitter", "A", { off: [0, 0, 0] }),
-      s(20, "random.explode", 0.6),
-      s(20, "ambient.weather.thunder", 1.4),
-      actor(20, "drop"),
+      actor(11, "face"),
+      killer(13, "hop", { h: 2.6, dur: 8 }),
+      s(13, "mob.phantom.swoop", 0.8),
+      line(17, "minecraft:endrod", "k", "a", 10),
+      p(21, "minecraft:huge_explosion_emitter", "a", { off: [0, 0, 0] }),
+      s(21, "random.explode", 0.6),
+      s(21, "ambient.weather.thunder", 1.4),
+      actor(21, "drop"),
+      p(24, "minecraft:falling_dust", "a", { ring: 2.4, n: 18, off: [0, 0, 1.6], rgb: [0.45, 0.32, 0.18] }),
+      actor(25, "launch"),
     ];
     // crater rings + a camera shake (several tiny offsets)
-    [1, 2, 3, 4].forEach((r, i) => out.push(p(21 + i * 2, "minecraft:knockback_roar_particle", "A", { ring: r, n: 6 + r * 4, off: [0, 0, 0.1] })));
-    [0.3, -0.25, 0.2, -0.15, 0.1].forEach((d, i) => out.push(cam(21 + i * 2, [2.8 + d, -1, 4.5 - d], { look: "A" })));
-    out.push(p(32, "minecraft:wind_explosion_emitter", "A"), cam(34, [4, 1.5, 1.2], { look: "A", ease: 12 }), fade(52, BLACK, 0.15, 0.05, 0.3));
+    [1, 2, 3, 4].forEach((r, i) => out.push(p(22 + i * 2, "minecraft:knockback_roar_particle", "A", { ring: r, n: 5 + r * 3, off: [0, 0, 0.1] })));
+    [0.3, -0.25, 0.2, -0.15, 0.1].forEach((d, i) => out.push(cam(22 + i * 2, [2.8 + d, -1, 4.5 - d], { look: "A" })));
+    out.push(
+      p(32, "minecraft:wind_explosion_emitter", "a"),
+      actor(33, "land"),
+      cam(34, [4, 1.5, 1.2], { look: "A", ease: 12 }),
+      killer(40, "pose", { look: "a@0,0,0" }),
+      s(42, "block.bell.hit", 0.5),
+      fade(60, BLACK, 0.15, 0.05, 0.3),
+    );
     return out;
   },
   four_black: () => {
     /** @type {any[]} */
-    const out = [fade(0, BLACK, 0.1, 0.05, 0.3), cam(0, [3.4, -0.5, 1.4], { look: "A" }), sub(2, "§0§l■ §r§7FOUR BLACK FLASHES")];
+    const out = [fade(0, BLACK, 0.1, 0.05, 0.3), cam(0, [3.4, -0.5, 1.4], { look: "A" }), sub(2, "§0§l■ §r§7FOUR BLACK FLASHES"), actor(4, "face")];
     const looks = [
-      ["minecraft:redstone_wire_dust_particle", [2.2, -1.2, 1.2]],
-      ["minecraft:sculk_soul_particle", [-2.4, 0.4, 1.6]],
-      ["minecraft:blue_flame_particle", [0.8, 2.6, 2.2]],
-      ["minecraft:sonic_explosion", [3.6, 0, 3]],
+      ["minecraft:redstone_wire_dust_particle", [2.2, -1.2, 1.2], "a@-1.1,-0.6,0", "stagger"],
+      ["minecraft:sculk_soul_particle", [-2.4, 0.4, 1.6], "a@1.1,0.3,0", "knock"],
+      ["minecraft:blue_flame_particle", [0.8, 2.6, 2.2], "a@0,1.3,0", "spin"],
+      ["minecraft:sonic_explosion", [3.6, 0, 3], "a@0,-1.1,0", "launch"],
     ];
-    looks.forEach(([id, pos], i) => {
-      const t = 12 + i * 14;
+    looks.forEach(([id, pos, to, react], i) => {
+      const t = 10 + i * 16;
       out.push(fade(t, BLACK, 0, 0.1, 0.1));
+      out.push(killer(t + 1, "dash", { to }));
       out.push(cam(t + 2, /** @type {any} */ (pos), { from: "A", look: "A" }));
-      out.push(p(t + 3, "minecraft:critical_hit_emitter", "A"));
-      out.push(p(t + 3, /** @type {string} */ (id), "A", { ring: i === 3 ? 0 : 1 + i * 0.3, n: 12, off: [0, 0, 1] }));
+      out.push(p(t + 3, "minecraft:critical_hit_emitter", "a"));
+      out.push(p(t + 3, /** @type {string} */ (id), "a", { ring: i === 3 ? 0 : 1 + i * 0.3, n: 10, off: [0, 0, 1] }));
+      out.push(p(t + 3, "minecraft:colored_flame_particle", "a", { ring: 0.7 + i * 0.25, n: 8, off: [0, 0, 1], rgb: [0.85, 0.02, 0.05] }));
+      out.push(p(t + 4, "minecraft:falling_dust", "a", { ring: 1.1, n: 8, off: [0, 0, 1.6], rgb: [0.04, 0.04, 0.06] }));
       out.push(s(t + 3, "random.anvil_land", 0.5 + i * 0.25));
       out.push(sub(t + 3, `§0§l■ §r§7BLACK FLASH §f×${i + 1}`));
-      if (i === 3) out.push(p(t + 4, "minecraft:huge_explosion_emitter", "A"), s(t + 4, "ambient.weather.thunder", 1.2), actor(t + 4, "lift"));
+      out.push(actor(t + 3, /** @type {string} */ (react)));
+      if (i === 3) out.push(p(t + 4, "minecraft:huge_explosion_emitter", "a"), s(t + 4, "ambient.weather.thunder", 1.2));
     });
-    out.push(fade(72, BLACK, 0.15, 0.05, 0.3));
+    out.push(actor(70, "land"), killer(72, "pose", { look: "a+up2" }), fade(80, BLACK, 0.15, 0.05, 0.3));
     return out;
   },
 
@@ -234,30 +364,50 @@ const SCRIPTS = {
   button: () => [
     fade(0, BLACK, 0.1, 0.05, 0.3),
     cam(0, [3.6, 0, 1.4], { look: "M" }),
+    killer(4, "pose", { look: "M@0.8,0,0" }),
     button(6, "place"),
     s(6, "random.pop", 0.8),
-    p(7, "minecraft:villager_happy", "M", { off: [0, 0, 0.3] }),
+    p(7, "minecraft:villager_happy", "M", { off: [0.8, 0, 0.3] }),
     sub(8, "§c?"),
+    actor(10, "surprised"),
     cam(12, [1.2, -0.3, 1.0], { look: "M", ease: 6 }),
+    killer(14, "glide", { to: "M@0.2,-0.5,0", dur: 6 }),
+    killer(21, "pose", { look: "M@0.8,0,0" }),
     button(22, "press"),
     s(22, "random.click", 1),
+    s(23, "note.bit", 2),
     sub(22, "§c§lOOH A BUTTON"),
-    cam(28, [1.8, 0.6, 1.4], { from: "A", look: "A", ease: 4 }),
-    actor(30, "face"),
-    actor(32, "shake"),
-    s(32, "mob.villager.no", 1),
-    actor(36, "shake"),
-    actor(40, "shake"),
-    s(40, "mob.villager.no", 1.1),
-    actor(44, "shake"),
-    p(48, "minecraft:totem_particle", "A"),
-    p(48, "minecraft:villager_happy", "A", { ring: 1, n: 10, off: [0, 0, 1] }),
-    p(49, "minecraft:heart_particle", "A", { off: [0, 0, 1.6] }),
-    s(48, "firework.blast", 1.2),
-    s(50, "firework.twinkle", 1),
-    actor(50, "vanish"),
-    button(58, "remove"),
-    fade(60, BLACK, 0.15, 0.05, 0.3),
+    cam(26, [1.8, 0.6, 1.4], { from: "A", look: "A", ease: 4 }),
+    actor(27, "face"),
+    actor(29, "shake"),
+    s(29, "mob.villager.no", 1),
+    actor(33, "shake"),
+    actor(36, "stepback"),
+    actor(39, "shake"),
+    s(39, "mob.villager.no", 1.1),
+    actor(42, "dodge"),
+    s(42, "note.xylophone", 0.6),
+    // The confetti: three bursts in every direction, all colours.
+    burst(46, "a", { r: 1.6, n: 40, ids: ["minecraft:sparkler_emitter", "minecraft:falling_dust", "minecraft:mobspell_emitter"] }),
+    s(46, "firework.blast", 1.2),
+    s(46, "random.toast", 1.4),
+    s(47, "mob.chicken.plop", 0.8),
+    actor(47, "launch"),
+    burst(49, "a", { off: [0, 0, 2.4], r: 2.2, n: 36, ids: ["minecraft:falling_dust", "minecraft:sparkler_emitter", "minecraft:glow_particle"] }),
+    s(49, "firework.twinkle", 1),
+    actor(51, "spin"),
+    burst(53, "M", { off: [0, 0, 1.8], r: 2.8, n: 40, ids: ["minecraft:mobspell_emitter", "minecraft:falling_dust", "minecraft:sparkler_emitter"] }),
+    p(53, "minecraft:totem_particle", "a"),
+    p(54, "minecraft:heart_particle", "a", { off: [0, 0, 1.6] }),
+    s(54, "note.bell", 1.6),
+    actor(58, "vanish"),
+    p(58, "minecraft:villager_happy", "a", { ring: 1, n: 8, off: [0, 0, 1] }),
+    s(58, "random.pop", 1.2),
+    killer(60, "pose", { look: "a+up3" }),
+    killer(63, "hop", { h: 0.6, dur: 6 }),
+    s(64, "random.levelup", 1.6),
+    button(68, "remove"),
+    fade(76, BLACK, 0.15, 0.05, 0.3),
   ],
 };
 
@@ -305,7 +455,8 @@ export function flashFrame(K, where, yawDeg = 0) {
   const f = { x: fx, z: fz };
   const r = { x: -fz, z: fx };
   const M = { x: (K.x + A.x) / 2, y: (K.y + A.y) / 2, z: (K.z + A.z) / 2 };
-  return { K: { x: K.x, y: K.y, z: K.z }, A, M, f, r };
+  // k / a: where killer and actor are NOW (flash.js updates them as they move).
+  return { K: { x: K.x, y: K.y, z: K.z }, A, M, f, r, k: { x: K.x, y: K.y, z: K.z }, a: { ...A } };
 }
 
 /** Frame offset [right, forward, up] from a base point. */
@@ -314,13 +465,203 @@ export function at(frame, base, off = [0, 0, 0]) {
   return { x: b.x + frame.r.x * off[0] + frame.f.x * off[1], y: b.y + off[2], z: b.z + frame.r.z * off[0] + frame.f.z * off[1] };
 }
 
-/** Resolve "K", "A", "M", "A+up8", "A@r,f,u" to a point. */
+const REF_RE = /^([KAMka])(?:\+up([\d.]+)|@(-?[\d.]+),(-?[\d.]+),(-?[\d.]+))?$/;
+
+/** Resolve "K", "A", "M", "k", "a", "A+up8", "A@r,f,u" to a point (bare = chest height). */
 export function point(frame, ref) {
-  const m = /^([KAM])(?:\+up([\d.]+)|@(-?[\d.]+),(-?[\d.]+),(-?[\d.]+))?$/.exec(ref);
+  const m = REF_RE.exec(ref);
   if (!m) return frame.A;
   if (m[2]) return at(frame, m[1], [0, 0, Number(m[2])]);
   if (m[3] !== undefined) return at(frame, m[1], [Number(m[3]), Number(m[4]), Number(m[5])]);
   return at(frame, m[1], [0, 0, 1]); // chest height
+}
+
+/** Same, but a bare ref means the FEET (where someone stands). */
+export function place(frame, ref) {
+  const m = REF_RE.exec(ref ?? "");
+  if (m && !m[2] && m[3] === undefined) return at(frame, m[1], [0, 0, 0]);
+  return point(frame, ref);
+}
+
+// -----------------------------------------------------------------------------
+//  V2.4.1 staged movement (one teleport per tick, played by flash.js)
+// -----------------------------------------------------------------------------
+/** Max distance the killer may travel from their start (they are put back afterwards). */
+export const KILLER_RANGE = { h: 6, up: 3.2, down: 1 };
+/** Max distance the actor may travel from its start. */
+export const ACTOR_RANGE = { h: 4, up: 3.2, down: 0.5 };
+
+function clampTo(origin, pt, range) {
+  let dx = pt.x - origin.x;
+  let dz = pt.z - origin.z;
+  const d = Math.hypot(dx, dz);
+  if (d > range.h) {
+    dx *= range.h / d;
+    dz *= range.h / d;
+  }
+  const dy = Math.max(-range.down, Math.min(range.up, pt.y - origin.y));
+  return { x: origin.x + dx, y: origin.y + dy, z: origin.z + dz };
+}
+
+const lerp = (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k });
+const easeInOut = (k) => (k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2);
+const chest = (pt, h = 1.2) => ({ x: pt.x, y: pt.y + h, z: pt.z });
+
+/** Horizontal unit vector from `from` to `to` (fallback: the frame axis). */
+function dirXZ(frame, from, to) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const d = Math.hypot(dx, dz);
+  return d > 0.05 ? { x: dx / d, z: dz / d } : { x: frame.f.x, z: frame.f.z };
+}
+
+/**
+ * Killer movement of a `killer` step: one entry per tick.
+ * dash = instant; glide = smooth walk over `dur`; hop = jump of height `h`
+ * over `dur`; face / pose = turn to `look`; home = glide back to the start.
+ * @returns {{pos:{x:number,y:number,z:number}, face:{x:number,y:number,z:number}}[]}
+ */
+export function killerPath(frame, step) {
+  const cur = frame.k ?? frame.K;
+  const look = () => (step.look ? point(frame, step.look) : chest(frame.a ?? frame.A));
+  const n = Math.max(1, Math.min(20, Math.round(step.dur ?? 1)));
+  switch (step.op) {
+    case "dash": {
+      const to = clampTo(frame.K, place(frame, step.to), KILLER_RANGE);
+      return [{ pos: to, face: step.look ? point(frame, step.look) : chest(frame.a ?? frame.A) }];
+    }
+    case "glide":
+    case "home": {
+      const to = step.op === "home" ? { ...frame.K } : clampTo(frame.K, place(frame, step.to), KILLER_RANGE);
+      const out = [];
+      for (let i = 1; i <= n; i++) out.push({ pos: lerp(cur, to, easeInOut(i / n)), face: look() });
+      return out;
+    }
+    case "hop": {
+      const h = Math.max(0, Math.min(KILLER_RANGE.up, step.h ?? 1));
+      const out = [];
+      for (let i = 1; i <= n; i++) out.push({ pos: { x: cur.x, y: cur.y + Math.sin((i / n) * Math.PI) * h, z: cur.z }, face: look() });
+      out[out.length - 1].pos.y = cur.y; // always lands where it took off
+      return out;
+    }
+    case "face":
+    case "pose":
+    default:
+      return [{ pos: { ...cur }, face: look() }];
+  }
+}
+
+/**
+ * Actor reaction of an `actor` step: one entry per tick (empty for
+ * "vanish", which flash.js handles). Directions are relative to where the
+ * killer is NOW (k), so "knock" always sends the actor away from the hit.
+ * @returns {{pos:{x:number,y:number,z:number}, face:{x:number,y:number,z:number}}[]}
+ */
+export function actorPath(frame, op) {
+  const a = frame.a ?? frame.A;
+  const k = frame.k ?? frame.K;
+  const away = dirXZ(frame, k, a); // from killer to actor
+  const side = { x: -away.z, z: away.x };
+  const ground = frame.A.y;
+  const faceK = chest(k, 1.6);
+  const clamp = (pt) => clampTo(frame.A, pt, ACTOR_RANGE);
+  const move = (n, fn) => {
+    const out = [];
+    for (let i = 1; i <= n; i++) out.push(fn(i / n, i));
+    return out.map((e) => ({ pos: clamp(e.pos), face: e.face ?? faceK }));
+  };
+  const off = (dx, dy, dz) => ({ x: a.x + dx, y: a.y + dy, z: a.z + dz });
+  const yawFace = (yaw) => {
+    const base = Math.atan2(k.x - a.x, k.z - a.z);
+    return { x: a.x + Math.sin(base + yaw) * 3, y: a.y + 1.6, z: a.z + Math.cos(base + yaw) * 3 };
+  };
+  switch (op) {
+    case "face":
+      return [{ pos: { ...a }, face: faceK }];
+    case "lookup":
+      return [{ pos: { ...a }, face: { x: a.x - away.x * 0.5, y: a.y + 6, z: a.z - away.z * 0.5 } }];
+    case "back":
+      return move(3, (q) => ({ pos: off(away.x * 1.2 * easeInOut(q), 0, away.z * 1.2 * easeInOut(q)) }));
+    case "stepback":
+      return move(2, (q) => ({ pos: off(away.x * 0.6 * q, 0, away.z * 0.6 * q) }));
+    case "dodge":
+    case "dodgeL": {
+      const sgn = op === "dodge" ? 1 : -1;
+      return move(3, (q) => ({ pos: off(side.x * sgn * q, Math.sin(q * Math.PI) * 0.3, side.z * sgn * q) }));
+    }
+    case "knock":
+      return move(6, (q) => ({ pos: off(away.x * 2 * q, 4 * 0.9 * q * (1 - q) + Math.max(0, ground - a.y) * (1 - q), away.z * 2 * q) }));
+    case "launch":
+      return move(5, (q) => ({ pos: off(0, 2.4 * (1 - (1 - q) ** 2), 0) }));
+    case "lift":
+      return move(3, (q) => ({ pos: off(away.x * 0.6 * q, 0.8 * q, away.z * 0.6 * q) }));
+    case "land":
+    case "drop":
+      return move(op === "drop" ? 2 : 4, (q) => ({ pos: { x: a.x, y: a.y + (ground - a.y) * q * q, z: a.z } }));
+    case "surprised":
+      return move(4, (q) => ({ pos: off(0, Math.sin(q * Math.PI) * 0.5, 0) }));
+    case "stagger":
+      return move(4, (_q, i) => ({ pos: off(side.x * (i % 2 ? 0.15 : -0.15), 0, side.z * (i % 2 ? 0.15 : -0.15)), face: yawFace(i % 2 ? 0.45 : -0.45) }));
+    case "shake":
+      return [0.6, -0.6, 0.45, 0].map((y) => ({ pos: { ...a }, face: yawFace(y) }));
+    case "spin":
+      return move(8, (q) => ({ pos: { ...a }, face: yawFace(q * Math.PI * 2) }));
+    default:
+      return [];
+  }
+}
+
+/**
+ * Points of a colour burst: spread evenly over a sphere (golden spiral) so
+ * it goes off in EVERY direction; each point gets a particle id, a colour
+ * and the outward direction.
+ * @returns {{pos:{x:number,y:number,z:number}, id:string, rgb:number[], dir:{x:number,y:number,z:number}}[]}
+ */
+export function burstPoints(frame, step) {
+  const c = at(frame, step.at, step.off);
+  const n = Math.max(1, Math.min(64, step.n | 0));
+  const ids = step.ids?.length ? step.ids : ["minecraft:sparkler_emitter"];
+  const pal = step.palette?.length ? step.palette : RAINBOW;
+  const out = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < n; i++) {
+    const y = 1 - (2 * (i + 0.5)) / n;
+    const rr = Math.sqrt(1 - y * y);
+    const a = i * golden;
+    const dir = { x: Math.cos(a) * rr, y, z: Math.sin(a) * rr };
+    // Inner + outer shell, so it reads as a burst rather than a hollow ball.
+    const rad = step.r * (i % 3 === 0 ? 0.55 : 1);
+    out.push({ pos: { x: c.x + dir.x * rad, y: c.y + dir.y * rad, z: c.z + dir.z * rad }, id: ids[i % ids.length], rgb: pal[i % pal.length], dir });
+  }
+  return out;
+}
+
+/** Colour of point i of a particle step (single colour or rainbow), or undefined. */
+export function stepColor(step, i = 0) {
+  if (step.rainbow) return RAINBOW[i % RAINBOW.length];
+  return step.rgb;
+}
+
+/**
+ * Particle count of a whole flash and its busiest tick (performance budget,
+ * unit tested: no particle spam).
+ */
+export function particleBudget(id) {
+  const tl = flashTimeline(id) ?? [];
+  const fr = flashFrame({ x: 0, y: 100, z: 0 }, { x: 3.5, y: 100, z: 0 }, 0);
+  const perTick = new Map();
+  let total = 0;
+  for (const st of tl) {
+    let n = 0;
+    if (st.k === "p") n = particlePoints(fr, st).length;
+    else if (st.k === "line") n = linePoints(fr, st).length;
+    else if (st.k === "burst") n = burstPoints(fr, st).length;
+    else if (st.k === "killer" && st.trail) n = 9;
+    if (!n) continue;
+    total += n;
+    perTick.set(st.t, (perTick.get(st.t) ?? 0) + n);
+  }
+  return { total, peak: Math.max(0, ...perTick.values()) };
 }
 
 /** Points of a particle step (single, ring or dome). */

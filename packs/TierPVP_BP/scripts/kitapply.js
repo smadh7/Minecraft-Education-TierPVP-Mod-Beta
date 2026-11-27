@@ -7,7 +7,7 @@ import { session } from "./state.js";
 import { getKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
 import { CONFIG } from "./config.js";
 import { profileOf } from "./data.js";
-import { variantItems, hasVariants, maceVariantOf, layoutKey, resolveSlots, effectsToKeep } from "./loadout.js";
+import { variantItems, variantOf, layoutKey, resolveSlots, effectsToKeep } from "./loadout.js";
 import { eventOwnsEffect } from "./eventhooks.js";
 
 /** V2.4: called with the player right before their inventory is wiped (the layout editor saves first). */
@@ -132,12 +132,13 @@ export function applyKit(player, kitId, opts = {}) {
   resetPlayer(player, GameMode.Survival);
   const s = session(player);
   if (!opts.keepGlide) s.glideTicks = 0; // fresh elytra budget for this life / after a legit kill
-  // V2.4: Mace variant + the player's own layout for this kit.
+  // V2.4: Mace variant (V2.4.1: + Spear variant) + the player's own layout
+  // for this kit / variant.
   let profile;
   try {
     profile = profileOf(player);
   } catch {}
-  const variant = hasVariants(kit) ? maceVariantOf(profile) : undefined;
+  const variant = variantOf(profile, kit);
   s.maceVariant = variant;
   const items = variantItems(kit, variant);
   const eggSlot = 1;

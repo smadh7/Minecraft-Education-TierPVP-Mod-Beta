@@ -122,8 +122,9 @@ system.runInterval(() => {
       gliding = p.isGliding;
     } catch {}
     if (gliding) s.glideTicks = (s.glideTicks ?? 0) + 4;
-    if (kit.rules.maceVariants) {
-      // V2.4 variants (s.maceVariant is set by applyKit from the profile).
+    if (kit.rules.maceVariants || kit.rules.spearVariants) {
+      // V2.4 variants (s.maceVariant = variant of the kit given last, set by
+      // applyKit from the profile; V2.4.1: the Spear kit shares this code).
       const v = s.maceVariant ?? CONFIG.v24.mace.defaultVariant;
       if (v === "perma" || v === "fireworks") wearElytra(p, s, v);
     } else enforceElytra(p, s);

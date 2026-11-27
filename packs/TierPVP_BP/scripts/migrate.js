@@ -88,13 +88,21 @@ export function applyV22Defaults(p) {
   return changed;
 }
 
-/** V2.4 data version (additive fields; PROFILE_SCHEMA itself is unchanged). */
-export const DATA_VERSION = 24;
+/**
+ * Data version (additive fields; PROFILE_SCHEMA itself is unchanged).
+ * 24 = V2.4.0 (cosmetics, quests, layouts, secret buttons, Mace variant)
+ * 25 = V2.4.1 (+ companions in `cos`, Spear variant `spear`, Spear layouts
+ *      "spear:<variant>" in `layouts`; Veteran became a permanent title,
+ *      FORMER GOD and ADMIN were added - no stored data needed for those).
+ */
+export const DATA_VERSION = 25;
+/** The V2.4.0 data version (for the "before V2.4.1" backup). */
+export const DATA_VERSION_V240 = 24;
 
-/** Fresh V2.4 sub-objects (new copies every call). */
+/** Fresh V2.4 / V2.4.1 sub-objects (new copies every call). */
 export function v24Defaults() {
   return {
-    cos: { title: "", flash: "", titles: [], flashes: [] },
+    cos: { title: "", flash: "", titles: [], flashes: [], companion: "", companions: [] },
     quests: { active: "", prog: {}, done: [], claimed: [], started: {} },
     layouts: {},
     secret: { buttons: [] },
@@ -106,6 +114,10 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /**
  * V2.4 additive migration: adds cosmetics (titles / Victory Flashes),
  * quest progress, kit layouts and secret-quest progress where missing.
+ * V2.4.1 (data version 25) adds the companion fields to `cos` the same way;
+ * existing unlocks, equipped choices, Mace variant and layouts are kept as
+ * they are (an equipped title that is not held any more simply shows
+ * nothing - the choice itself is never rewritten).
  * Never removes or changes stats. A field with a damaged type is kept
  * under `legacy_<name>` and replaced by its default. The Mace variant
  * (`mace`) is only written once the player picks one.
@@ -143,6 +155,12 @@ export function applyV24Defaults(p) {
     delete p.mace;
     changed = true;
   }
+  // V2.4.1: the Spear variant is only written once the player picks one.
+  if (p.spear !== undefined && typeof p.spear !== "string") {
+    if (p.legacy_spear === undefined) p.legacy_spear = p.spear;
+    delete p.spear;
+    changed = true;
+  }
   if (p.dataVersion !== DATA_VERSION && !(typeof p.dataVersion === "number" && p.dataVersion > DATA_VERSION)) {
     p.dataVersion = DATA_VERSION;
     changed = true;
@@ -150,7 +168,12 @@ export function applyV24Defaults(p) {
   return changed;
 }
 
-/** Does this stored profile still need the V2.4 migration? */
+/** Was this stored profile written before V2.4.0 (no V2.4 fields yet)? */
+export function isPreV24(p) {
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION_V240 && isObj(p.cos) && isObj(p.quests) && isObj(p.layouts) && isObj(p.secret));
+}
+
+/** Does this stored profile still need the V2.4 / V2.4.1 migration? */
 export function needsV24(p) {
   return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION && isObj(p.cos) && isObj(p.quests) && isObj(p.layouts) && isObj(p.secret));
 }

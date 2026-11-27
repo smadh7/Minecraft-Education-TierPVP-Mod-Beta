@@ -2,8 +2,11 @@
 //  V2.4 Victory Flash runtime.
 //
 //  After a LEGIT kill (rated, not farmed) in FFA or Duels, a killer with an
-//  equipped flash has CONFIG.v24.flash.windowTicks (2 s) to press SNEAK
-//  (Shift / the controller's sneak button / the touch sneak button). Then a
+//  equipped flash has CONFIG.v24.flash.windowTicks (V2.4.1: 3 s) to press
+//  SNEAK (Shift / the controller's sneak button / the touch sneak button).
+//  V2.4.1: "VICTORY FLASH AVAILABLE - SNEAK TO ACTIVATE" + a countdown is
+//  shown at the BOTTOM of the screen (resource pack title marker) while the
+//  window is open; it disappears on activation or expiry. Then a
 //  short camera cinematic plays for the killer AND the victim; everybody
 //  nearby sees / hears the particles and sounds in the world (their camera
 //  is never taken over - that would hurt players who are still fighting).
@@ -16,21 +19,23 @@
 //     plain mannequin stand-in (no player skins can be copied by scripts).
 //   - the killer is frozen + untouchable and cannot hit anyone while it
 //     plays (<= 4.5 s), so a flash is never an advantage.
-//   - no custom animations: actors are moved by teleports.
+//   - no custom animations: actors AND the killer are moved by staged
+//     teleports (one per tick, blocked by walls - checkForBlocks); the
+//     killer is put back on the exact spot + rotation they started from.
 //  Safety: every flash ends in restore() - camera clear, movement back,
 //  invisibility removed, stand-in removed, temporary button restored - on
 //  finish, death, disconnect, a hard timeout (maxTicks) and after a
 //  restart (startup sweep + join cleanup).
 // =============================================================================
-import { world, system, InputPermissionCategory, InputButton, ButtonState, BlockPermutation, EasingType } from "@minecraft/server";
+import { world, system, InputPermissionCategory, InputButton, ButtonState, BlockPermutation, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { profileOf } from "./data.js";
 import { onV24, setFlashBusy, setVictimHold } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
-import { dim, now, msg, sound, playerById, isValid, teleport } from "./util.js";
+import { dim, now, msg, sound, playerById, isValid, teleport, flashPromptTitle, clearFlashPrompt } from "./util.js";
 import { equippedFlash, FLASHES } from "./cosmetics.js";
-import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason } from "./flashscript.js";
+import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason, killerPath, actorPath, burstPoints, stepColor, RGBA_PARTICLES, DIRECTED_PARTICLES } from "./flashscript.js";
 
 const F = CONFIG.v24.flash;
 const STANDIN_TYPE = "tpvp:lobby_npc";
@@ -76,11 +81,46 @@ onV24((e) => {
   const until = t + F.windowTicks;
   pending.set(killer.id, { until, victimId: e.victim.id, victimName: e.victim.name, where: e.where, arenaId: ks.arenaId, flashId: def.id });
   if (watchesFlashes(profileOf(e.victim))) holds.set(e.victim.id, { until: until + 5, killerId: killer.id, where: e.where, arenaId: ks.arenaId, placed: false });
-  try {
-    killer.onScreenDisplay.setActionBar(`§d§lSNEAK §r§7for your Victory Flash: §d${def.name}`);
-  } catch {}
+  drawPrompt(killer, pending.get(killer.id), t);
   system.runTimeout(() => expireHold(e.victim.id, until + 5), F.windowTicks + 6);
 });
+
+/** Bottom-screen prompt text (pure, unit tested). */
+export function promptText(flashName, ticksLeft) {
+  const secs = Math.max(0, ticksLeft) / 20;
+  return `§d§lVICTORY FLASH AVAILABLE\n§r§fSNEAK §7TO ACTIVATE §8- §d${flashName} §8(§e${secs.toFixed(1)}s§8)`;
+}
+
+function drawPrompt(player, pd, t) {
+  if (!pd) return;
+  flashPromptTitle(player, promptText(FLASHES[pd.flashId]?.name ?? "", pd.until - t), CONFIG.v241.flash.promptEveryTicks + 4);
+  if (!pd.prompted) {
+    // Fallback line (V2.4.0 behaviour) in case a client ignores the resource-pack HUD.
+    try {
+      player.onScreenDisplay.setActionBar(`§d§lSNEAK §r§7for your Victory Flash: §d${FLASHES[pd.flashId]?.name ?? ""}`);
+    } catch {}
+  }
+  pd.prompted = true;
+}
+
+/** Prompt refresh / expiry (only players with an open window are touched). */
+system.runInterval(() => {
+  if (!pending.size) return;
+  const t = now();
+  for (const [id, pd] of [...pending]) {
+    const pl = playerById(id);
+    if (!pl) {
+      pending.delete(id);
+      continue;
+    }
+    if (t > pd.until) {
+      pending.delete(id);
+      clearFlashPrompt(pl);
+      continue;
+    }
+    drawPrompt(pl, pd, t);
+  }
+}, CONFIG.v241.flash.promptEveryTicks);
 
 /** The victim respawned: wait at the scene if a flash may still start. */
 function holdVictim(player) {
@@ -154,10 +194,14 @@ export function tryStart(killer) {
   });
   if (why) {
     if (pd && why !== "too late" && why !== "no recent kill") msg(killer, `§7Victory Flash skipped: ${why}.`);
-    if (why === "too late" || why === "dead" || why === "left the arena") pending.delete(killer.id);
+    if (why === "too late" || why === "dead" || why === "left the arena") {
+      pending.delete(killer.id);
+      if (pd) clearFlashPrompt(killer);
+    }
     return false;
   }
   pending.delete(killer.id);
+  clearFlashPrompt(killer);
   const victim = pd.victimId ? playerById(pd.victimId) : undefined;
   const hold = pd.victimId ? holds.get(pd.victimId) : undefined;
   const useVictim = victim && hold && hold.placed && aliveOf(victim);
@@ -209,7 +253,12 @@ function start(o) {
     }
   })();
   const frame = flashFrame(killer.location, o.where, yaw);
-  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview };
+  let rot = { x: 0, y: yaw };
+  try {
+    rot = killer.getRotation();
+  } catch {}
+  const home = { loc: { ...killer.location }, rot };
+  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false };
   running.set(id, run);
   busyPlayers.add(killer.id);
   if (o.victim) {
@@ -298,12 +347,26 @@ function play(run, st) {
         }
         break;
       }
-      case "p":
+      case "p": {
+        let i = 0;
         for (const pt of particlePoints(fr, st)) {
+          const rgb = stepColor(st, i++);
           try {
-            d.spawnParticle(st.id, pt);
+            if (rgb) d.spawnParticle(st.id, pt, colorVars(st.id, rgb));
+            else d.spawnParticle(st.id, pt);
           } catch {}
         }
+        break;
+      }
+      case "burst":
+        for (const b of burstPoints(fr, st)) {
+          try {
+            d.spawnParticle(b.id, b.pos, colorVars(b.id, b.rgb, b.dir));
+          } catch {}
+        }
+        break;
+      case "killer":
+        killerOp(run, st);
         break;
       case "line":
         for (const pt of linePoints(fr, st)) {
@@ -341,53 +404,96 @@ function play(run, st) {
   }
 }
 
+/** Molang colour (+ direction) for a coloured particle. */
+function colorVars(id, rgb, dir = undefined) {
+  const m = new MolangVariableMap();
+  const [red, green, blue] = rgb;
+  if (RGBA_PARTICLES.has(id)) m.setColorRGBA("variable.color", { red, green, blue, alpha: 1 });
+  else m.setColorRGB("variable.color", { red, green, blue });
+  if (DIRECTED_PARTICLES.has(id)) m.setVector3("variable.direction", dir ?? { x: 0, y: 1, z: 0 });
+  return m;
+}
+
+/**
+ * Move an entity one step. Players / stand-ins never go into walls:
+ * tryTeleport with checkForBlocks refuses a blocked spot (the move stops).
+ * @returns {boolean} moved
+ */
+function moveEnt(ent, pos, face) {
+  try {
+    if (typeof ent.tryTeleport === "function") return ent.tryTeleport(pos, { facingLocation: face, checkForBlocks: true });
+    ent.teleport(pos, { facingLocation: face });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Play a staged path: entry 0 now, entry i after i ticks. `onMove` keeps the
+ * frame's live position in sync; a blocked step ends the path.
+ */
+function playPath(run, getEnt, path, onMove) {
+  let stopped = false;
+  path.forEach((e, i) => {
+    const go = () => {
+      if (run.done || stopped) return;
+      const ent = getEnt();
+      if (!ent) return;
+      if (moveEnt(ent, e.pos, e.face)) onMove(e.pos);
+      else stopped = true;
+    };
+    if (i === 0) go();
+    else run.timers.push(system.runTimeout(go, i));
+  });
+}
+
+function killerOp(run, st) {
+  const fr = run.frame;
+  const k = playerById(run.killerId);
+  if (!k) return;
+  const before = { ...(fr.k ?? fr.K) };
+  const path = killerPath(fr, st);
+  playPath(run, () => playerById(run.killerId), path, (pos) => {
+    fr.k = { ...pos };
+    run.killerMoved = true;
+  });
+  // Dash trail (afterimage line from where the killer was).
+  if (st.trail && st.op === "dash" && path.length) {
+    const to = path[path.length - 1].pos;
+    const d = dim();
+    for (let i = 0; i <= 8; i++) {
+      const q = i / 8;
+      try {
+        d.spawnParticle(st.trail, { x: before.x + (to.x - before.x) * q, y: before.y + 1 + (to.y - before.y) * q, z: before.z + (to.z - before.z) * q });
+      } catch {}
+    }
+  }
+}
+
 function actorOp(run, op) {
   const a = actorOf(run);
   if (!a) return;
   const fr = run.frame;
-  try {
-    const l = a.location;
-    switch (op) {
-      case "face":
-        a.teleport(l, { facingLocation: at(fr, "K", [0, 0, 1.6]) });
-        break;
-      case "back":
-        a.teleport({ x: l.x + fr.f.x * 1.2, y: l.y, z: l.z + fr.f.z * 1.2 }, { facingLocation: at(fr, "K", [0, 0, 1.6]) });
-        break;
-      case "lift":
-        a.teleport({ x: l.x + fr.f.x * 0.6, y: l.y + 0.8, z: l.z + fr.f.z * 0.6 }, { facingLocation: at(fr, "K", [0, 0, 1.6]) });
-        break;
-      case "drop":
-        a.teleport({ x: l.x, y: Math.floor(fr.A.y), z: l.z }, { facingLocation: at(fr, "K", [0, 0, 1.6]) });
-        break;
-      case "shake": {
-        // "no-no" head shake: look left, right, left, back
-        const base = Math.atan2(fr.K.x - l.x, fr.K.z - l.z);
-        [0.6, -0.6, 0.45, 0].forEach((dy, i) =>
-          system.runTimeout(() => {
-            try {
-              if (run.done) return;
-              const yaw = base + dy;
-              a.teleport(a.location, { facingLocation: { x: a.location.x + Math.sin(yaw) * 3, y: a.location.y + 1.6, z: a.location.z + Math.cos(yaw) * 3 } });
-            } catch {}
-          }, i),
-        );
-        break;
-      }
-      case "vanish":
-        if (run.victimId) {
-          try {
-            a.addEffect("invisibility", 60, { amplifier: 0, showParticles: false });
-          } catch {}
-        } else {
-          try {
-            a.remove();
-          } catch {}
-          run.standin = undefined;
-        }
-        break;
+  if (op === "vanish") {
+    if (run.victimId) {
+      try {
+        a.addEffect("invisibility", 60, { amplifier: 0, showParticles: false });
+      } catch {}
+    } else {
+      try {
+        a.remove();
+      } catch {}
+      run.standin = undefined;
     }
+    return;
+  }
+  try {
+    fr.a = { ...a.location };
   } catch {}
+  playPath(run, () => actorOf(run), actorPath(fr, op), (pos) => {
+    fr.a = { ...pos };
+  });
 }
 
 // Temporary button (journaled in a world property so a restart restores it).
@@ -450,7 +556,20 @@ function restore(run, why) {
   }
   const k = playerById(run.killerId);
   if (k) {
+    // V2.4.1: the killer moved during the scene - put them back exactly where
+    // (and how) they stood, so a flash never repositions anyone. Not when
+    // the killer themselves left / died / was sent elsewhere ("killer").
+    if (run.killerMoved && run.home && why !== "killer") {
+      const ks = session(k);
+      const same = run.preview ? ks.mode === "lobby" : ks.arenaId === run.arenaId;
+      if (same) {
+        try {
+          k.teleport(run.home.loc, { rotation: run.home.rot });
+        } catch {}
+      }
+    }
     resetPlayer(k);
+    clearFlashPrompt(k);
     if (why === "end" && !run.preview) sound(k, "random.orb", 1.4, 0.6);
   }
   if (run.victimId) {
@@ -482,21 +601,30 @@ function resetPlayer(p) {
 // -----------------------------------------------------------------------------
 /** A participant left or died: end their flash, drop their pending flash. */
 export function flashAbortFor(playerId) {
-  pending.delete(playerId);
+  if (pending.delete(playerId)) {
+    const pl = playerById(playerId);
+    if (pl) clearFlashPrompt(pl);
+  }
   for (const run of [...running.values()]) {
     if (run.killerId === playerId || run.victimId === playerId) {
-      if (run.victimId === playerId) run.victimId = undefined; // never touch a player who left
-      restore(run, "abort");
+      if (run.victimId === playerId) {
+        // Never touch a player who left - but DO release their flags
+        // (V2.4.1 fix: they used to stay "busy" = unhittable after rejoining).
+        run.victimId = undefined;
+        busyPlayers.delete(playerId);
+        holds.delete(playerId);
+      }
+      restore(run, run.killerId === playerId ? "killer" : "abort");
     }
   }
   const h = holds.get(playerId);
-  if (h && !h.flashRun) holds.delete(playerId);
+  if (h && (!h.flashRun || !running.has(h.flashRun))) holds.delete(playerId);
 }
 
 world.afterEvents.playerLeave.subscribe((ev) => flashAbortFor(ev.playerId));
 // The killer left the arena some other way (/spawn, event cleanup...).
 onArenaExit((e) => {
-  for (const run of [...running.values()]) if (!run.preview && run.killerId === e.playerId) restore(run, "abort");
+  for (const run of [...running.values()]) if (!run.preview && run.killerId === e.playerId) restore(run, "killer");
 });
 world.afterEvents.entityDie.subscribe((ev) => {
   try {

@@ -17,7 +17,7 @@
 //   * rewards are paid once per event (`rewarded` flags), event kills use the
 //     normal anti-farm rules on top of the event multiplier.
 // =============================================================================
-import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, InputPermissionCategory, ItemLockMode, BlockVolume, StructureSaveMode, EasingType } from "@minecraft/server";
+import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, InputPermissionCategory, ItemLockMode, BlockVolume, StructureSaveMode, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { FFA_ARENAS, arenaById, innerBounds } from "./arenas.js";
@@ -78,6 +78,18 @@ function particle(id, loc) {
     dim().spawnParticle(id, loc);
   } catch {}
 }
+
+/** V2.4.1: coloured particle (colored_flame_particle / falling_dust read "variable.color"). */
+function cparticle(id, loc, rgb) {
+  try {
+    const m = new MolangVariableMap();
+    m.setColorRGB("variable.color", { red: rgb[0], green: rgb[1], blue: rgb[2] });
+    dim().spawnParticle(id, loc, m);
+  } catch {}
+}
+const C_VOID = [0.05, 0.02, 0.08];
+const C_PURPLE = [0.62, 0.18, 1];
+const C_TEAL = [0.2, 0.9, 0.95];
 
 function playAt(id, loc, volume = 1, pitch = 1) {
   try {
@@ -1281,24 +1293,63 @@ function cosmicPlayer(ev) {
   return ev.special ? playerById(ev.special) : undefined;
 }
 
+/**
+ * V2.4.1 staged transformation (cutsceneTicks, default 3.5 s):
+ *   gather  - energy motes fly in from a wide ring, charging hum
+ *   rise    - the player is lifted ~2 blocks (one tryTeleport every 2 ticks,
+ *             a ceiling just stops the rise), slowly turning, helix around them
+ *   charge  - hovering, rings tighten, violet flash
+ *   burst   - startCosmicPower: shockwave + coloured burst, control restored.
+ * Movement input stays locked only for the cutscene and is ALWAYS given back
+ * (startCosmicPower / exit / end / restart recovery via the frozen record).
+ */
 function cutscene(ev, p) {
   const base = { x: p.location.x, y: p.location.y, z: p.location.z };
   const head = { x: base.x, y: base.y + 1.4, z: base.z };
   const total = E.cosmic.cutsceneTicks;
+  let yaw0 = 0;
   try {
-    p.camera.setCamera("minecraft:free", { location: { x: base.x + 5, y: base.y + 2.5, z: base.z }, facingLocation: head });
-    p.camera.setCamera("minecraft:free", { location: { x: base.x - 3.5, y: base.y + 4, z: base.z + 3.5 }, facingLocation: head, easeOptions: { easeTime: (total - 10) / 20, easeType: EasingType.InOutSine } });
+    yaw0 = p.getRotation().y;
   } catch {}
+  try {
+    p.camera.setCamera("minecraft:free", { location: { x: base.x + 5, y: base.y + 1.6, z: base.z }, facingLocation: head });
+    p.camera.setCamera("minecraft:free", { location: { x: base.x - 3.5, y: base.y + 4.6, z: base.z + 3.5 }, facingLocation: { x: base.x, y: base.y + 1.4 + L.COSMIC_RISE, z: base.z }, easeOptions: { easeTime: (total - 10) / 20, easeType: EasingType.InOutSine } });
+  } catch {}
+  let blocked = false;
   for (let t = 0; t < total; t += 2) {
     system.runTimeout(() => {
-      if (cur !== ev) return;
+      if (cur !== ev || ev.data.phase !== "cutscene") return;
       const k = t / total;
-      // Rising double helix of starlight, visible to everyone nearby.
-      for (let arm = 0; arm < 3; arm++) {
-        const a = k * Math.PI * 8 + (arm * Math.PI * 2) / 3;
-        const r = 2.2 - k * 1.4;
-        particle(arm === 0 ? "minecraft:endrod" : "minecraft:portal_reverse_particle", { x: base.x + Math.cos(a) * r, y: base.y + k * 3.2, z: base.z + Math.sin(a) * r });
+      const stage = L.cosmicStage(t, total);
+      const h = blocked ? undefined : L.cosmicRiseHeight(t, total);
+      const pl = cosmicPlayer(ev);
+      // Visible rise: staged teleports (slow falling keeps it smooth between them).
+      if (pl && h !== undefined && stage !== "gather") {
+        const yaw = yaw0 + k * 180;
+        try {
+          const ok = pl.tryTeleport({ x: base.x, y: base.y + h, z: base.z }, { rotation: { x: -10, y: yaw }, checkForBlocks: true });
+          if (!ok) blocked = true;
+        } catch {
+          blocked = true;
+        }
       }
+      const at = pl ? pl.location : base;
+      if (stage === "gather") {
+        for (const q of L.cosmicGatherPoints(base, t, total)) cparticle("minecraft:colored_flame_particle", q, t % 4 ? C_PURPLE : C_TEAL);
+        if (t % 6 === 0) playAt("note.pling", base, 1.5, 0.5 + k * 2);
+      } else {
+        // Rising helix of starlight around the player.
+        for (let arm = 0; arm < 3; arm++) {
+          const a = k * Math.PI * 8 + (arm * Math.PI * 2) / 3;
+          const r = stage === "charge" ? 1.0 : 2 - k * 1.2;
+          const y = at.y + ((t * 0.25 + arm) % 3);
+          if (arm === 0) particle("minecraft:endrod", { x: at.x + Math.cos(a) * r, y, z: at.z + Math.sin(a) * r });
+          else cparticle("minecraft:colored_flame_particle", { x: at.x + Math.cos(a) * r, y, z: at.z + Math.sin(a) * r }, arm === 1 ? C_PURPLE : C_TEAL);
+        }
+        // Energy column under the rising player.
+        if (t % 4 === 0) particle("minecraft:portal_reverse_particle", { x: base.x, y: base.y + 0.2, z: base.z });
+      }
+      if (stage === "charge" && t % 4 === 0) for (const q of L.ring(at, 1.6 - (k - L.COSMIC_STAGES.rise) * 4, 10, 1, -t / 3)) cparticle("minecraft:colored_flame_particle", q, C_PURPLE);
       if (t % 10 === 0) for (const q of L.ring(base, 3.5, 12, 0.1, k * 6)) particle("minecraft:dragon_breath_trail", q);
     }, t);
   }
@@ -1307,6 +1358,10 @@ function cutscene(ev, p) {
     playAt("beacon.activate", base, 3, 0.6);
     playAt("mob.evocation_illager.prepare_summon", base, 3, 0.8);
   }, 5);
+  system.runTimeout(() => {
+    if (cur !== ev) return;
+    playAt("mob.warden.sonic_charge", base, 3, 1.2);
+  }, Math.round(total * L.COSMIC_STAGES.gather));
   system.runTimeout(() => {
     if (cur !== ev) return;
     playAt("ambient.weather.thunder", base, 4, 1.2);
@@ -1328,7 +1383,20 @@ function startCosmicPower(ev) {
   ev.end = ev.data.powerEnd + 2;
   const base = p.location;
   particle("minecraft:sonic_explosion", { x: base.x, y: base.y + 1, z: base.z });
+  // V2.4.1 final burst: a star of coloured sparks in every direction.
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < 28; i++) {
+    const y = 1 - (2 * (i + 0.5)) / 28;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * golden;
+    const rad = i % 2 ? 2.4 : 1.4;
+    cparticle("minecraft:colored_flame_particle", { x: base.x + Math.cos(a) * r * rad, y: base.y + 1 + y * rad, z: base.z + Math.sin(a) * r * rad }, i % 3 ? C_PURPLE : C_TEAL);
+  }
+  for (const q of L.ring(base, 3, 14, 0.2)) particle("minecraft:wind_explosion_emitter", q);
   playAt("mob.wither.spawn", base, 4, 1.4);
+  try {
+    p.camera.fade({ fadeColor: WHITE, fadeTime: { fadeInTime: 0, holdTime: 0.05, fadeOutTime: 0.4 } });
+  } catch {}
   // Shockwave: push everyone nearby back a little (no damage).
   for (const q of arenaPlayers(ev)) {
     if (q.id === p.id) continue;
@@ -1398,10 +1466,35 @@ function massSinkBlast(ev, owner, loc) {
   }
 }
 
+/** V2.4.1 black hole look (cosmetic only - the pull / damage below are unchanged). */
+function drawBlackHole(center, age, total) {
+  const v = L.blackHoleVisual(center, age, total);
+  for (const q of v.sphere) cparticle("minecraft:falling_dust", q, C_VOID);
+  v.rings.forEach((q, i) => cparticle("minecraft:colored_flame_particle", q, i < 10 ? C_PURPLE : [0.35, 0.05, 0.55]));
+  for (const q of v.swirl) particle("minecraft:portal_reverse_particle", q);
+  if (age % 6 === 0) particle("minecraft:dragon_breath_trail", center);
+}
+
+/**
+ * A Supernova that misses OUTSIDE the arena box: no pull and no damage there
+ * (unchanged rules), but the collapse is still SHOWN at the final location.
+ */
+function ghostBlackHole(ev, loc) {
+  const total = 30;
+  const center = { x: loc.x, y: loc.y, z: loc.z };
+  particle("minecraft:sonic_explosion", center);
+  playAt("mob.enderdragon.growl", center, 3, 0.6);
+  for (let t = 0; t <= total; t += 2)
+    system.runTimeout(() => {
+      if (cur !== ev) return;
+      drawBlackHole(center, t, total);
+    }, t);
+}
+
 function openBlackHole(ev, ownerId, loc) {
   if (ev.data.hole) return;
   const center = L.clampInto(loc, ev.bounds, 2);
-  ev.data.hole = { center, until: now() + E.cosmic.supernova.holeTicks, owner: ownerId };
+  ev.data.hole = { center, until: now() + E.cosmic.supernova.holeTicks, owner: ownerId, t0: now() };
   ev.end = Math.max(ev.end, ev.data.hole.until + 4);
   particle("minecraft:sonic_explosion", center);
   playAt("mob.enderdragon.growl", center, 4, 0.5);
@@ -1468,6 +1561,7 @@ const cosmic = {
           e.remove();
         } catch {}
         if (L.insideBox(info.last, ev.bounds)) openBlackHole(ev, info.owner, info.last);
+        else if (!ev.data.hole) ghostBlackHole(ev, info.last);
       }
       if (info.kind === "sink" && t - info.t > 100) {
         projectiles.delete(id);
@@ -1480,10 +1574,7 @@ const cosmic = {
     const h = ev.data.hole;
     if (h) {
       if (t % 2 === 0) {
-        for (let arm = 0; arm < 4; arm++) {
-          const a = t / 4 + (arm * Math.PI) / 2;
-          for (const r of [0.6, 1.6, 2.8]) particle("minecraft:portal_reverse_particle", { x: h.center.x + Math.cos(a + r) * r, y: h.center.y + 0.5, z: h.center.z + Math.sin(a + r) * r });
-        }
+        drawBlackHole({ x: h.center.x, y: h.center.y + 0.6, z: h.center.z }, t - (h.t0 ?? t), E.cosmic.supernova.holeTicks);
         const S = E.cosmic.supernova;
         for (const q of arenaPlayers(ev)) {
           if (q.id === h.owner || !L.insideBox(q.location, ev.bounds)) continue;

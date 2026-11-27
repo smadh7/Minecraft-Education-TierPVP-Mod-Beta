@@ -29,7 +29,7 @@ import { grantUnlocks } from "./cosmetics.js";
  * @property {boolean} [secret]   hidden ("REDACTED") until completed; tracks itself
  * @property {string[]} [requires]
  * @property {Objective[]} objectives
- * @property {{titles?:string[], flashes?:string[]}} rewards
+ * @property {{titles?:string[], flashes?:string[], companions?:string[]}} rewards
  */
 
 export const LINES = {
@@ -75,7 +75,7 @@ export const QUESTS = [
       { key: "l", type: "lifeKills", n: 5, mode: "ffa", desc: "Kills in one FFA life" },
       { key: "d", type: "duelWin", n: 3, desc: "Duels won by kill" },
     ],
-    rewards: { titles: ["hired_killer"], flashes: ["domain"] },
+    rewards: { titles: ["hired_killer"], flashes: ["domain"], companions: ["toji_worm"] },
   },
   // ---- CLOCKED OUT (methodical, then overtime) ----
   { id: "nanami_1", name: "Clock In", line: "nanami", desc: "A steady day's work: legit kills in any mode.", objectives: [{ key: "k", type: "kill", n: 15, desc: "Legit kills" }], rewards: { flashes: ["ratio"] } },
@@ -231,11 +231,11 @@ export function objectiveDelta(o, ev) {
  * Completes quests and grants rewards (once). Pure: mutates only `p`.
  * @param {any} p profile
  * @param {QuestEvent} ev
- * @returns {{changed:boolean, completed:QuestDef[], unlocked:{titles:string[], flashes:string[]}}}
+ * @returns {{changed:boolean, completed:QuestDef[], unlocked:{titles:string[], flashes:string[], companions:string[]}}}
  */
 export function applyQuestEvent(p, ev) {
   const q = questsOf(p);
-  const res = { changed: false, completed: [], unlocked: { titles: [], flashes: [] } };
+  const res = { changed: false, completed: [], unlocked: { titles: [], flashes: [], companions: [] } };
   const targets = QUESTS.filter((d) => !q.done.includes(d.id) && (d.secret ? true : q.active === d.id));
   for (const def of targets) {
     const prog = (q.prog[def.id] = isObj(q.prog[def.id]) ? q.prog[def.id] : {});
@@ -255,6 +255,7 @@ export function applyQuestEvent(p, ev) {
       res.completed.push(def);
       res.unlocked.titles.push(...r.titles);
       res.unlocked.flashes.push(...r.flashes);
+      res.unlocked.companions.push(...r.companions);
     }
   }
   return res;
@@ -265,7 +266,7 @@ export function completeQuest(p, def) {
   const q = questsOf(p);
   if (!q.done.includes(def.id)) q.done.push(def.id);
   if (q.active === def.id) q.active = "";
-  if (q.claimed.includes(def.id)) return { titles: [], flashes: [] };
+  if (q.claimed.includes(def.id)) return { titles: [], flashes: [], companions: [] };
   q.claimed.push(def.id);
   return grantUnlocks(p, def.rewards);
 }
@@ -276,13 +277,14 @@ export function completeQuest(p, def) {
  */
 export function repairRewards(p) {
   const q = questsOf(p);
-  const out = { titles: [], flashes: [] };
+  const out = { titles: [], flashes: [], companions: [] };
   for (const id of q.done) {
     const def = questById(id);
     if (!def) continue;
     const r = grantUnlocks(p, def.rewards);
     out.titles.push(...r.titles);
     out.flashes.push(...r.flashes);
+    out.companions.push(...r.companions);
     if (!q.claimed.includes(id)) q.claimed.push(id);
   }
   return out;

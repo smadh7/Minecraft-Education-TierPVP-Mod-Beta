@@ -92,7 +92,7 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {{id:string,count?:number,ench?:Record<string,number>}} [offhand]
  * @property {KitItem[]} items
  * @property {{id:string,amp:number,dur:number}[]} [effects]
- * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean}} rules
+ * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean}} rules
  */
 
 /** Elytra handed out by the Mace kit (V2.4: full durability; the variant decides how it wears - see loadout.js / kitrules.js). */
@@ -598,7 +598,9 @@ export const KITS = [
       pot(18, POTION.SPEED_LONG, false),
     ],
     effects: [SAT],
-    rules: { ffa: true, preferMap: "colosseum" },
+    // V2.4.1: PERMA ELY / FIREWORKS / NO ELY like the Mace (loadout.js adds
+    // the elytra / rockets; NO ELY = this exact kit).
+    rules: { ffa: true, elytra: true, spearVariants: true, preferMap: "colosseum" },
   },
   {
     id: "classic",
@@ -769,7 +771,7 @@ export function kitPreview(k) {
   if (weapon) parts.push(weapon.id.replace("minecraft:", "").replace(/_/g, " "));
   const wind = k.items.filter((i) => i.id === "minecraft:wind_charge").reduce((n, i) => n + i.count, 0);
   if (wind) parts.push(`${wind} wind`);
-  if (k.rules.maceVariants) parts.push("elytra variants");
+  if (k.rules.maceVariants || k.rules.spearVariants) parts.push("elytra variants");
   else if (k.rules.elytra) parts.push("elytra");
   return parts.join(" · ");
 }

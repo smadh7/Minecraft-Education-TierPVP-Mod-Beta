@@ -16,7 +16,7 @@ import { recordResult } from "./ranking.js";
 import { sendToLobby } from "./lobby.js";
 import { profileOf } from "./data.js";
 import { tierOf } from "./tiers.js";
-import { displayBadge } from "./titles.js";
+import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
 
 const D = CONFIG.duels;
@@ -72,7 +72,7 @@ export function sendRequest(from, target, kitId, mapId = "random") {
   requests = requests.filter((r) => !(r.from === from.id && r.to === target.id));
   requests.push({ from: from.id, fromName: from.name, to: target.id, kitId, mapId, expires: now() + D.requestExpiryTicks });
   const mapName = mapId === "random" ? "Random map" : MAPS[mapId].name;
-  const tier = displayBadge(from.name, tierOf(profileOf(from)));
+  const tier = profileBadge(profileOf(from), tierOf(profileOf(from)));
   msg(from, `§aDuel request sent to §f${target.name} §7(${kit.name}, ${mapName})`);
   msg(target, `§f${from.name} ${tier} §echallenged you to a §f${kit.name} §eduel §7(${mapName})§e!`);
   msg(target, `§7Type §a/accept ${from.name} §7or §c/deny ${from.name} §7- or use the Duels menu. Expires in 60s.`);
@@ -258,8 +258,8 @@ export async function startDuel(a, b, kitId, mapId, source) {
     teleport(p, sp.pos, sp.look);
     freeze(p, true);
   });
-  const ta = displayBadge(pa.name, tierOf(profileOf(pa)));
-  const tb = displayBadge(pb.name, tierOf(profileOf(pb)));
+  const ta = profileBadge(profileOf(pa), tierOf(profileOf(pa)));
+  const tb = profileBadge(profileOf(pb), tierOf(profileOf(pb)));
   for (const p of players) msg(p, `§6Duel §8| §f${pa.name} ${ta} §7vs §f${pb.name} ${tb} §8| §e${kit.name} §7on §e${arena.name}`);
 
   for (let n = D.countdownSeconds; n > 0; n--) {

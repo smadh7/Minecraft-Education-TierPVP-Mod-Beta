@@ -14,8 +14,8 @@ import { TIERS, tierOf, tierBadge } from "./tiers.js";
 import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
 import { LOBBY2_NPCS, LOBBY2_PODIUMS, podiumSkin } from "./lobbymap.js";
 import { KITS } from "./kits.js";
-import { overheadTag, isAdminName, displayBadge } from "./titles.js";
-import { titleTag } from "./cosmetics.js";
+import { overheadTag, isAdminName, profileBadge } from "./titles.js";
+import { titleTag, adminTitleShown } from "./cosmetics.js";
 import { dynHolders, onDynamicChange } from "./titlefx.js";
 import { playtimeSeconds, topByPlaytime } from "./playtime.js";
 import { fmtDuration } from "./format.js";
@@ -70,12 +70,13 @@ export function updateNameTag(player) {
   if (!isValid(player)) return;
   const p = profileOf(player);
   try {
-    const base = overheadTag(player.name, tierOf(p), rainbowPhase);
+    // V2.4.1: "[ADMIN] [LT4] Name" when ADMIN is equipped, otherwise
+    // "[LT4] Name" with the equipped cosmetic title on ONE line below.
+    // Never both, never a title glued to the end of the name.
+    const base = overheadTag(player.name, tierOf(p), rainbowPhase, { admin: adminTitleShown(p), title: titleTag(p, dynHolders()) });
     // V2.3: minigame events add a line above the name (bounty, cosmic...).
     const extra = tagLineOf(player.id);
-    // V2.4: the equipped title gets its own small line above the tier line.
-    const tt = titleTag(p, dynHolders());
-    const tag = [extra, tt ? `§8«${tt}§8»` : "", base].filter(Boolean).join("\n");
+    const tag = [extra, base].filter(Boolean).join("\n");
     if (player.nameTag !== tag) player.nameTag = tag;
   } catch {}
   syncScores(player);
@@ -114,17 +115,12 @@ export function setLobbyCounters(c) {
 const SEP = "§8------------------------";
 const medal = (i) => (i === 0 ? "§6#1" : i === 1 ? "§f#2" : i === 2 ? "§c#3" : `§7#${i + 1}`);
 
-/** V2.4: equipped title after a name on the boards (" §8[Title]" or ""). */
-function boardTitle(p) {
-  const tt = titleTag(p, dynHolders());
-  return tt ? ` §8[${tt}§8]` : "";
-}
 
 function eloLines() {
   const lines = ["§6§lTOP ELO §r§7(Overall)", SEP];
   const top = topByElo();
   if (top.length === 0) lines.push("§7No ranked fights yet!");
-  top.forEach((p, i) => lines.push(`${medal(i)} ${displayBadge(p.name, tierOf(p))} §f${p.name}${boardTitle(p)} §7- §e${p.elo}`));
+  top.forEach((p, i) => lines.push(`${medal(i)} ${profileBadge(p, tierOf(p))} §f${p.name} §7- §e${p.elo}`));
   lines.push(SEP, "§7Updates live");
   return lines.join("\n");
 }
@@ -140,7 +136,7 @@ function holoText(id) {
     const p = topByElo(3)[i];
     const head = ["§6§l#1", "§f§l#2", "§c§l#3"][i];
     if (!p) return `${head}\n§7???`;
-    return `${head}\n${displayBadge(p.name, tierOf(p))} §f§l${p.name}\n§e${p.elo} Elo`;
+    return `${head}\n${profileBadge(p, tierOf(p))} §f§l${p.name}\n§e${p.elo} Elo`;
   }
   switch (id) {
     case "welcome":
@@ -162,7 +158,7 @@ function holoText(id) {
       if (top.length === 0) lines.push("§7Nobody yet!");
       top.forEach((e, i) => {
         const prof = allProfiles().find((q) => q.id === e.id);
-        lines.push(`${medal(i)} §f${e.name}${prof ? boardTitle(prof) : ""} §7- §a${fmtDuration(e.seconds)}`);
+        lines.push(`${medal(i)} §f${e.name} §7- §a${fmtDuration(e.seconds)}`);
       });
       return lines.join("\n");
     }
@@ -414,7 +410,7 @@ export function refreshNpcs() {
 export function podiumName(rank, p) {
   const head = LOBBY2_PODIUMS[rank - 1]?.head ?? `§7#${rank}`;
   if (!p) return `${head}\n§7???`;
-  return `${head} ${displayBadge(p.name, tierOf(p))}\n§f§l${p.name}\n§e${p.elo} Elo`;
+  return `${head} ${profileBadge(p, tierOf(p))}\n§f§l${p.name}\n§e${p.elo} Elo`;
 }
 
 export function refreshPodiums() {
@@ -610,9 +606,10 @@ system.runInterval(() => {
     }
   }
   if (anyone && lobbyLoaded()) ambient();
-  // Admin "glow": a soft sparkle around recognised admins in the lobby.
+  // Admin "glow": a soft sparkle around admins in the lobby while their
+  // ADMIN title is equipped (V2.4.1: part of the ADMIN look, not a permission).
   for (const pl of world.getAllPlayers()) {
-    if (!isAdminName(pl.name) || session(pl).mode !== "lobby") continue;
+    if (!isAdminName(pl.name) || session(pl).mode !== "lobby" || !adminTitleShown(profileOf(pl))) continue;
     const l = pl.location;
     try {
       dim().spawnParticle("minecraft:endrod", { x: l.x + (Math.random() - 0.5), y: l.y + 2.3, z: l.z + (Math.random() - 0.5) });

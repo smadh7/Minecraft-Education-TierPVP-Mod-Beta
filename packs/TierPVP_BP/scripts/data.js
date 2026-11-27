@@ -7,7 +7,7 @@ import { world, DisplaySlotId, ObjectiveSortOrder } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
 import { tierOf, tierBadge } from "./tiers.js";
-import { migrateProfile, applyV22Defaults, applyV24Defaults, needsV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
+import { migrateProfile, applyV22Defaults, applyV24Defaults, needsV24, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -107,9 +107,14 @@ function loadAll() {
     console.log(`[TierPvP] backed up ${n} player profiles before the V2.1 migration`);
   }
   // V2.4 safety copy (written once per world, before V2.4 adds its fields).
-  if (raws.some(([, r]) => needsV24(r)) && !backupExists("pre_v2_4")) {
+  if (raws.some(([, r]) => isPreV24(r)) && !backupExists("pre_v2_4")) {
     const n = writeBackup("pre_v2_4", raws.map(([, r]) => JSON.stringify(r)));
     if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.4 update`);
+  } else if (raws.some(([, r]) => needsV24(r)) && !backupExists("pre_v2_4_1")) {
+    // V2.4.1 safety copy (V2.4.0 worlds; a world coming straight from V2.3
+    // already got the identical pre_v2_4 copy above).
+    const n = writeBackup("pre_v2_4_1", raws.map(([, r]) => JSON.stringify(r)));
+    if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.4.1 update`);
   }
   let migrated = 0;
   for (const [k, r] of raws) {

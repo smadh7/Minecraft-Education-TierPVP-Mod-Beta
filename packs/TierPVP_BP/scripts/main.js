@@ -35,6 +35,7 @@ import { flashJoinCleanup, flashStartupSweep, setFlashSendHome } from "./flash.j
 import { victimHeld } from "./v24hooks.js";
 import { refreshSecretButtons } from "./buttons.js";
 import { refreshDynamicTitles } from "./titlefx.js";
+import "./companion.js";
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));
