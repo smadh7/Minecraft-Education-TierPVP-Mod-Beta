@@ -16,6 +16,7 @@ const KEY = `${CONFIG.ns}:settings`;
  * @property {number}  practiceDamagePct   bot damage scale (100 = normal)
  * @property {number}  practiceHealthPct   bot effective health scale (100 = normal)
  * @property {number}  boxingHits          Boxing / punch mode target (30 or 50)
+ * @property {boolean} eventsEnabled       V2.3 timed minigame events
  */
 
 /** @returns {ServerSettings} */
@@ -28,6 +29,7 @@ function defaults() {
     practiceDamagePct: 100,
     practiceHealthPct: 100,
     boxingHits: CONFIG.duels.boxingHitsToWin,
+    eventsEnabled: CONFIG.events.enabled,
   };
 }
 

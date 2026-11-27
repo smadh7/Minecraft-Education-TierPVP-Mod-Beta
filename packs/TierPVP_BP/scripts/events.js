@@ -1,0 +1,1624 @@
+// =============================================================================
+//  Timed minigame events (V2.3).
+//
+//  Every 5-10 minutes (random) ONE event starts in the busiest FFA arena
+//  (at least CONFIG.events.minPlayers players), after a short announcement.
+//  Duels, practice, lobby and the AFK garden are never touched. Only players
+//  inside that FFA arena take part.
+//
+//  Safety rules followed by every event:
+//   * all event items carry EVENT_LORE and are removed when the event ends,
+//     when their holder leaves the arena, dies or disconnects (and the lobby
+//     purge removes anything that slips through);
+//   * effects given by an event are removed again; the Cosmic player's
+//     inventory, armour and effects are snapshotted and restored;
+//   * world changes (bunker, lava, Warden) are recorded in a world dynamic
+//     property first, so a restart / script reload cleans them up;
+//   * rewards are paid once per event (`rewarded` flags), event kills use the
+//     normal anti-farm rules on top of the event multiplier.
+// =============================================================================
+import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, InputPermissionCategory, ItemLockMode, BlockVolume, StructureSaveMode, EasingType } from "@minecraft/server";
+import { CONFIG } from "./config.js";
+import { session } from "./state.js";
+import { FFA_ARENAS, arenaById, innerBounds } from "./arenas.js";
+import { ffaPlayers } from "./ffa.js";
+import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
+import { makeItem } from "./kitapply.js";
+import { profileOf } from "./data.js";
+import { adjustElo, bonusWin } from "./ranking.js";
+import { updateNameTag } from "./lobby.js";
+import { settings, updateSettings } from "./settings.js";
+import { onArenaExit } from "./hooks.js";
+import { setKillRule, setTagLine, setEventProtection, setLiquidHold } from "./eventhooks.js";
+import { liveTrapperCells } from "./kitrules.js";
+import * as L from "./eventlogic.js";
+
+const E = CONFIG.events;
+const STATE_KEY = `${CONFIG.ns}:event`;
+const BUNKER_ID = `${CONFIG.ns}:evt_bunker`;
+const EVENT_TAG = "tpvp_event";
+export const EVENT_LORE = "§8TierPvP event item";
+
+/**
+ * @typedef {object} Ev
+ * @property {number} id
+ * @property {string} kind
+ * @property {string} arenaId
+ * @property {any} arena
+ * @property {{min:any,max:any}} bounds  sealed inner box of the arena
+ * @property {number} start
+ * @property {number} end
+ * @property {Set<string>} participants
+ * @property {string} [special]       murderer / sniper / bounty holder / cosmic player id
+ * @property {string} [specialName]
+ * @property {boolean} [cosmicPowered]
+ * @property {Record<string,string>} deathFlags
+ * @property {Record<string,number>} damage
+ * @property {Record<string,boolean>} rewarded
+ * @property {Record<string, any>} data
+ */
+
+/** @type {Ev|undefined} */
+let cur;
+/** @type {{kind:string, arenaId:string, at:number, forced?:boolean}|undefined} */
+let warn;
+let nextAt = 0;
+let lastKind;
+let seq = 0;
+
+// -----------------------------------------------------------------------------
+//  Small helpers
+// -----------------------------------------------------------------------------
+const rand = () => Math.random();
+const ticksOf = (s) => Math.round(s * 20);
+const name = (k) => L.EVENT_NAMES[k] ?? k;
+
+function particle(id, loc) {
+  try {
+    dim().spawnParticle(id, loc);
+  } catch {}
+}
+
+function playAt(id, loc, volume = 1, pitch = 1) {
+  try {
+    dim().playSound(id, loc, { volume, pitch });
+  } catch {}
+}
+
+function flash(players, color, hold = 0.2) {
+  for (const p of players) {
+    try {
+      p.camera.fade({ fadeColor: color, fadeTime: { fadeInTime: 0.1, holdTime: hold, fadeOutTime: 0.8 } });
+    } catch {}
+  }
+}
+
+const WHITE = { red: 1, green: 1, blue: 1 };
+const RED = { red: 0.8, green: 0.05, blue: 0.05 };
+const VIOLET = { red: 0.35, green: 0.05, blue: 0.6 };
+
+/** Players currently fighting in the event arena. */
+function arenaPlayers(ev = cur) {
+  return ev ? ffaPlayers(ev.arenaId) : [];
+}
+
+/** Arena players who were there when the event started. */
+function participantsIn(ev) {
+  return arenaPlayers(ev).filter((p) => ev.participants.has(p.id));
+}
+
+function isEventItem(item) {
+  if (!item) return false;
+  try {
+    return item.getLore().includes(EVENT_LORE);
+  } catch {
+    return false;
+  }
+}
+
+function eventItem(id, count, nameTag, lore = [], ench = undefined) {
+  const item = makeItem(id, count, ench, nameTag, { lore: [...lore, EVENT_LORE] });
+  try {
+    item.lockMode = ItemLockMode.inventory; // cannot be dropped / moved out
+  } catch {}
+  try {
+    item.keepOnDeath = false;
+  } catch {}
+  return item;
+}
+
+function giveItem(player, item, slot = undefined) {
+  try {
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (!inv) return;
+    if (slot !== undefined) inv.setItem(slot, item);
+    else inv.addItem(item);
+  } catch {}
+}
+
+const ARMOR_SLOTS = [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet, EquipmentSlot.Offhand];
+
+/** Remove every event item from a player (inventory + armour + offhand). */
+export function stripEventItems(player) {
+  if (!isValid(player)) return 0;
+  let n = 0;
+  try {
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    if (inv)
+      for (let i = 0; i < inv.size; i++) {
+        if (isEventItem(inv.getItem(i))) {
+          inv.setItem(i, undefined);
+          n++;
+        }
+      }
+    const eq = player.getComponent("minecraft:equippable");
+    if (eq)
+      for (const s of ARMOR_SLOTS) {
+        if (isEventItem(eq.getEquipment(s))) {
+          eq.setEquipment(s, undefined);
+          n++;
+        }
+      }
+  } catch {}
+  return n;
+}
+
+function removeEffects(player, ids) {
+  for (const id of ids) {
+    try {
+      player.removeEffect(id);
+    } catch {}
+  }
+}
+
+/** Find the highest non-passable block in a column (the ground). */
+const PASSABLE = /air|leaves|short_grass|tall_grass|fern|flower|sapling|vine|snow_layer|mushroom|bush|torch|carpet|button|lantern|rose|tulip|orchid|dandelion|poppy|allium|bluet|daisy|lilac|peony|cornflower|lily|deadbush|seagrass|kelp|web|light_block|structure_void|lava|water/;
+function groundY(x, z, top, bottom) {
+  const d = dim();
+  for (let y = top; y >= bottom; y--) {
+    try {
+      const b = d.getBlock({ x, y, z });
+      if (!b) return undefined;
+      if (!PASSABLE.test(b.typeId)) return y + 1;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+// -----------------------------------------------------------------------------
+//  Persistence (restart / reload cleanup)
+// -----------------------------------------------------------------------------
+function persist(extra) {
+  try {
+    const prev = readPersisted() ?? {};
+    world.setDynamicProperty(STATE_KEY, JSON.stringify({ ...prev, ...extra }));
+  } catch (e) {
+    console.warn(`[TierPvP] event state save failed: ${e}`);
+  }
+}
+
+function readPersisted() {
+  try {
+    const raw = world.getDynamicProperty(STATE_KEY);
+    return typeof raw === "string" ? JSON.parse(raw) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function clearPersisted() {
+  try {
+    world.setDynamicProperty(STATE_KEY, undefined);
+  } catch {}
+}
+
+/**
+ * Undo whatever a (possibly interrupted) event left in the world. Returns
+ * true when everything is clean. Idempotent; parts that need an unloaded
+ * chunk stay pending and are retried.
+ */
+function cleanupWorld(st) {
+  let clean = true;
+  if (st.bunker) {
+    if (restoreBunker(st.bunker)) delete st.bunker;
+    else clean = false;
+  }
+  if (st.lava) {
+    if (drainLava(st.lava)) delete st.lava;
+    else clean = false;
+  }
+  if (st.mobs) {
+    removeEventEntities();
+    delete st.mobs;
+  }
+  return clean;
+}
+
+let pendingCleanup = false;
+function tryPendingCleanup() {
+  const st = readPersisted();
+  if (!st || cur) {
+    pendingCleanup = !!st && !cur;
+    return;
+  }
+  if (cleanupWorld(st)) {
+    clearPersisted();
+    pendingCleanup = false;
+    console.log("[TierPvP] event leftovers cleaned up");
+  } else {
+    try {
+      world.setDynamicProperty(STATE_KEY, JSON.stringify(st));
+    } catch {}
+  }
+}
+
+function removeEventEntities() {
+  try {
+    for (const e of dim().getEntities({ tags: [EVENT_TAG] })) {
+      try {
+        e.remove();
+      } catch {}
+    }
+  } catch {}
+}
+
+// -----------------------------------------------------------------------------
+//  Scheduler
+// -----------------------------------------------------------------------------
+function scheduleNext(t = now()) {
+  nextAt = t + L.nextGapTicks(rand, E.minGapSeconds, E.maxGapSeconds);
+}
+
+function candidateArenas() {
+  return FFA_ARENAS.map((a) => ({ id: a.id, count: ffaPlayers(a.id).length, ready: !!a.ready && !a.building }));
+}
+
+/** Announce, then start `kind` in `arenaId` after the warning. */
+function announce(kind, arenaId, forced = false) {
+  const arena = arenaById(arenaId);
+  if (!arena) return false;
+  const secs = E.warningSeconds;
+  warn = { kind, arenaId, at: now() + ticksOf(secs), forced };
+  broadcast(`§6[Event] §e§l${name(kind)}§r §7starts in §f${secs}s §7in §f${arena.name} FFA§7! ${BLURB[kind] ?? ""}`);
+  for (const p of ffaPlayers(arenaId)) {
+    title(p, `§e§l${name(kind)}`, `§7Event in §f${secs}s§7 - ${BLURB[kind] ?? ""}`, 5, 50, 10);
+    sound(p, "note.pling", 0.6);
+  }
+  return true;
+}
+
+const BLURB = {
+  nuke: "§7Reach the bunker or be eliminated.",
+  elo_nuke: "§7Outside the bunker = lose 50-100 Elo.",
+  murderer: "§7Someone gets Strength V.",
+  sniper: "§7Someone gets a one-shot bow.",
+  lava: "§7The floor turns to lava. Get high!",
+  warden: "§7Kill BOBBY for +30 Elo.",
+  bounty: "§7Hit the bounty holder to steal it.",
+  cosmic: "§7Someone ascends. Survive.",
+};
+
+function loop() {
+  const t = now();
+  if (pendingCleanup && t % 100 < 2) tryPendingCleanup();
+  if (cur) {
+    try {
+      KINDS[cur.kind].tick?.(cur, t);
+    } catch (e) {
+      console.warn(`[TierPvP] event ${cur?.kind} tick: ${e}`);
+    }
+    if (cur && t >= cur.end) endEvent("time");
+    return;
+  }
+  if (warn) {
+    if (t < warn.at) {
+      const left = Math.ceil((warn.at - t) / 20);
+      if ((warn.at - t) % 20 < 2) for (const p of ffaPlayers(warn.arenaId)) actionbar(p, `§e${name(warn.kind)} §7in §f${left}s`);
+      return;
+    }
+    const w = warn;
+    warn = undefined;
+    beginEvent(w);
+    return;
+  }
+  if (!settings().eventsEnabled || pendingCleanup) return;
+  if (nextAt === 0) scheduleNext(t);
+  if (t < nextAt) return;
+  const arenaId = L.pickArena(candidateArenas(), E.minPlayers);
+  if (!arenaId) {
+    nextAt = t + ticksOf(E.retrySeconds);
+    return;
+  }
+  const kind = L.pickKind(E.weights, rand, lastKind);
+  if (!kind || !announce(kind, arenaId)) nextAt = t + ticksOf(E.retrySeconds);
+}
+
+function beginEvent(w) {
+  const arena = arenaById(w.arenaId);
+  const players = ffaPlayers(w.arenaId);
+  if (!arena || !arena.ready || players.length < (w.forced ? 1 : E.minPlayers)) {
+    broadcast(`§6[Event] §7${name(w.kind)} cancelled - not enough players.`);
+    nextAt = now() + ticksOf(E.retrySeconds);
+    return;
+  }
+  /** @type {Ev} */
+  const ev = {
+    id: ++seq,
+    kind: w.kind,
+    arenaId: arena.id,
+    arena,
+    bounds: innerBounds(arena),
+    start: now(),
+    end: now() + 20,
+    participants: new Set(players.map((p) => p.id)),
+    deathFlags: {},
+    damage: {},
+    rewarded: {},
+    data: {},
+  };
+  cur = ev;
+  persist({ kind: ev.kind, arenaId: ev.arenaId, t: Date.now() });
+  let ok = false;
+  try {
+    ok = KINDS[ev.kind].start(ev, players) !== false;
+  } catch (e) {
+    console.warn(`[TierPvP] event ${ev.kind} start failed: ${e}`);
+  }
+  if (!ok) {
+    endEvent("failed");
+    return;
+  }
+  console.log(`[TierPvP] event ${ev.kind} started in ${ev.arenaId} (${players.length} players)`);
+}
+
+/** End the running event (any reason). Always cleans up. */
+export function endEvent(reason = "time") {
+  const ev = cur;
+  if (!ev) return;
+  try {
+    KINDS[ev.kind].end?.(ev, reason);
+  } catch (e) {
+    console.warn(`[TierPvP] event ${ev.kind} end: ${e}`);
+  }
+  // Common safety net: no event item / name line survives the event.
+  for (const p of world.getAllPlayers()) {
+    if (ev.participants.has(p.id) || p.id === ev.special) stripEventItems(p);
+    setTagLine(p.id, undefined);
+  }
+  for (const id of ev.participants) {
+    const p = playerById(id);
+    if (p) updateNameTag(p);
+  }
+  cur = undefined;
+  lastKind = ev.kind;
+  const st = readPersisted();
+  if (st && (st.bunker || st.lava)) {
+    pendingCleanup = true; // something could not be undone yet (unloaded chunk)
+    tryPendingCleanup();
+  } else {
+    if (st?.mobs) removeEventEntities();
+    clearPersisted();
+  }
+  scheduleNext();
+  if (reason !== "failed") for (const p of ffaPlayers(ev.arenaId)) actionbar(p, `§7${name(ev.kind)} §8ended`);
+  console.log(`[TierPvP] event ${ev.kind} ended (${reason})`);
+}
+
+// -----------------------------------------------------------------------------
+//  Shared hooks
+// -----------------------------------------------------------------------------
+setKillRule((victim, killer) => {
+  const ev = cur;
+  if (!ev || session(victim).arenaId !== ev.arenaId) return undefined;
+  const r = L.resolveKill(ev, victim.id, killer?.id, E);
+  delete ev.deathFlags[victim.id];
+  if (!r) return undefined;
+  return {
+    unrated: r.unrated,
+    winnerScale: r.winnerScale,
+    loserScale: r.loserScale,
+    note: r.note,
+    noRefill: r.noRefill,
+    after: () => {
+      if (!r.cosmicKilled || cur !== ev || ev.rewarded.cosmicDeath) return;
+      ev.rewarded.cosmicDeath = true;
+      const killerName = killer?.name ?? "the arena";
+      for (const p of arenaPlayers(ev)) p.sendMessage(`§d§l* §r§d${ev.specialName} §7fell to §f${killerName}§7!`);
+      if (r.slowKiller && isValid(killer)) {
+        try {
+          killer.addEffect("slowness", 200, { amplifier: 1, showParticles: true });
+        } catch {}
+        msg(killer, "§dKillsteal! §7Slowness II for 10s.");
+      }
+      if (r.bonus) {
+        const top = playerById(r.bonus.id);
+        const gain = bonusWin({ winnerId: r.bonus.id, winnerName: top?.name ?? "?", loserId: victim.id, loserName: victim.name, kitId: session(victim).kitId ?? "sword", scale: r.bonus.scale, note: `§dTOP DAMAGE ${r.bonus.scale}x` });
+        if (top) msg(top, `§dMost damage on the Cosmic player: §a+${gain} Elo`);
+      }
+    },
+  };
+});
+
+setEventProtection((loc, arenaId) => {
+  const lay = cur?.data?.layout;
+  return !!lay && cur?.arenaId === arenaId && L.insideBox(loc, lay.box);
+});
+
+setLiquidHold((arenaId) => !!cur && cur.kind === "lava" && cur.arenaId === arenaId);
+
+onArenaExit((e) => {
+  const ev = cur;
+  if (!ev || e.arenaId !== ev.arenaId) return;
+  // Deferred: on a death the kill rule (ffa.js) must still see the event state.
+  system.run(() => {
+    if (cur !== ev) return;
+    const p = playerById(e.playerId);
+    if (p) {
+      stripEventItems(p);
+      setTagLine(p.id, undefined);
+      updateNameTag(p);
+    }
+    try {
+      KINDS[ev.kind].exit?.(ev, e.playerId, e.reason);
+    } catch (err) {
+      console.warn(`[TierPvP] event exit: ${err}`);
+    }
+    ev.participants.delete(e.playerId);
+  });
+});
+
+world.afterEvents.playerLeave.subscribe((ev) => {
+  if (cur && (cur.participants.has(ev.playerId) || cur.special === ev.playerId)) {
+    const e = cur;
+    try {
+      KINDS[e.kind].exit?.(e, ev.playerId, "leave");
+    } catch {}
+    e.participants.delete(ev.playerId);
+  }
+});
+
+// Safety: never stay frozen / with a camera override after a restart,
+// reload or disconnect during the Cosmic cutscene.
+const FROZEN_KEY = `${CONFIG.ns}:event:frozen`;
+function setFrozenRecord(id) {
+  try {
+    world.setDynamicProperty(FROZEN_KEY, id);
+  } catch {}
+}
+function checkFrozen(p) {
+  try {
+    if (world.getDynamicProperty(FROZEN_KEY) !== p.id) return;
+  } catch {
+    return;
+  }
+  if (cur?.kind === "cosmic" && cur.special === p.id && cur.data.phase === "cutscene") return;
+  unfreeze(p);
+  setFrozenRecord(undefined);
+}
+world.afterEvents.playerSpawn.subscribe((ev) => checkFrozen(ev.player));
+
+world.beforeEvents.entityHurt.subscribe((ev) => {
+  const e = cur;
+  if (!e) return;
+  const victim = ev.hurtEntity;
+  if (!(victim instanceof Player)) return;
+  const vs = session(victim);
+  if (vs.mode !== "ffa" || vs.arenaId !== e.arenaId) return;
+  const cause = ev.damageSource.cause;
+  const src = ev.damageSource.damagingEntity;
+  const attacker = src instanceof Player ? src : undefined;
+  const k = KINDS[e.kind];
+  if (k.beforeHurt && k.beforeHurt(e, ev, victim, attacker, cause) === false) ev.cancel = true;
+});
+
+world.afterEvents.entityHurt.subscribe((ev) => {
+  const e = cur;
+  if (!e) return;
+  const victim = ev.hurtEntity;
+  const src = ev.damageSource.damagingEntity;
+  const attacker = src instanceof Player ? src : undefined;
+  KINDS[e.kind].afterHurt?.(e, victim, attacker, ev.damage, ev.damageSource);
+});
+
+world.afterEvents.entityDie.subscribe((ev) => {
+  const e = cur;
+  if (!e) return;
+  KINDS[e.kind].entityDie?.(e, ev.deadEntity, ev.damageSource);
+});
+
+world.beforeEvents.itemUse.subscribe((ev) => {
+  const e = cur;
+  if (!e || !KINDS[e.kind].itemUse) return;
+  if (!isEventItem(ev.itemStack)) return;
+  ev.cancel = true;
+  const player = ev.source;
+  const item = ev.itemStack;
+  system.run(() => {
+    if (cur === e) KINDS[e.kind].itemUse?.(e, player, item);
+  });
+});
+
+world.afterEvents.projectileHitEntity.subscribe((ev) => {
+  const e = cur;
+  if (!e) return;
+  let hit;
+  try {
+    hit = ev.getEntityHit()?.entity;
+  } catch {}
+  KINDS[e.kind].projectileHit?.(e, ev.projectile, ev.source, ev.location, hit);
+});
+
+world.afterEvents.projectileHitBlock.subscribe((ev) => {
+  const e = cur;
+  if (!e) return;
+  KINDS[e.kind].projectileHit?.(e, ev.projectile, ev.source, ev.location, undefined);
+});
+
+/** Eliminate a participant (counts as a death in FFA). */
+function eliminate(ev, p, flag, source = undefined) {
+  const s = session(p);
+  s.protectedUntil = 0;
+  if (flag) ev.deathFlags[p.id] = flag;
+  try {
+    if (source && isValid(source)) p.applyDamage(100000, { cause: EntityDamageCause.override, damagingEntity: source });
+    else p.kill();
+  } catch {
+    try {
+      p.kill();
+    } catch {}
+  }
+}
+
+/** Pick the special player at random. */
+function pickSpecial(ev, players) {
+  const p = L.pickOne(players, rand);
+  if (!p) return undefined;
+  ev.special = p.id;
+  ev.specialName = p.name;
+  return p;
+}
+
+function shout(ev, line) {
+  for (const p of arenaPlayers(ev)) p.sendMessage(line);
+}
+
+// =============================================================================
+//  A + B. NUKE / ELO NUKE
+// =============================================================================
+function findBunkerSite(ev, size) {
+  const a = ev.arena;
+  const c = a.center;
+  const cands = L.bunkerCandidates(c, rand, 16, E.nuke.minDist, E.nuke.maxDist);
+  let fallback;
+  for (const cand of cands) {
+    const g = groundY(cand.x, cand.z, a.floorY + 8, a.floorY - 2);
+    if (g === undefined || g > a.floorY + 4) continue;
+    const door = L.doorTowards(cand, c);
+    const lay = L.bunkerLayout({ x: cand.x, y: g, z: cand.z }, size, door, 4);
+    if (!L.boxInside(lay.box, ev.bounds, 1)) continue;
+    fallback ??= lay;
+    const gEnd = groundY(Math.floor(lay.door.x), Math.floor(lay.door.z), g + 4, g - 4);
+    if (gEnd !== undefined && Math.abs(gEnd - g) <= 1) return lay;
+  }
+  return fallback;
+}
+
+function buildBunker(lay) {
+  const d = dim();
+  try {
+    world.structureManager.delete(BUNKER_ID);
+  } catch {}
+  world.structureManager.createFromWorld(BUNKER_ID, d, lay.box.min, lay.box.max, { saveMode: StructureSaveMode.World, includeEntities: false, includeBlocks: true });
+  persist({ bunker: { min: lay.box.min, max: lay.box.max }, mobs: false });
+  for (const b of lay.blocks) {
+    try {
+      d.setBlockType({ x: b.x, y: b.y, z: b.z }, b.b);
+    } catch {}
+  }
+}
+
+/** Put the snapshot back. False = not loaded yet (retry later). */
+function restoreBunker(info) {
+  const d = dim();
+  try {
+    if (!d.isChunkLoaded(info.min) || !d.isChunkLoaded(info.max)) return false;
+    if (!world.structureManager.get(BUNKER_ID)) return true; // nothing to restore
+    world.structureManager.place(BUNKER_ID, d, info.min);
+    world.structureManager.delete(BUNKER_ID);
+  } catch (e) {
+    console.warn(`[TierPvP] bunker restore failed: ${e}`);
+    return false;
+  }
+  // Anyone now inside restored blocks goes to a free spawn.
+  for (const p of world.getAllPlayers()) {
+    if (!L.insideBox(p.location, info)) continue;
+    try {
+      const head = d.getBlock({ x: Math.floor(p.location.x), y: Math.floor(p.location.y + 1), z: Math.floor(p.location.z) });
+      const feet = d.getBlock({ x: Math.floor(p.location.x), y: Math.floor(p.location.y), z: Math.floor(p.location.z) });
+      if ((head && !PASSABLE.test(head.typeId)) || (feet && !PASSABLE.test(feet.typeId))) {
+        const a = arenaById(session(p).arenaId ?? "");
+        const sp = a?.ffaSpawns?.[0];
+        if (sp) teleport(p, sp.pos, sp.look);
+      }
+    } catch {}
+  }
+  return true;
+}
+
+function nukeKind(elo) {
+  return {
+    start(ev) {
+      const size = elo ? E.nuke.eloNukeSize : E.nuke.size;
+      const lay = findBunkerSite(ev, size);
+      if (!lay) {
+        broadcast("§6[Event] §7No safe bunker spot found, event skipped.");
+        return false;
+      }
+      buildBunker(lay);
+      ev.data.layout = lay;
+      ev.data.boomAt = ev.start + ticksOf(E.nuke.seconds);
+      ev.end = ev.data.boomAt + 60;
+      const players = arenaPlayers(ev);
+      // anyone standing where a wall went: out to the door
+      for (const p of players) {
+        try {
+          const b = dim().getBlock({ x: Math.floor(p.location.x), y: Math.floor(p.location.y), z: Math.floor(p.location.z) });
+          if (b && !PASSABLE.test(b.typeId)) teleport(p, lay.door);
+        } catch {}
+      }
+      flash(players, RED, 0.15);
+      for (const p of players) {
+        title(p, elo ? "§5§l! ELO NUKE !" : "§4§l! NUKE !", `§fGet into the bunker! §e${E.nuke.seconds}s`, 0, 50, 10);
+        sound(p, "mob.wither.spawn", 1, 0.7);
+      }
+      shout(ev, elo ? `§5§lELO NUKE! §r§7Outside the bunker when it hits = eliminated and §c-${E.nuke.eloLossMin}-${E.nuke.eloLossMax} Elo§7. Bunker fits ~${lay.capacity}.` : `§4§lNUKE! §r§7Anyone outside the bunker is eliminated (last damager gets ${E.nuke.killScale}x Elo). Bunker fits ~${lay.capacity}.`);
+    },
+    tick(ev, t) {
+      const lay = ev.data.layout;
+      if (!ev.data.boomed) {
+        if (t % 6 === 0) for (let y = 4; y <= 14; y += 2) particle("minecraft:endrod", { x: lay.center.x, y: lay.center.y + y, z: lay.center.z });
+        if ((ev.data.boomAt - t) % 20 < 2) {
+          const left = Math.ceil((ev.data.boomAt - t) / 20);
+          for (const p of arenaPlayers(ev)) {
+            const safe = L.inBunker(p.location, lay);
+            const dist = Math.round(Math.hypot(p.location.x - lay.center.x, p.location.z - lay.center.z));
+            actionbar(p, safe ? `§a§lSAFE §r§7- impact in §f${left}s` : `§c§l${left}s §r§7- bunker §f${dist}m §7away (follow the light beam)`);
+            sound(p, left <= 3 ? "note.bass" : "note.pling", left <= 3 ? 0.5 : 1.2, left <= 3 ? 1 : 0.6);
+          }
+        }
+        if (t >= ev.data.boomAt) detonate(ev, elo);
+      }
+    },
+    end(ev) {
+      const st = readPersisted();
+      if (st?.bunker && restoreBunker(st.bunker)) persist({ bunker: undefined });
+      ev.data.layout = undefined;
+    },
+  };
+}
+
+function detonate(ev, elo) {
+  ev.data.boomed = true;
+  const lay = ev.data.layout;
+  const players = arenaPlayers(ev);
+  flash(players, WHITE, 0.6);
+  const c = ev.arena.center;
+  for (let i = 0; i < 6; i++) particle("minecraft:huge_explosion_emitter", { x: c.x + (rand() - 0.5) * 40, y: ev.arena.floorY + 3 + rand() * 6, z: c.z + (rand() - 0.5) * 40 });
+  for (const p of players) sound(p, "random.explode", 0.6, 1);
+  let out = 0;
+  let safe = 0;
+  for (const p of players) {
+    if (!ev.participants.has(p.id)) continue; // joined after the warning: spared
+    if (L.inBunker(p.location, lay)) {
+      safe++;
+      msg(p, "§aYou survived the blast!");
+      continue;
+    }
+    out++;
+    if (elo) {
+      const prof = adjustLoss(p);
+      eliminate(ev, p, "elo_nuke");
+      msg(p, prof.placed ? `§5ELO NUKE: §c-${-prof.applied} Elo` : "§5ELO NUKE §7(no Elo lost during placement)");
+    } else eliminate(ev, p, "nuke");
+  }
+  shout(ev, `§6${elo ? "ELO NUKE" : "NUKE"}: §f${out} §7eliminated, §f${safe} §7survived in the bunker.`);
+}
+
+/** ELO NUKE: random 50-100 Elo, never below 0. */
+function adjustLoss(p) {
+  const loss = L.eloNukeLoss(rand, profileOf(p).elo, E.nuke.eloLossMin, E.nuke.eloLossMax);
+  return adjustElo(p.id, p.name, -loss, "§5ELO NUKE");
+}
+
+// =============================================================================
+//  C. MURDERER
+// =============================================================================
+const murderer = {
+  start(ev, players) {
+    const m = pickSpecial(ev, players);
+    if (!m) return false;
+    ev.end = ev.start + ticksOf(E.murderer.seconds);
+    try {
+      m.addEffect("strength", ticksOf(E.murderer.seconds), { amplifier: E.murderer.strengthLevel - 1, showParticles: true });
+    } catch {}
+    setTagLine(m.id, "§4§l[MURDERER]");
+    updateNameTag(m);
+    for (const p of arenaPlayers(ev)) {
+      title(p, "§4§lMURDERER", p.id === m.id ? "§fYou have §cStrength V §ffor 20s!" : `§c${m.name} §fhas Strength V - run!`, 0, 50, 10);
+      sound(p, "mob.wither.ambient", 1, 0.8);
+    }
+    shout(ev, `§4§lMURDERER: §r§c${m.name} §7has Strength V for ${E.murderer.seconds}s. Their kills give ${E.murderer.killScale}x Elo.`);
+  },
+  tick(ev, t) {
+    const m = playerById(ev.special ?? "");
+    if (m && t % 10 === 0) particle("minecraft:villager_angry", { x: m.location.x, y: m.location.y + 2.3, z: m.location.z });
+  },
+  exit(ev, id) {
+    if (id === ev.special) {
+      const m = playerById(id);
+      if (m) removeEffects(m, ["strength"]);
+      shout(ev, "§7The murderer is gone.");
+      endEvent("special-left");
+    }
+  },
+  end(ev) {
+    const m = playerById(ev.special ?? "");
+    if (m) {
+      removeEffects(m, ["strength"]);
+      msg(m, "§7Your Strength V wore off.");
+    }
+  },
+};
+
+/** Sneaking with a shield in a hand = shield raised (Bedrock). */
+function holdsRaisedShield(p) {
+  try {
+    if (!p.isSneaking) return false;
+    const eq = p.getComponent("minecraft:equippable");
+    return [EquipmentSlot.Offhand, EquipmentSlot.Mainhand].some((s) => eq?.getEquipment(s)?.typeId === "minecraft:shield");
+  } catch {
+    return false;
+  }
+}
+
+// =============================================================================
+//  D. SNIPER
+// =============================================================================
+const sniper = {
+  start(ev, players) {
+    const s = pickSpecial(ev, players);
+    if (!s) return false;
+    ev.end = ev.start + ticksOf(E.sniper.seconds);
+    giveItem(s, eventItem("minecraft:bow", 1, "§c§lSNIPER BOW", ["§7One shot, one kill.", "§7Breaks shields."], { infinity: 1, power: 5 }));
+    giveItem(s, eventItem("minecraft:arrow", 1, "§cSniper Arrow"));
+    try {
+      s.addEffect("jump_boost", ticksOf(E.sniper.seconds), { amplifier: E.sniper.jumpLevel - 1, showParticles: true });
+    } catch {}
+    setTagLine(s.id, "§c§l[SNIPER]");
+    updateNameTag(s);
+    for (const p of arenaPlayers(ev)) {
+      title(p, "§c§lSNIPER", p.id === s.id ? "§fOne-shot bow + Jump Boost V for 30s" : `§c${s.name} §fhas a one-shot bow!`, 0, 50, 10);
+      sound(p, "random.bow", 1, 0.6);
+    }
+    shout(ev, `§c§lSNIPER: §r§f${s.name} §7has a one-shot bow that breaks shields (${E.sniper.seconds}s). Their kills give ${E.sniper.killScale}x Elo.`);
+  },
+  beforeHurt(ev, hurt, victim, attacker) {
+    // One shot: any arrow from the sniper is lethal.
+    const proj = hurt.damageSource.damagingProjectile;
+    if (!attacker || attacker.id !== ev.special || !proj || proj.typeId !== "minecraft:arrow" || victim.id === attacker.id) return;
+    if (holdsRaisedShield(victim)) return; // the shot breaks the shield instead (projectileHit)
+    hurt.damage = 1000;
+  },
+  projectileHit(ev, projectile, source, loc, hit) {
+    if (!(hit instanceof Player) || !source || source.id !== ev.special || hit.id === source.id) return;
+    if (projectile?.typeId !== "minecraft:arrow") return;
+    // A raised shield blocks the arrow - the sniper shot breaks it.
+    try {
+      if (!holdsRaisedShield(hit)) return;
+      const eq = hit.getComponent("minecraft:equippable");
+      for (const slot of [EquipmentSlot.Offhand, EquipmentSlot.Mainhand]) {
+        if (eq?.getEquipment(slot)?.typeId === "minecraft:shield") {
+          eq.setEquipment(slot, undefined);
+          sound(hit, "random.break", 0.8);
+          playAt("random.break", hit.location);
+          msg(hit, "§cThe sniper shot broke your shield!");
+          break;
+        }
+      }
+    } catch {}
+  },
+  exit(ev, id) {
+    if (id === ev.special) {
+      const s = playerById(id);
+      if (s) removeEffects(s, ["jump_boost"]);
+      shout(ev, "§7The sniper is gone.");
+      endEvent("special-left");
+    }
+  },
+  end(ev) {
+    const s = playerById(ev.special ?? "");
+    if (s) {
+      stripEventItems(s);
+      removeEffects(s, ["jump_boost"]);
+      msg(s, "§7The sniper bow is gone.");
+    }
+  },
+};
+
+// =============================================================================
+//  E. FLOOR IS LAVA
+// =============================================================================
+function lavaBox(ev, layers) {
+  const b = ev.bounds;
+  return { min: { x: b.min.x, y: b.min.y, z: b.min.z }, max: { x: b.max.x, y: Math.min(b.max.y - 2, ev.arena.floorY + layers + 1), z: b.max.z } };
+}
+
+function placeLavaLayer(ev, y) {
+  const b = ev.bounds;
+  const vol = new BlockVolume({ x: b.min.x, y, z: b.min.z }, { x: b.max.x, y, z: b.max.z });
+  try {
+    dim().fillBlocks(vol, "minecraft:lava", { blockFilter: { includeTypes: ["minecraft:air"] }, ignoreChunkBoundErrors: true });
+  } catch (e) {
+    console.warn(`[TierPvP] lava layer failed: ${e}`);
+  }
+}
+
+/** Remove all lava in the box, then put living Trappers' liquids back. */
+function drainLava(info) {
+  const d = dim();
+  try {
+    if (!d.isChunkLoaded(info.min) || !d.isChunkLoaded(info.max)) return false;
+  } catch {
+    return false;
+  }
+  const keep = [];
+  for (const c of liveTrapperCells(info.arenaId ?? "")) {
+    try {
+      const b = d.getBlock(c);
+      if (b && (b.typeId === "minecraft:lava" || b.typeId === "minecraft:water")) {
+        const depth = b.permutation.getState("liquid_depth");
+        if (depth === undefined || depth === 0) keep.push({ c, t: b.typeId });
+      }
+    } catch {}
+  }
+  try {
+    for (const s of L.slabs(info.min, info.max)) d.fillBlocks(new BlockVolume(s.min, s.max), "minecraft:air", { blockFilter: { includeTypes: ["minecraft:lava", "minecraft:flowing_lava"] }, ignoreChunkBoundErrors: true });
+  } catch (e) {
+    console.warn(`[TierPvP] lava drain failed: ${e}`);
+    return false;
+  }
+  for (const k of keep) {
+    if (k.t !== "minecraft:lava") continue;
+    try {
+      d.setBlockType(k.c, k.t);
+    } catch {}
+  }
+  return true;
+}
+
+function inLava(p) {
+  try {
+    const d = dim();
+    const x = Math.floor(p.location.x);
+    const z = Math.floor(p.location.z);
+    const y = Math.floor(p.location.y);
+    for (const dy of [0, 1]) {
+      const t = d.getBlock({ x, y: y + dy, z })?.typeId ?? "";
+      if (t === "minecraft:lava" || t === "minecraft:flowing_lava") return true;
+    }
+  } catch {}
+  return false;
+}
+
+const lava = {
+  start(ev, players) {
+    const c = E.lava;
+    ev.end = ev.start + ticksOf(c.seconds);
+    ev.data.layers = 0;
+    persist({ lava: { ...lavaBox(ev, c.maxLayers), arenaId: ev.arenaId } });
+    for (const p of players) giveItem(p, eventItem("minecraft:wind_charge", c.windCharges, "§bEvent Wind Charge"));
+    for (const p of arenaPlayers(ev)) {
+      title(p, "§6§lFLOOR IS LAVA", "§fThe lava rises - get high! §b+5 wind charges", 0, 50, 10);
+      sound(p, "bucket.empty_lava", 1, 1);
+    }
+    shout(ev, `§6§lFLOOR IS LAVA: §r§7lava rises ${c.maxLayers} blocks over ${Math.round((c.layerEveryTicks * c.maxLayers) / 20)}s. Lava deals 2 hearts per second.`);
+  },
+  tick(ev, t) {
+    const c = E.lava;
+    const want = L.lavaLayers(t - ev.start, c.layerEveryTicks, c.maxLayers);
+    while (ev.data.layers < want) {
+      ev.data.layers++;
+      placeLavaLayer(ev, ev.arena.floorY + ev.data.layers);
+      for (const p of arenaPlayers(ev)) actionbar(p, `§6Lava level §f${ev.data.layers}§7/${c.maxLayers}`);
+      playAt("bucket.fill_lava", ev.arena.center, 2, 0.6);
+    }
+    if ((t - ev.start) % 20 < 2) {
+      for (const p of arenaPlayers(ev)) {
+        if (!inLava(p)) continue;
+        try {
+          p.extinguishFire();
+        } catch {}
+        try {
+          p.applyDamage(c.damagePerSecond, { cause: EntityDamageCause.magic });
+        } catch {}
+      }
+    }
+  },
+  beforeHurt(ev, hurt, victim, attacker, cause) {
+    // Vanilla lava / burn damage is replaced by the controlled 2 hearts per second.
+    if (cause === EntityDamageCause.lava || cause === EntityDamageCause.fire || cause === EntityDamageCause.fireTick) {
+      system.run(() => {
+        try {
+          victim.extinguishFire();
+        } catch {}
+      });
+      return false;
+    }
+  },
+  end(ev) {
+    const st = readPersisted();
+    if (st?.lava && drainLava(st.lava)) persist({ lava: undefined });
+    for (const p of arenaPlayers(ev)) {
+      try {
+        p.extinguishFire();
+      } catch {}
+      title(p, "§a§lLava gone", "", 0, 30, 10);
+    }
+  },
+};
+
+// =============================================================================
+//  F. WARDEN "BOBBY"
+// =============================================================================
+const warden = {
+  start(ev) {
+    const c = ev.arena.center;
+    const g = groundY(Math.floor(c.x), Math.floor(c.z), ev.arena.floorY + 8, ev.arena.floorY - 2) ?? ev.arena.floorY + 1;
+    persist({ mobs: true });
+    let w;
+    try {
+      w = dim().spawnEntity("minecraft:warden", { x: Math.floor(c.x) + 0.5, y: g, z: Math.floor(c.z) + 0.5 });
+      w.addTag(EVENT_TAG);
+      w.nameTag = "§4§lBOBBY";
+      const h = w.getComponent("minecraft:health");
+      h?.setCurrentValue(Math.min(h.effectiveMax ?? 500, E.warden.health));
+    } catch (e) {
+      console.warn(`[TierPvP] warden spawn failed: ${e}`);
+      return false;
+    }
+    ev.data.warden = w.id;
+    ev.data.lastHit = undefined;
+    ev.end = ev.start + ticksOf(E.warden.seconds);
+    for (const p of arenaPlayers(ev)) {
+      title(p, "§4§lBOBBY", `§fKill the Warden for §a+${E.warden.reward} Elo §f(20s)`, 0, 50, 10);
+      sound(p, "mob.warden.emerge", 1, 1);
+    }
+    shout(ev, `§4§lWARDEN BOBBY §r§7spawned at the centre for ${E.warden.seconds}s. The killing blow gets §a+${E.warden.reward} Elo§7.`);
+  },
+  afterHurt(ev, victim, attacker) {
+    if (attacker && victim.id === ev.data.warden && session(attacker).arenaId === ev.arenaId) ev.data.lastHit = { id: attacker.id, name: attacker.name, t: now() };
+  },
+  entityDie(ev, dead, src) {
+    if (dead.id !== ev.data.warden || ev.rewarded.warden) return;
+    ev.rewarded.warden = true;
+    const e = src?.damagingEntity;
+    let killer = e instanceof Player ? e : undefined;
+    if (!killer && ev.data.lastHit && now() - ev.data.lastHit.t < 100) killer = playerById(ev.data.lastHit.id);
+    const loc = dead.location;
+    system.run(() => {
+      try {
+        for (const it of dim().getEntities({ location: loc, maxDistance: 8 })) if (it.typeId === "minecraft:item" || it.typeId === "minecraft:xp_orb") it.remove();
+      } catch {}
+    });
+    if (killer && session(killer).arenaId === ev.arenaId) {
+      const r = adjustElo(killer.id, killer.name, E.warden.reward, "§4BOBBY");
+      shout(ev, `§4BOBBY §7was slain by §f${killer.name}§7! ${r.placed ? `§a+${r.applied} Elo` : "§8(placement: no Elo yet)"}`);
+    } else shout(ev, "§4BOBBY §7died. No reward.");
+    ev.data.warden = undefined;
+    endEvent("warden-dead");
+  },
+  end(ev) {
+    if (ev.data.warden) {
+      try {
+        const w = world.getEntity(ev.data.warden);
+        if (w) {
+          particle("minecraft:sculk_soul_particle", w.location);
+          w.remove();
+        }
+      } catch {}
+      shout(ev, "§4BOBBY §7dug back underground.");
+    }
+    removeEventEntities();
+  },
+};
+
+// =============================================================================
+//  G. BOUNTY
+// =============================================================================
+function setHolder(ev, p) {
+  const old = ev.special ? playerById(ev.special) : undefined;
+  if (old) {
+    setTagLine(old.id, undefined);
+    updateNameTag(old);
+  }
+  ev.special = p.id;
+  ev.specialName = p.name;
+  ev.data.lastPass = now();
+  setTagLine(p.id, "§a§l$$ §c§lBOUNTY §a§l$$");
+  updateNameTag(p);
+}
+
+const bounty = {
+  start(ev, players) {
+    const p = L.pickOne(players, rand);
+    if (!p) return false;
+    setHolder(ev, p);
+    ev.end = ev.start + ticksOf(E.bounty.seconds);
+    for (const q of arenaPlayers(ev)) {
+      title(q, "§a§l$ BOUNTY $", q.id === p.id ? `§fSurvive 30s with it for §a+${E.bounty.reward} Elo` : `§c${p.name} §fhas the bounty - hit them to steal it!`, 0, 50, 10);
+      sound(q, "random.orb", 0.7);
+    }
+    shout(ev, `§a§lBOUNTY: §r§c${p.name} §7holds it. Hit the holder to take it. Whoever holds it after ${E.bounty.seconds}s gets §a+${E.bounty.reward} Elo§7 (one reward).`);
+  },
+  tick(ev, t) {
+    const h = playerById(ev.special ?? "");
+    if (!h) return;
+    if (t % 6 === 0) {
+      particle("minecraft:villager_happy", { x: h.location.x, y: h.location.y + 2.4, z: h.location.z });
+      particle("minecraft:redstone_wire_dust_particle", { x: h.location.x, y: h.location.y + 1, z: h.location.z });
+    }
+    if ((ev.end - t) % 20 < 2) actionbar(h, `§a$ §fHold the bounty: §e${Math.ceil((ev.end - t) / 20)}s`);
+  },
+  afterHurt(ev, victim, attacker) {
+    if (!(victim instanceof Player) || !attacker) return;
+    if (session(attacker).arenaId !== ev.arenaId) return;
+    if (!L.bountyPasses(ev.special, victim.id, attacker.id, ev.data.lastPass ?? 0, now(), E.bounty.passCooldownTicks)) return;
+    setHolder(ev, attacker);
+    sound(attacker, "random.orb", 1.2);
+    shout(ev, `§a$ §f${attacker.name} §7stole the bounty from §f${victim.name}§7!`);
+  },
+  exit(ev, id) {
+    if (id !== ev.special) return;
+    // Died / left with it and nobody took it with the killing hit: bounty lost.
+    system.runTimeout(() => {
+      if (cur === ev && ev.special === id) {
+        shout(ev, `§7The bounty holder §f${ev.specialName} §7is gone - no reward.`);
+        ev.rewarded.bounty = true;
+        endEvent("special-left");
+      }
+    }, 2);
+  },
+  end(ev, reason) {
+    if (reason !== "time" || ev.rewarded.bounty) return;
+    ev.rewarded.bounty = true;
+    const h = playerById(ev.special ?? "");
+    if (h && session(h).arenaId === ev.arenaId) {
+      const r = adjustElo(h.id, h.name, E.bounty.reward, "§aBOUNTY");
+      shout(ev, `§a$ §f${h.name} §7kept the bounty! ${r.placed ? `§a+${r.applied} Elo` : "§8(placement: no Elo yet)"}`);
+    }
+  },
+};
+
+// =============================================================================
+//  H. COSMIC TRANSFORMATION
+// =============================================================================
+const COSMIC = {
+  sink: "§5§lMASS SINK",
+  orbital: "§d§lORBITAL SWORD",
+  counter: "§b§lGOD COUNTER",
+  nova: "§0§l§kX§r §5§lSUPERNOVA §0§l§kX",
+};
+const COSMIC_EFFECTS = ["resistance", "speed", "slow_falling"];
+/** projectile id -> kind */
+const projectiles = new Map();
+
+function freeze(p) {
+  try {
+    p.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, false);
+  } catch {}
+}
+
+function unfreeze(p) {
+  try {
+    p.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
+  } catch {}
+  try {
+    p.camera.clear();
+  } catch {}
+}
+
+/** Inventory + armour + effects snapshot (ItemStack clones, in memory). */
+function snapshot(p) {
+  const snap = { items: [], armor: [], effects: [] };
+  try {
+    const inv = p.getComponent("minecraft:inventory")?.container;
+    if (inv) for (let i = 0; i < inv.size; i++) snap.items.push(inv.getItem(i)?.clone());
+    const eq = p.getComponent("minecraft:equippable");
+    if (eq) for (const s of ARMOR_SLOTS) snap.armor.push(eq.getEquipment(s)?.clone());
+    for (const e of p.getEffects()) snap.effects.push({ id: e.typeId, duration: e.duration, amplifier: e.amplifier });
+  } catch {}
+  return snap;
+}
+
+function clearKit(p) {
+  try {
+    p.getComponent("minecraft:inventory")?.container?.clearAll();
+    const eq = p.getComponent("minecraft:equippable");
+    if (eq) for (const s of ARMOR_SLOTS) eq.setEquipment(s, undefined);
+    for (const e of p.getEffects()) p.removeEffect(e.typeId);
+  } catch {}
+}
+
+function restoreSnapshot(p, snap) {
+  if (!snap) return;
+  try {
+    const inv = p.getComponent("minecraft:inventory")?.container;
+    if (inv) {
+      inv.clearAll();
+      snap.items.forEach((it, i) => {
+        if (it && i < inv.size) inv.setItem(i, it);
+      });
+    }
+    const eq = p.getComponent("minecraft:equippable");
+    if (eq) ARMOR_SLOTS.forEach((s, i) => eq.setEquipment(s, snap.armor[i]));
+    removeEffects(p, COSMIC_EFFECTS);
+    for (const e of snap.effects) {
+      try {
+        p.addEffect(e.id, Math.max(1, e.duration), { amplifier: e.amplifier, showParticles: false });
+      } catch {}
+    }
+  } catch (e) {
+    console.warn(`[TierPvP] cosmic restore failed: ${e}`);
+  }
+}
+
+function cosmicArmor(id, color, label) {
+  const it = eventItem(id, 1, `§5${label}`, ["§dWoven from collapsed starlight."], { protection: 4, unbreaking: 3 });
+  try {
+    const dye = it.getComponent("minecraft:dyeable");
+    if (dye) dye.color = color;
+  } catch {}
+  return it;
+}
+
+function giveCosmicKit(p) {
+  const eq = p.getComponent("minecraft:equippable");
+  try {
+    eq?.setEquipment(EquipmentSlot.Head, cosmicArmor("minecraft:leather_helmet", L.COSMIC_COLORS.helmet, "Starborn Crown"));
+    eq?.setEquipment(EquipmentSlot.Chest, cosmicArmor("minecraft:leather_chestplate", L.COSMIC_COLORS.chest, "Nebula Mantle"));
+    eq?.setEquipment(EquipmentSlot.Legs, cosmicArmor("minecraft:leather_leggings", L.COSMIC_COLORS.legs, "Void Greaves"));
+    eq?.setEquipment(EquipmentSlot.Feet, cosmicArmor("minecraft:leather_boots", L.COSMIC_COLORS.boots, "Comet Treads"));
+  } catch {}
+  const c = E.cosmic;
+  giveItem(p, eventItem("minecraft:heart_of_the_sea", 1, COSMIC.sink, ["§7Use: hurl a collapsing mass.", `§7Damage + extreme knockback. ${c.massSink.cooldownTicks / 20}s cooldown.`]), 0);
+  giveItem(p, eventItem("minecraft:netherite_sword", 1, COSMIC.orbital, ["§7Use while looking at a player:", "§7a blade falls from orbit. 6 hearts. One use."]), 1);
+  giveItem(p, eventItem("minecraft:amethyst_shard", 1, COSMIC.counter, ["§7Use: 3s window, attackers", `§7get flung away. ${c.counter.cooldownTicks / 20}s cooldown.`]), 2);
+  giveItem(p, eventItem("minecraft:nether_star", 1, COSMIC.nova, ["§7Use: throw a black hole.", "§7Ends Cosmic Mode."]), 3);
+  try {
+    p.selectedSlotIndex = 1;
+  } catch {}
+  const secs = ticksOf(c.seconds) + 40;
+  try {
+    p.addEffect("resistance", secs, { amplifier: 1, showParticles: false });
+    p.addEffect("speed", secs, { amplifier: 0, showParticles: false });
+  } catch {}
+}
+
+function cosmicPlayer(ev) {
+  return ev.special ? playerById(ev.special) : undefined;
+}
+
+function cutscene(ev, p) {
+  const base = { x: p.location.x, y: p.location.y, z: p.location.z };
+  const head = { x: base.x, y: base.y + 1.4, z: base.z };
+  const total = E.cosmic.cutsceneTicks;
+  try {
+    p.camera.setCamera("minecraft:free", { location: { x: base.x + 5, y: base.y + 2.5, z: base.z }, facingLocation: head });
+    p.camera.setCamera("minecraft:free", { location: { x: base.x - 3.5, y: base.y + 4, z: base.z + 3.5 }, facingLocation: head, easeOptions: { easeTime: (total - 10) / 20, easeType: EasingType.InOutSine } });
+  } catch {}
+  for (let t = 0; t < total; t += 2) {
+    system.runTimeout(() => {
+      if (cur !== ev) return;
+      const k = t / total;
+      // Rising double helix of starlight, visible to everyone nearby.
+      for (let arm = 0; arm < 3; arm++) {
+        const a = k * Math.PI * 8 + (arm * Math.PI * 2) / 3;
+        const r = 2.2 - k * 1.4;
+        particle(arm === 0 ? "minecraft:endrod" : "minecraft:portal_reverse_particle", { x: base.x + Math.cos(a) * r, y: base.y + k * 3.2, z: base.z + Math.sin(a) * r });
+      }
+      if (t % 10 === 0) for (const q of L.ring(base, 3.5, 12, 0.1, k * 6)) particle("minecraft:dragon_breath_trail", q);
+    }, t);
+  }
+  system.runTimeout(() => {
+    if (cur !== ev) return;
+    playAt("beacon.activate", base, 3, 0.6);
+    playAt("mob.evocation_illager.prepare_summon", base, 3, 0.8);
+  }, 5);
+  system.runTimeout(() => {
+    if (cur !== ev) return;
+    playAt("ambient.weather.thunder", base, 4, 1.2);
+    flash(arenaPlayers(ev).filter((q) => Math.hypot(q.location.x - base.x, q.location.z - base.z) < 24), VIOLET, 0.25);
+  }, total - 12);
+}
+
+function startCosmicPower(ev) {
+  const p = cosmicPlayer(ev);
+  if (!p || session(p).arenaId !== ev.arenaId) return endEvent("special-left");
+  unfreeze(p);
+  setFrozenRecord(undefined);
+  ev.data.phase = "power";
+  ev.cosmicPowered = true;
+  giveCosmicKit(p);
+  setTagLine(p.id, "§5§l<< §dCOSMIC §5§l>>");
+  updateNameTag(p);
+  ev.data.powerEnd = now() + ticksOf(E.cosmic.seconds);
+  ev.end = ev.data.powerEnd + 2;
+  const base = p.location;
+  particle("minecraft:sonic_explosion", { x: base.x, y: base.y + 1, z: base.z });
+  playAt("mob.wither.spawn", base, 4, 1.4);
+  // Shockwave: push everyone nearby back a little (no damage).
+  for (const q of arenaPlayers(ev)) {
+    if (q.id === p.id) continue;
+    const d = Math.hypot(q.location.x - base.x, q.location.z - base.z);
+    if (d > 6) continue;
+    const dir = L.flatDir(base, q.location);
+    try {
+      q.applyKnockback({ x: dir.x * 1.6, z: dir.z * 1.6 }, 0.4);
+    } catch {}
+  }
+  title(p, "§d§lCOSMIC MODE", "§7Mass Sink | Orbital Sword | God Counter | Supernova", 0, 50, 10);
+  shout(ev, `§5§l* §r§d${p.name} §7is §dCOSMIC §7for ${E.cosmic.seconds}s! Their kills give no Elo. Kill them: killer ${E.cosmic.killerScale}x (+Slowness II), top damage dealer ${E.cosmic.topScale}x.`);
+}
+
+function finishCosmic(ev, completed) {
+  if (!ev.cosmicPowered) return;
+  ev.cosmicPowered = false;
+  const p = cosmicPlayer(ev);
+  if (!p) return;
+  stripEventItems(p);
+  removeEffects(p, COSMIC_EFFECTS);
+  if (session(p).arenaId === ev.arenaId) restoreSnapshot(p, ev.data.snap);
+  ev.data.snap = undefined;
+  setTagLine(p.id, undefined);
+  updateNameTag(p);
+  if (completed && !ev.rewarded.cosmicDone && session(p).arenaId === ev.arenaId) {
+    ev.rewarded.cosmicDone = true;
+    const r = adjustElo(p.id, p.name, E.cosmic.completeReward, "§dCOSMIC");
+    msg(p, `§dCosmic Mode complete. ${r.placed ? `§a+${r.applied} Elo` : "§8(placement: no Elo yet)"} §7Your kit is back.`);
+  }
+}
+
+function throwOrb(p, kind, speed) {
+  const v = p.getViewDirection();
+  const head = p.getHeadLocation();
+  const at = { x: head.x + v.x * 1.2, y: head.y + v.y * 1.2, z: head.z + v.z * 1.2 };
+  const e = dim().spawnEntity("minecraft:snowball", at);
+  e.addTag(EVENT_TAG);
+  const pc = e.getComponent("minecraft:projectile");
+  if (pc) {
+    pc.owner = p;
+    pc.shoot({ x: v.x * speed, y: v.y * speed, z: v.z * speed });
+  }
+  projectiles.set(e.id, { kind, owner: p.id, t: now(), last: at });
+  return e;
+}
+
+/** Hit every other arena player near `loc` with the Mass Sink. */
+function massSinkBlast(ev, owner, loc) {
+  const c = E.cosmic.massSink;
+  particle("minecraft:knockback_roar_particle", loc);
+  particle("minecraft:huge_explosion_emitter", loc);
+  playAt("random.explode", loc, 2, 0.6);
+  for (const q of arenaPlayers(ev)) {
+    if (q.id === owner?.id) continue;
+    const d = Math.hypot(q.location.x - loc.x, q.location.y + 0.9 - loc.y, q.location.z - loc.z);
+    if (d > c.radius) continue;
+    try {
+      q.applyDamage(c.damage, owner && isValid(owner) ? { cause: EntityDamageCause.entityAttack, damagingEntity: owner } : { cause: EntityDamageCause.entityAttack });
+    } catch {}
+    const dir = L.flatDir(loc, q.location);
+    system.run(() => {
+      try {
+        q.applyKnockback({ x: dir.x * c.push, z: dir.z * c.push }, c.lift);
+      } catch {}
+    });
+  }
+}
+
+function openBlackHole(ev, ownerId, loc) {
+  if (ev.data.hole) return;
+  const center = L.clampInto(loc, ev.bounds, 2);
+  ev.data.hole = { center, until: now() + E.cosmic.supernova.holeTicks, owner: ownerId };
+  ev.end = Math.max(ev.end, ev.data.hole.until + 4);
+  particle("minecraft:sonic_explosion", center);
+  playAt("mob.enderdragon.growl", center, 4, 0.5);
+  shout(ev, "§5§lA black hole opens!");
+}
+
+const cosmic = {
+  start(ev, players) {
+    const p = pickSpecial(ev, players);
+    if (!p) return false;
+    ev.data.snap = snapshot(p);
+    ev.data.phase = "cutscene";
+    ev.data.cd = { sink: 0, counter: 0 };
+    ev.end = ev.start + E.cosmic.cutsceneTicks + ticksOf(E.cosmic.seconds) + 40;
+    setFrozenRecord(p.id);
+    freeze(p);
+    clearKit(p);
+    try {
+      p.addEffect("slow_falling", E.cosmic.cutsceneTicks + 20, { amplifier: 0, showParticles: false });
+    } catch {}
+    for (const q of arenaPlayers(ev)) {
+      title(q, "§5§l* COSMIC TRANSFORMATION *", q.id === p.id ? "§dYou are ascending..." : `§d${p.name} §7is ascending...`, 0, E.cosmic.cutsceneTicks, 10);
+      sound(q, "beacon.power", 1, 0.5);
+    }
+    cutscene(ev, p);
+    ev.data.powerAt = now() + E.cosmic.cutsceneTicks;
+  },
+  tick(ev, t) {
+    const p = cosmicPlayer(ev);
+    if (ev.data.phase === "cutscene" && t >= ev.data.powerAt) startCosmicPower(ev);
+    if (ev.data.phase === "power" && p) {
+      if (t % 4 === 0) {
+        const base = p.location;
+        for (const q of L.ring(base, 0.9, 3, 1 + Math.sin(t / 6) * 0.8, t / 5)) particle("minecraft:endrod", q);
+        particle("minecraft:portal_reverse_particle", { x: base.x, y: base.y + 2.2, z: base.z });
+      }
+      if (ev.data.counterUntil > t && t % 2 === 0) for (const q of L.ring(p.location, 1.4, 10, 1, t / 3)) particle("minecraft:totem_particle", q);
+      if ((ev.data.powerEnd - t) % 20 < 2) {
+        const cd = (n) => (n > t ? `§c${Math.ceil((n - t) / 20)}s` : "§aready");
+        actionbar(p, `§d§lCOSMIC §r§f${Math.ceil((ev.data.powerEnd - t) / 20)}s §8| §5Sink ${cd(ev.data.cd.sink)} §8| §bCounter ${cd(ev.data.cd.counter)}`);
+      }
+      if (t >= ev.data.powerEnd) {
+        finishCosmic(ev, true);
+        ev.data.phase = ev.data.hole || projectiles.size ? "nova" : "done";
+        if (!ev.data.hole && !projectiles.size) ev.end = t;
+      }
+    }
+    // Projectile trails + supernova timeout.
+    for (const [id, info] of projectiles) {
+      let e;
+      try {
+        e = world.getEntity(id);
+      } catch {}
+      if (!e || !isValid(e)) {
+        projectiles.delete(id);
+        if (info.kind === "nova" && !ev.data.hole) openBlackHole(ev, info.owner, info.last);
+        continue;
+      }
+      info.last = e.location;
+      particle(info.kind === "nova" ? "minecraft:dragon_breath_trail" : "minecraft:portal_reverse_particle", e.location);
+      if (info.kind === "nova" && t - info.t > E.cosmic.supernova.flightTicks) {
+        projectiles.delete(id);
+        try {
+          e.remove();
+        } catch {}
+        if (L.insideBox(info.last, ev.bounds)) openBlackHole(ev, info.owner, info.last);
+      }
+      if (info.kind === "sink" && t - info.t > 100) {
+        projectiles.delete(id);
+        try {
+          e.remove();
+        } catch {}
+      }
+    }
+    // Black hole: pulls arena players only (never anyone outside the arena box).
+    const h = ev.data.hole;
+    if (h) {
+      if (t % 2 === 0) {
+        for (let arm = 0; arm < 4; arm++) {
+          const a = t / 4 + (arm * Math.PI) / 2;
+          for (const r of [0.6, 1.6, 2.8]) particle("minecraft:portal_reverse_particle", { x: h.center.x + Math.cos(a + r) * r, y: h.center.y + 0.5, z: h.center.z + Math.sin(a + r) * r });
+        }
+        const S = E.cosmic.supernova;
+        for (const q of arenaPlayers(ev)) {
+          if (q.id === h.owner || !L.insideBox(q.location, ev.bounds)) continue;
+          const pull = L.blackHolePull(q.location, h.center, S.radius, S.pull);
+          if (!pull) continue;
+          try {
+            q.applyKnockback({ x: pull.x, z: pull.z }, pull.y);
+          } catch {}
+          if (pull.dist < 1.8 && t % 10 === 0) {
+            const owner = playerById(h.owner);
+            try {
+              q.applyDamage(S.coreDamage, owner ? { cause: EntityDamageCause.magic, damagingEntity: owner } : { cause: EntityDamageCause.magic });
+            } catch {}
+          }
+        }
+      }
+      if (t % 20 === 0) playAt("portal.portal", h.center, 2, 0.5);
+      if (t >= h.until) {
+        particle("minecraft:huge_explosion_emitter", h.center);
+        playAt("random.explode", h.center, 3, 0.5);
+        ev.data.hole = undefined;
+        ev.end = Math.min(ev.end, t + 2);
+      }
+    }
+  },
+  beforeHurt(ev, hurt, victim, attacker) {
+    const t = now();
+    // Cinematic: nobody hurts the transforming player, they hurt nobody.
+    if (ev.data.phase === "cutscene" && (victim.id === ev.special || attacker?.id === ev.special)) return false;
+    if (victim.id === ev.special && ev.cosmicPowered && attacker && attacker.id !== victim.id && ev.data.counterUntil > t) {
+      system.run(() => {
+        const dir = L.flatDir(victim.location, attacker.location);
+        try {
+          attacker.applyKnockback({ x: dir.x * E.cosmic.counter.push, z: dir.z * E.cosmic.counter.push }, E.cosmic.counter.lift);
+        } catch {}
+        particle("minecraft:knockback_roar_particle", attacker.location);
+        sound(attacker, "random.anvil_land", 0.6);
+        msg(attacker, "§bGOD COUNTER! §7You were flung away.");
+      });
+      return false;
+    }
+  },
+  afterHurt(ev, victim, attacker, damage) {
+    if (!attacker || victim.id !== ev.special || !ev.cosmicPowered || attacker.id === victim.id) return;
+    ev.damage[attacker.id] = (ev.damage[attacker.id] ?? 0) + damage;
+  },
+  itemUse(ev, p, item) {
+    if (p.id !== ev.special || !ev.cosmicPowered || ev.data.phase !== "power") return;
+    const t = now();
+    const label = item.nameTag;
+    const c = E.cosmic;
+    if (label === COSMIC.sink) {
+      if (ev.data.cd.sink > t) return actionbar(p, `§5Mass Sink §7recharging: ${Math.ceil((ev.data.cd.sink - t) / 20)}s`);
+      ev.data.cd.sink = t + c.massSink.cooldownTicks;
+      throwOrb(p, "sink", 1.8);
+      playAt("mob.blaze.shoot", p.location, 1.5, 0.5);
+    } else if (label === COSMIC.orbital) {
+      let target;
+      try {
+        target = p
+          .getEntitiesFromViewDirection({ maxDistance: c.orbital.range })
+          .map((h) => h.entity)
+          .find((e) => e instanceof Player && e.id !== p.id && session(e).arenaId === ev.arenaId);
+      } catch {}
+      if (!target) return actionbar(p, "§dOrbital Sword §7needs a player in your sights.");
+      const loc = target.location;
+      for (let y = 18; y >= 0; y -= 0.75) particle("minecraft:endrod", { x: loc.x, y: loc.y + y, z: loc.z });
+      particle("minecraft:sonic_explosion", { x: loc.x, y: loc.y + 1, z: loc.z });
+      playAt("item.trident.thunder", loc, 3, 1.2);
+      try {
+        target.applyDamage(c.orbital.damage, { cause: EntityDamageCause.magic, damagingEntity: p });
+      } catch {}
+      system.run(() => {
+        try {
+          target.applyKnockback({ x: 0, z: 0 }, c.orbital.lift);
+        } catch {}
+      });
+      removeByName(p, COSMIC.orbital);
+      msg(p, `§dThe Orbital Sword struck §f${target.name}§d.`);
+    } else if (label === COSMIC.counter) {
+      if (ev.data.cd.counter > t) return actionbar(p, `§bGod Counter §7recharging: ${Math.ceil((ev.data.cd.counter - t) / 20)}s`);
+      ev.data.counterUntil = t + c.counter.windowTicks;
+      ev.data.cd.counter = t + c.counter.cooldownTicks;
+      playAt("beacon.activate", p.location, 2, 1.6);
+      actionbar(p, "§b§lGOD COUNTER §r§7active for 3s");
+    } else if (label === COSMIC.nova) {
+      throwOrb(p, "nova", 1.6);
+      playAt("mob.wither.shoot", p.location, 2, 0.4);
+      shout(ev, `§5${p.name} §7unleashed §5§lSUPERNOVA§r§7!`);
+      ev.data.phase = "nova";
+      finishCosmic(ev, true);
+      ev.end = Math.max(ev.end, now() + c.supernova.flightTicks + c.supernova.holeTicks + 10);
+    }
+  },
+  projectileHit(ev, projectile, source, loc, hit) {
+    const info = projectile ? projectiles.get(projectile.id) : undefined;
+    if (!info) return;
+    projectiles.delete(projectile.id);
+    const owner = playerById(info.owner);
+    if (info.kind === "sink") {
+      massSinkBlast(ev, owner, loc);
+    } else if (info.kind === "nova") {
+      if (hit instanceof Player && hit.id !== info.owner && session(hit).arenaId === ev.arenaId) {
+        particle("minecraft:huge_explosion_emitter", hit.location);
+        shout(ev, `§5SUPERNOVA §7erased §f${hit.name}§7!`);
+        eliminate(ev, hit, undefined, owner);
+      }
+      openBlackHole(ev, info.owner, loc);
+    }
+    try {
+      projectile.remove();
+    } catch {}
+  },
+  exit(ev, id, reason) {
+    if (id !== ev.special) return;
+    const p = playerById(id);
+    if (p) {
+      unfreeze(p);
+      setFrozenRecord(undefined);
+    }
+    if (ev.cosmicPowered || ev.data.phase === "cutscene") {
+      ev.cosmicPowered = false;
+      ev.data.snap = undefined; // died / left: their arena life is over anyway
+      if (p) removeEffects(p, COSMIC_EFFECTS);
+      if (reason !== "death") shout(ev, `§7The Cosmic player left.`);
+      if (!ev.data.hole) endEvent("special-left");
+    }
+  },
+  end(ev) {
+    const p = cosmicPlayer(ev);
+    if (p) {
+      unfreeze(p);
+      setFrozenRecord(undefined);
+    }
+    finishCosmic(ev, ev.data.phase === "power" && !!p && session(p).arenaId === ev.arenaId);
+    for (const id of projectiles.keys()) {
+      try {
+        world.getEntity(id)?.remove();
+      } catch {}
+    }
+    projectiles.clear();
+    ev.data.hole = undefined;
+  },
+};
+
+function removeByName(p, label) {
+  try {
+    const inv = p.getComponent("minecraft:inventory")?.container;
+    if (!inv) return;
+    for (let i = 0; i < inv.size; i++) if (inv.getItem(i)?.nameTag === label) inv.setItem(i, undefined);
+  } catch {}
+}
+
+// -----------------------------------------------------------------------------
+//  Registry + admin API
+// -----------------------------------------------------------------------------
+/** @type {Record<string, any>} */
+const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic };
+
+/** For the admin panel. */
+export function eventStatus() {
+  const t = now();
+  if (cur) return { state: "running", kind: cur.kind, arenaId: cur.arenaId, left: Math.max(0, Math.ceil((cur.end - t) / 20)) };
+  if (warn) return { state: "warning", kind: warn.kind, arenaId: warn.arenaId, left: Math.max(0, Math.ceil((warn.at - t) / 20)) };
+  return { state: settings().eventsEnabled ? "waiting" : "off", next: nextAt ? Math.max(0, Math.ceil((nextAt - t) / 20)) : undefined, pendingCleanup };
+}
+
+/** Admin: start an event now (still announced). */
+export function forceEvent(kind, arenaId = undefined) {
+  if (cur || warn) return "An event is already running or announced.";
+  if (!KINDS[kind]) return "Unknown event.";
+  const id = arenaId ?? L.pickArena(candidateArenas(), 1);
+  if (!id) return "Nobody is in an FFA arena.";
+  announce(kind, id, true);
+  return undefined;
+}
+
+/** Admin: stop the running / announced event. */
+export function stopEvent() {
+  if (warn) {
+    broadcast(`§6[Event] §7${name(warn.kind)} cancelled by an admin.`);
+    warn = undefined;
+    scheduleNext();
+    return true;
+  }
+  if (cur) {
+    shout(cur, "§7Event stopped by an admin.");
+    endEvent("admin");
+    return true;
+  }
+  return false;
+}
+
+export function setEventsEnabled(on) {
+  updateSettings({ eventsEnabled: !!on });
+  if (!on) stopEvent();
+  else scheduleNext();
+}
+
+system.runInterval(loop, 2);
+// Leftovers from before a restart / reload: clean them up first.
+system.runTimeout(() => {
+  if (readPersisted()) {
+    pendingCleanup = true;
+    tryPendingCleanup();
+  }
+  removeEventEntities();
+  for (const p of world.getAllPlayers()) checkFrozen(p);
+}, 40);

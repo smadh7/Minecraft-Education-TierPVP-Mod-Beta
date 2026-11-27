@@ -22,8 +22,8 @@ function mock(path) {
 }
 const names = ["world", "system", "Player", "BlockVolume", "BlockPermutation", "ItemStack", "GameMode", "EntityDamageCause", "InputPermissionCategory",
   "CustomCommandStatus", "CustomCommandParamType", "CommandPermissionLevel", "DisplaySlotId", "ObjectiveSortOrder", "EquipmentSlot", "EntityComponentTypes",
-  "ItemLockMode", "TicksPerSecond", "EntityInitializationCause", "ActionFormData", "ModalFormData", "MessageFormData", "FormCancelationReason", "ItemComponentTypes", "Entity", "HudElement", "HudVisibility", "LiquidType", "BlockComponentTypes", "EnchantmentTypes", "WeatherType", "EasingType"];
+  "ItemLockMode", "TicksPerSecond", "EntityInitializationCause", "ActionFormData", "ModalFormData", "MessageFormData", "FormCancelationReason", "ItemComponentTypes", "Entity", "HudElement", "HudVisibility", "LiquidType", "BlockComponentTypes", "EnchantmentTypes", "WeatherType", "EasingType", "StructureSaveMode"];
 const exportsObj = Object.fromEntries(names.map((n) => [n, mock(n)]));
 export const { world, system, Player, BlockVolume, BlockPermutation, ItemStack, GameMode, EntityDamageCause, InputPermissionCategory, CustomCommandStatus,
   CustomCommandParamType, CommandPermissionLevel, DisplaySlotId, ObjectiveSortOrder, EquipmentSlot, EntityComponentTypes, ItemLockMode, TicksPerSecond,
-  EntityInitializationCause, ActionFormData, ModalFormData, MessageFormData, FormCancelationReason, ItemComponentTypes, Entity, HudElement, HudVisibility, LiquidType, BlockComponentTypes, EnchantmentTypes, WeatherType, EasingType } = exportsObj;
+  EntityInitializationCause, ActionFormData, ModalFormData, MessageFormData, FormCancelationReason, ItemComponentTypes, Entity, HudElement, HudVisibility, LiquidType, BlockComponentTypes, EnchantmentTypes, WeatherType, EasingType, StructureSaveMode } = exportsObj;

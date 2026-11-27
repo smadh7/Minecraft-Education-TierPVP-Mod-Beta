@@ -28,6 +28,7 @@ import { msg } from "./util.js";
 // Side-effect modules (event subscriptions):
 import "./combat.js";
 import "./protection.js";
+import "./events.js";
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 
@@ -93,6 +94,11 @@ function onJoin(player, reload = false) {
       p.seenV22 = true;
       save(p);
       msg(player, "§6TierPvP V2.2: §7your stats bar is now at the §ftop§7 of the screen. Hide/show it with the §bspyglass§7, §e/hud§7 or Help & Settings.");
+    }
+    if (!p.seenV23) {
+      p.seenV23 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.3: §7random §eFFA events§7 every 5-10 minutes - NUKE, Murderer, Sniper, Floor is Lava, Warden Bobby, Bounty and the §dCosmic Transformation§7. Never in duels.");
     }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");

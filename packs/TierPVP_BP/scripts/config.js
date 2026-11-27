@@ -5,6 +5,9 @@
 //  in plain Node.js).
 // =============================================================================
 
+/** Add-on version (written into exports; checked against the manifests by the tests). */
+export const ADDON_VERSION = "2.3.0";
+
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
   ns: "tpvp",
@@ -267,6 +270,45 @@ export const CONFIG = {
      * follow the same rule (MADHUP only); operators keep /setup.
      */
     allowOperators: false,
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Timed minigame events (V2.3) - FFA arenas only, never in duels/practice
+  // ---------------------------------------------------------------------------
+  events: {
+    /** Default for the admin toggle (Admin panel > Events). */
+    enabled: true,
+    /** Random gap between events (one at a time). */
+    minGapSeconds: 300,
+    maxGapSeconds: 600,
+    /** Announcement before an event starts. */
+    warningSeconds: 5,
+    /** Players needed in one FFA arena; otherwise retry later. */
+    minPlayers: 2,
+    retrySeconds: 30,
+    /** Relative chance of each event (0 = never). */
+    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1 },
+    nuke: { seconds: 10, size: 5, eloNukeSize: 7, minDist: 6, maxDist: 13, killScale: 0.3, eloLossMin: 50, eloLossMax: 100 },
+    murderer: { seconds: 20, strengthLevel: 5, killScale: 0.4 },
+    sniper: { seconds: 30, jumpLevel: 5, killScale: 0.35 },
+    lava: { seconds: 40, layerEveryTicks: 50, maxLayers: 7, damagePerSecond: 4, windCharges: 5 },
+    warden: { seconds: 20, health: 150, reward: 30 },
+    bounty: { seconds: 30, reward: 20, passCooldownTicks: 20 },
+    cosmic: {
+      seconds: 20,
+      cutsceneTicks: 70,
+      completeReward: 2,
+      /** whoever kills the Cosmic player without being the top damage dealer */
+      killerScale: 0.3,
+      /** top damage dealer on the Cosmic player */
+      topScale: 0.6,
+      /** the Cosmic player's own loss when killed */
+      loserScale: 0.3,
+      massSink: { cooldownTicks: 60, damage: 6, radius: 2.5, push: 4.5, lift: 1.0 },
+      orbital: { range: 24, damage: 12, lift: 2.2 },
+      counter: { windowTicks: 60, cooldownTicks: 160, push: 3.5, lift: 0.9 },
+      supernova: { flightTicks: 60, holeTicks: 80, radius: 10, pull: 0.7, coreDamage: 2 },
+    },
   },
 
   // ---------------------------------------------------------------------------

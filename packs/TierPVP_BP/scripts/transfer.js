@@ -1,0 +1,789 @@
+// =============================================================================
+//  Portable save transfer (V2.3) - pure module, unit tested in Node.
+//
+//  Minecraft Education 26.32's stable Script API (@minecraft/server 2.6.0,
+//  @minecraft/server-ui 2.0.0) has NO file access: an add-on cannot create,
+//  download or read a file. (@minecraft/server-net / -admin only exist as
+//  beta modules for Bedrock Dedicated Server and are not available here.)
+//  So the export is a portable TEXT code instead:
+//
+//    profiles + playtime + server settings  -> JSON
+//    -> LZ compression (URL-safe 64-letter alphabet, no spaces, no dots)
+//    -> split into PARTS, each self-describing and checksummed:
+//
+//         TP1.<exportId>.<part>.<parts>.<crc32>.<data>     (numbers base36)
+//
+//  Parts can be pasted in any order, in any number of form text boxes, over
+//  several sessions; a cut-off or mistyped part is rejected by its checksum,
+//  the whole payload carries a second checksum (`sum`). The same parts are
+//  also written into item lore (20 lines x 50 chars = one 1000-char part per
+//  paper) for the Structure-Block file route (transferui.js).
+//
+//  Nothing in here touches the world: transferui.js does the I/O.
+// =============================================================================
+
+export const TRANSFER_FORMAT = "tierpvp-export";
+/** Format version written by this build. Imports accept 1..TRANSFER_VERSION. */
+export const TRANSFER_VERSION = 1;
+export const PART_TAG = "TP1";
+/** Hard cap for one import (characters of code), keeps world storage sane. */
+export const MAX_IMPORT_CHARS = 3_000_000;
+/** One paper's lore: 20 lines x 50 characters. */
+export const LORE_LINES = 20;
+export const LORE_LINE_LEN = 50;
+export const PAPER_PART_LEN = LORE_LINES * LORE_LINE_LEN;
+
+// -----------------------------------------------------------------------------
+//  CRC-32 (IEEE)
+// -----------------------------------------------------------------------------
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+
+/** CRC-32 of a string's UTF-16 code units (both sides use the same rule). */
+export function crc32(str) {
+  let c = 0xffffffff;
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    c = CRC_TABLE[(c ^ (code & 0xff)) & 0xff] ^ (c >>> 8);
+    if (code > 0xff) c = CRC_TABLE[(c ^ (code >>> 8)) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// -----------------------------------------------------------------------------
+//  LZ compression (the LZ-string algorithm, 6 bits per output letter)
+// -----------------------------------------------------------------------------
+export const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const REVERSE = new Map([...ALPHABET].map((c, i) => [c, i]));
+
+/** Compress any string to letters of ALPHABET only. */
+export function lzCompress(input) {
+  if (typeof input !== "string" || input.length === 0) return "";
+  const bitsPerChar = 6;
+  const dict = new Map();
+  const toCreate = new Set();
+  let w = "";
+  let enlargeIn = 2;
+  let dictSize = 3;
+  let numBits = 2;
+  const out = [];
+  let val = 0;
+  let pos = 0;
+  const bit = (b) => {
+    val = (val << 1) | b;
+    if (pos === bitsPerChar - 1) {
+      pos = 0;
+      out.push(ALPHABET.charAt(val));
+      val = 0;
+    } else pos++;
+  };
+  const bits = (value, n) => {
+    for (let i = 0; i < n; i++) {
+      bit(value & 1);
+      value >>= 1;
+    }
+  };
+  const emitW = () => {
+    if (toCreate.has(w)) {
+      const code = w.charCodeAt(0);
+      if (code < 256) {
+        bits(0, numBits);
+        bits(code, 8);
+      } else {
+        bits(1, numBits);
+        bits(code, 16);
+      }
+      enlargeIn--;
+      if (enlargeIn === 0) {
+        enlargeIn = 2 ** numBits;
+        numBits++;
+      }
+      toCreate.delete(w);
+    } else {
+      bits(/** @type {number} */ (dict.get(w)), numBits);
+    }
+    enlargeIn--;
+    if (enlargeIn === 0) {
+      enlargeIn = 2 ** numBits;
+      numBits++;
+    }
+  };
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charAt(i);
+    if (!dict.has(c)) {
+      dict.set(c, dictSize++);
+      toCreate.add(c);
+    }
+    const wc = w + c;
+    if (dict.has(wc)) {
+      w = wc;
+    } else {
+      emitW();
+      dict.set(wc, dictSize++);
+      w = c;
+    }
+  }
+  if (w !== "") emitW();
+  bits(2, numBits); // end of stream
+  for (;;) {
+    val <<= 1;
+    if (pos === bitsPerChar - 1) {
+      out.push(ALPHABET.charAt(val));
+      break;
+    }
+    pos++;
+  }
+  return out.join("");
+}
+
+/** Inverse of lzCompress. Returns null for corrupt input. */
+export function lzDecompress(input) {
+  if (typeof input !== "string") return null;
+  if (input.length === 0) return "";
+  for (const ch of input) if (!REVERSE.has(ch)) return null;
+  const resetValue = 32;
+  const next = (i) => REVERSE.get(input.charAt(i)) ?? 0;
+  const data = { val: next(0), position: resetValue, index: 1 };
+  const read = (n) => {
+    let b = 0;
+    let power = 1;
+    const max = 2 ** n;
+    while (power !== max) {
+      const resb = data.val & data.position;
+      data.position >>= 1;
+      if (data.position === 0) {
+        data.position = resetValue;
+        data.val = next(data.index++);
+      }
+      b |= (resb > 0 ? 1 : 0) * power;
+      power *= 2;
+    }
+    return b;
+  };
+  /** @type {(string|number)[]} */
+  const dict = [0, 1, 2];
+  let enlargeIn = 4;
+  let dictSize = 4;
+  let numBits = 3;
+  let c;
+  switch (read(2)) {
+    case 0:
+      c = String.fromCharCode(read(8));
+      break;
+    case 1:
+      c = String.fromCharCode(read(16));
+      break;
+    default:
+      return "";
+  }
+  dict[3] = c;
+  let w = c;
+  const result = [c];
+  for (;;) {
+    if (data.index > input.length + 1) return null;
+    let code = read(numBits);
+    if (code === 0 || code === 1) {
+      dict[dictSize++] = String.fromCharCode(read(code === 0 ? 8 : 16));
+      code = dictSize - 1;
+      enlargeIn--;
+    } else if (code === 2) {
+      return result.join("");
+    }
+    if (enlargeIn === 0) {
+      enlargeIn = 2 ** numBits;
+      numBits++;
+    }
+    let entry;
+    if (typeof dict[code] === "string") entry = /** @type {string} */ (dict[code]);
+    else if (code === dictSize) entry = w + w.charAt(0);
+    else return null;
+    result.push(entry);
+    dict[dictSize++] = w + entry.charAt(0);
+    enlargeIn--;
+    w = entry;
+    if (enlargeIn === 0) {
+      enlargeIn = 2 ** numBits;
+      numBits++;
+    }
+    if (result.length > MAX_IMPORT_CHARS * 8) return null;
+  }
+}
+
+// -----------------------------------------------------------------------------
+//  Parts
+// -----------------------------------------------------------------------------
+/** 5-letter export id (base36). */
+export function newExportId(rand = Math.random) {
+  return Math.floor(rand() * 36 ** 5)
+    .toString(36)
+    .padStart(5, "0")
+    .slice(-5);
+}
+
+function header(id, i, n, data) {
+  return `${PART_TAG}.${id}.${i.toString(36)}.${n.toString(36)}.${crc32(data).toString(36)}.`;
+}
+
+/**
+ * Split a compressed payload into self-checking parts of at most `maxLen`
+ * characters each (header included).
+ * @param {string} payload compressed text (ALPHABET letters only)
+ * @param {string} id
+ * @param {number} maxLen total length of one part, >= 40
+ * @returns {string[]}
+ */
+export function makeParts(payload, id, maxLen) {
+  if (maxLen < 40) throw new Error("part length too small");
+  // The header grows with the part count; size the data for the longest
+  // header the count can produce (checksum <= 7 base36 digits) and iterate.
+  let n = 1;
+  for (let guard = 0; guard < 8; guard++) {
+    const headLen = PART_TAG.length + 1 + id.length + 1 + n.toString(36).length * 2 + 2 + 7 + 1;
+    const dataLen = maxLen - headLen;
+    const need = Math.max(1, Math.ceil(payload.length / dataLen));
+    if (need.toString(36).length <= n.toString(36).length) {
+      const parts = [];
+      for (let i = 0; i < need; i++) {
+        const data = payload.slice(i * dataLen, (i + 1) * dataLen);
+        parts.push(header(id, i + 1, need, data) + data);
+      }
+      return parts;
+    }
+    n = need;
+  }
+  throw new Error("could not size the parts");
+}
+
+/**
+ * Put parts into text boxes of `boxLen` characters (parts joined by a space).
+ * @param {string[]} parts
+ * @param {number} boxLen
+ * @returns {string[]}
+ */
+export function packBoxes(parts, boxLen) {
+  const boxes = [];
+  let cur = "";
+  for (const p of parts) {
+    if (cur && cur.length + 1 + p.length > boxLen) {
+      boxes.push(cur);
+      cur = "";
+    }
+    cur = cur ? `${cur} ${p}` : p;
+  }
+  if (cur) boxes.push(cur);
+  return boxes;
+}
+
+/** Book & Quill limits (stable ItemBookComponent: 256 chars per page, 50 pages). */
+export const BOOK_PAGE_LEN = 256;
+export const BOOK_PAGES = 50;
+/** Part length used for books / content log (a part may span pages). */
+export const BOOK_PART_LEN = 1000;
+
+/**
+ * Lay parts out on book pages. Every book holds WHOLE parts only (joined
+ * with a space, cut into 256-character pages, max 50 pages), so books can
+ * be read in any order. A part may continue from one page to the next
+ * inside a book; bookText joins the pages again.
+ * @returns {string[][]} books -> pages
+ */
+export function partsToBooks(parts) {
+  const cap = BOOK_PAGE_LEN * BOOK_PAGES;
+  const books = [];
+  let cur = "";
+  const flush = () => {
+    if (!cur) return;
+    const pages = [];
+    for (let i = 0; i < cur.length; i += BOOK_PAGE_LEN) pages.push(cur.slice(i, i + BOOK_PAGE_LEN));
+    books.push(pages);
+    cur = "";
+  };
+  for (const p of parts) {
+    if (p.length > cap) throw new Error("part longer than a book");
+    if (cur && cur.length + 1 + p.length > cap) flush();
+    cur = cur ? `${cur} ${p}` : p;
+  }
+  flush();
+  return books;
+}
+
+/** All pages of several books, in order, back to one text. */
+export function bookText(books) {
+  return books.map((pages) => pages.map((p) => p ?? "").join("")).join("");
+}
+
+/** Split one part into lore lines (paper items). */
+export function partToLore(part) {
+  const lines = [];
+  for (let i = 0; i < part.length; i += LORE_LINE_LEN) lines.push(part.slice(i, i + LORE_LINE_LEN));
+  return lines.slice(0, LORE_LINES);
+}
+
+/** Lore lines back to the part text (strips formatting codes a client may add). */
+export function loreToText(lines) {
+  return (lines ?? []).map((l) => String(l).replace(/§./g, "")).join("");
+}
+
+const PART_RE = /^TP1\.([0-9a-z]{5})\.([0-9a-z]{1,4})\.([0-9a-z]{1,4})\.([0-9a-z]{1,7})\.([A-Za-z0-9_-]*)$/;
+
+/**
+ * Find every part in free text (any whitespace / line breaks between them,
+ * parts glued together, formatting codes...).
+ * @returns {{parts: {id:string, i:number, n:number, data:string}[], bad: number}}
+ *   bad = things that look like parts but fail the checksum / format (cut off, mistyped)
+ */
+export function parseParts(text) {
+  const parts = [];
+  let bad = 0;
+  if (typeof text !== "string") return { parts, bad };
+  const clean = text.replace(/§./g, "");
+  for (const token of clean.split(/\s+/)) {
+    if (!token) continue;
+    for (const piece of token.split(/(?=TP1\.)/)) {
+      if (!piece.startsWith("TP1.")) continue;
+      const m = PART_RE.exec(piece);
+      if (!m) {
+        bad++;
+        continue;
+      }
+      const i = parseInt(m[2], 36);
+      const n = parseInt(m[3], 36);
+      const crc = parseInt(m[4], 36);
+      const data = m[5];
+      if (!(i >= 1 && n >= 1 && i <= n) || crc32(data) !== crc) {
+        bad++;
+        continue;
+      }
+      parts.push({ id: m[1], i, n, data });
+    }
+  }
+  return { parts, bad };
+}
+
+/**
+ * Collection of received parts (persisted between form submissions).
+ * @typedef {{id:string, n:number, got:Record<string,string>}} Stage
+ */
+
+/**
+ * Add parsed parts to a stage. A part of a DIFFERENT export replaces the
+ * stage only if `allowSwitch` (the UI asks first).
+ * @param {Stage|undefined} stage
+ * @param {{id:string,i:number,n:number,data:string}[]} parts
+ * @returns {{stage: Stage|undefined, added:number, dup:number, other:string[]}}
+ */
+export function addToStage(stage, parts, allowSwitch = false) {
+  let st = stage ? { id: stage.id, n: stage.n, got: { ...stage.got } } : undefined;
+  let added = 0;
+  let dup = 0;
+  const other = new Set();
+  for (const p of parts) {
+    if (!st || ((st.id !== p.id || st.n !== p.n) && !Object.keys(st.got).length)) st = { id: p.id, n: p.n, got: {} };
+    if (st.id !== p.id || st.n !== p.n) {
+      if (allowSwitch) {
+        st = { id: p.id, n: p.n, got: {} };
+        other.clear();
+      } else {
+        other.add(`${p.id}/${p.n}`);
+        continue;
+      }
+    }
+    const k = String(p.i);
+    if (st.got[k] === p.data) {
+      dup++;
+      continue;
+    }
+    st.got[k] = p.data;
+    added++;
+  }
+  return { stage: st, added, dup, other: [...other] };
+}
+
+/** Part numbers still missing (1-based). */
+export function missingParts(stage) {
+  if (!stage) return [];
+  const out = [];
+  for (let i = 1; i <= stage.n; i++) if (stage.got[String(i)] === undefined) out.push(i);
+  return out;
+}
+
+/** Joined payload if complete, else undefined. */
+export function assemble(stage) {
+  if (!stage || missingParts(stage).length) return undefined;
+  let s = "";
+  for (let i = 1; i <= stage.n; i++) s += stage.got[String(i)];
+  return s;
+}
+
+// -----------------------------------------------------------------------------
+//  Export object
+// -----------------------------------------------------------------------------
+/**
+ * @typedef {object} ExportData
+ * @property {string} f        TRANSFER_FORMAT
+ * @property {number} v        format version
+ * @property {string} app      add-on version that wrote it
+ * @property {number} schema   profile schema at export time
+ * @property {string} at       ISO date/time of the export
+ * @property {string} id       export id (also in every part)
+ * @property {string} [label]  free text the admin typed (e.g. "Main server")
+ * @property {string} [by]     admin who exported
+ * @property {Record<string, any>[]} profiles  stored profiles, exactly as saved
+ * @property {Record<string, number>} playtime player id -> seconds
+ * @property {Record<string, any>} [settings] server settings (reference; only imported on request)
+ * @property {number} sum      crc32 of the body (profiles, playtime, settings)
+ */
+
+function bodyString(profiles, playtime, settings) {
+  return JSON.stringify({ profiles, playtime, settings: settings ?? null });
+}
+
+/**
+ * Build the export object (read-only: copies, never touches the inputs).
+ * @returns {ExportData}
+ */
+export function buildExport({ profiles, playtime, settings, id, app, schema, label = "", by = "", at = new Date().toISOString() }) {
+  const ps = profiles.map((p) => JSON.parse(JSON.stringify(p)));
+  /** @type {Record<string, number>} */
+  const pt = {};
+  for (const [k, v] of Object.entries(playtime ?? {})) if (typeof v === "number" && Number.isFinite(v) && v > 0) pt[k] = Math.floor(v);
+  const st = settings ? JSON.parse(JSON.stringify(settings)) : undefined;
+  return { f: TRANSFER_FORMAT, v: TRANSFER_VERSION, app, schema, at, id, label: String(label).slice(0, 40), by, profiles: ps, playtime: pt, settings: st, sum: crc32(bodyString(ps, pt, st)) };
+}
+
+/** Export object -> compressed payload -> parts. */
+export function encodeExport(exp, partLen) {
+  const payload = lzCompress(JSON.stringify(exp));
+  return { payload, parts: makeParts(payload, exp.id, partLen) };
+}
+
+/**
+ * Payload -> export object (no validation of the content yet).
+ * @returns {{ok:true, data:any} | {ok:false, error:string}}
+ */
+export function decodePayload(payload) {
+  if (typeof payload !== "string" || payload.length > MAX_IMPORT_CHARS) return { ok: false, error: "The code is too large." };
+  const json = lzDecompress(payload);
+  if (json === null || json === "") return { ok: false, error: "The code is damaged (could not be decompressed)." };
+  try {
+    return { ok: true, data: JSON.parse(json) };
+  } catch {
+    return { ok: false, error: "The code is damaged (not valid data)." };
+  }
+}
+
+// -----------------------------------------------------------------------------
+//  Validation
+// -----------------------------------------------------------------------------
+const MAX_ELO = 10000;
+const MAX_COUNT = 10_000_000;
+const ID_RE = /^[A-Za-z0-9_:-]{1,64}$/;
+const COUNTERS = ["kills", "deaths", "wins", "losses", "games", "streak", "bestStreak"];
+const KIT_KEYS = ["k", "d", "w", "l", "g"];
+
+const isCount = (v) => Number.isInteger(v) && v >= 0 && v <= MAX_COUNT;
+const isElo = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_ELO;
+
+/** Clean a player name: no formatting codes / control chars, 1..32 chars. */
+export function cleanName(name) {
+  if (typeof name !== "string") return "";
+  return name
+    .replace(/§./g, "")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim()
+    .slice(0, 32);
+}
+
+/**
+ * Validate + normalise one imported profile. Unknown fields are dropped,
+ * missing counters become 0, anything of the wrong type rejects the profile.
+ * Runs AFTER migrateProfile, so old-schema exports are brought up to date first.
+ * @param {any} raw
+ * @param {{floor:number,start:number}} eloCfg
+ * @returns {{ok:true, profile:Record<string,any>, notes:string[]} | {ok:false, error:string}}
+ */
+export function validateProfile(raw, eloCfg) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, error: "not an object" };
+  const id = typeof raw.id === "string" ? raw.id : typeof raw.id === "number" ? String(raw.id) : "";
+  if (!ID_RE.test(id)) return { ok: false, error: "bad player id" };
+  const name = cleanName(raw.name);
+  if (!name || name === "?") return { ok: false, error: `no name (id ${id})` };
+  if (!isElo(raw.elo)) return { ok: false, error: `${name}: Elo is not a number between 0 and ${MAX_ELO}` };
+  const notes = [];
+  const p = { id, name, elo: Math.round(Math.max(eloCfg.floor, raw.elo)) };
+  p.peak = isElo(raw.peak) ? Math.round(Math.max(raw.peak, p.elo)) : p.elo;
+  for (const k of COUNTERS) {
+    const v = raw[k];
+    if (v === undefined || v === null) p[k] = 0;
+    else if (isCount(v)) p[k] = v;
+    else return { ok: false, error: `${name}: ${k} is not a whole number >= 0` };
+  }
+  p.bestStreak = Math.max(p.bestStreak, p.streak);
+  p.kits = {};
+  if (raw.kits !== undefined) {
+    if (!raw.kits || typeof raw.kits !== "object" || Array.isArray(raw.kits)) return { ok: false, error: `${name}: kit stats are damaged` };
+    for (const [kid, ks] of Object.entries(raw.kits)) {
+      if (!/^[a-z0-9_]{1,32}$/.test(kid) || !ks || typeof ks !== "object" || !isElo(ks.e) || !KIT_KEYS.every((k) => ks[k] === undefined || isCount(ks[k]))) {
+        notes.push(`${name}: dropped damaged kit entry '${String(kid).slice(0, 20)}'`);
+        continue;
+      }
+      p.kits[kid] = { e: Math.round(ks.e), k: ks.k ?? 0, d: ks.d ?? 0, w: ks.w ?? 0, l: ks.l ?? 0, g: ks.g ?? 0 };
+    }
+  }
+  const st = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
+  p.settings = { hints: typeof st.hints === "boolean" ? st.hints : true, hud: typeof st.hud === "boolean" ? st.hud : true };
+  if (typeof st.animal === "string" && /^[a-z0-9_]{1,32}$/.test(st.animal)) p.settings.animal = st.animal;
+  if (isCount(raw.combatLogs)) p.combatLogs = raw.combatLogs;
+  if (Array.isArray(raw.clTimes)) p.clTimes = raw.clTimes.filter((t) => typeof t === "number" && Number.isFinite(t)).slice(-20);
+  if (raw.practice && typeof raw.practice === "object") {
+    const pr = raw.practice;
+    const best = {};
+    if (pr.best && typeof pr.best === "object") for (const [k, v] of Object.entries(pr.best)) if (/^[a-z0-9_]{1,32}$/.test(k) && typeof v === "number" && Number.isFinite(v) && v >= 0) best[k] = v;
+    p.practice = { w: isCount(pr.w) ? pr.w : 0, l: isCount(pr.l) ? pr.l : 0, boss: isCount(pr.boss) ? pr.boss : 0, best };
+  }
+  if (Number.isInteger(raw.bestRank) && raw.bestRank >= 0 && raw.bestRank <= 20) p.bestRank = raw.bestRank;
+  p.schema = Number.isInteger(raw.schema) ? raw.schema : 2;
+  p.placed = typeof raw.placed === "boolean" ? raw.placed : true;
+  for (const k of ["seenV21", "seenV22", "seenV23"]) if (raw[k] === true) p[k] = true;
+  if (typeof raw.legacyStartElo === "number") p.legacyStartElo = raw.legacyStartElo;
+  if (typeof raw.migratedFrom === "string") p.migratedFrom = raw.migratedFrom.slice(0, 16);
+  return { ok: true, profile: p, notes };
+}
+
+const SETTINGS_SPEC = {
+  ffaEnabled: "boolean",
+  duelsEnabled: "boolean",
+  practiceEnabled: "boolean",
+  practiceDifficulty: "string",
+  practiceDamagePct: "number",
+  practiceHealthPct: "number",
+  boxingHits: "number",
+  eventsEnabled: "boolean",
+};
+
+/** Only known server settings with the right type survive. */
+export function cleanSettings(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, t] of Object.entries(SETTINGS_SPEC)) {
+    const v = raw[k];
+    if (typeof v !== t) continue;
+    if (t === "number" && !(Number.isFinite(v) && v >= 0 && v <= 1000)) continue;
+    if (t === "string" && !/^[a-z0-9_]{1,24}$/.test(v)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/**
+ * Validate a decoded export. Profiles are migrated (old schemas) with
+ * `migrate`, then validated one by one: a damaged profile is skipped and
+ * reported, it never blocks the rest.
+ * @param {any} data
+ * @param {{migrate:(raw:any)=>any, eloCfg:{floor:number,start:number}}} env
+ */
+export function validateExport(data, env) {
+  const errors = [];
+  const warnings = [];
+  if (!data || typeof data !== "object" || data.f !== TRANSFER_FORMAT) return { ok: false, errors: ["This is not a TierPvP export."], warnings };
+  if (!Number.isInteger(data.v) || data.v < 1) return { ok: false, errors: ["Unknown export format version."], warnings };
+  if (data.v > TRANSFER_VERSION) return { ok: false, errors: [`This export was made by a newer TierPvP (format v${data.v}, app ${String(data.app ?? "?")}). Update this world's add-on first.`], warnings };
+  if (!Array.isArray(data.profiles)) return { ok: false, errors: ["The export has no player list."], warnings };
+  const pt = data.playtime && typeof data.playtime === "object" ? data.playtime : {};
+  if (typeof data.sum === "number" && crc32(bodyString(data.profiles, pt, data.settings)) !== data.sum) return { ok: false, errors: ["The export's checksum does not match (the data was changed or damaged)."], warnings };
+  if (typeof data.sum !== "number") warnings.push("The export has no checksum.");
+  const profiles = [];
+  let invalid = 0;
+  for (const raw of data.profiles) {
+    let migrated = raw;
+    try {
+      migrated = env.migrate(raw);
+    } catch {}
+    const r = validateProfile(migrated, env.eloCfg);
+    if (!r.ok) {
+      invalid++;
+      if (warnings.length < 40) warnings.push(`Skipped a damaged profile: ${/** @type {any} */ (r).error}`);
+      continue;
+    }
+    for (const n of r.notes) if (warnings.length < 40) warnings.push(n);
+    profiles.push(r.profile);
+  }
+  // Duplicates inside the export (same id or same name): keep the most played.
+  const byKey = new Map();
+  let dups = 0;
+  for (const p of profiles) {
+    const keys = [`id:${p.id}`, `n:${p.name.toLowerCase()}`];
+    const prev = keys.map((k) => byKey.get(k)).find(Boolean);
+    if (prev) {
+      dups++;
+      const better = p.games > prev.games || (p.games === prev.games && p.elo > prev.elo) ? p : prev;
+      for (const k of [`id:${prev.id}`, `n:${prev.name.toLowerCase()}`, ...keys]) byKey.set(k, better);
+      continue;
+    }
+    for (const k of keys) byKey.set(k, p);
+  }
+  const unique = [...new Set(byKey.values())];
+  if (dups) warnings.push(`${dups} duplicate entr${dups === 1 ? "y" : "ies"} inside the export merged (kept the most played).`);
+  const playtime = {};
+  for (const [k, v] of Object.entries(pt)) if (ID_RE.test(k) && typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1e9) playtime[k] = Math.floor(v);
+  return {
+    ok: true,
+    errors,
+    warnings,
+    invalid,
+    export: { id: String(data.id ?? "?????"), v: data.v, app: String(data.app ?? "?"), at: String(data.at ?? ""), label: cleanName(data.label ?? ""), by: cleanName(data.by ?? ""), profiles: unique, playtime, settings: cleanSettings(data.settings) },
+  };
+}
+
+// -----------------------------------------------------------------------------
+//  Import planning (what will happen - shown in the preview, then applied)
+// -----------------------------------------------------------------------------
+const STAT_FIELDS = ["elo", "peak", "kills", "deaths", "wins", "losses", "games", "streak", "bestStreak"];
+
+/** Same competitive data? (settings / flags don't count) */
+export function sameStats(a, b) {
+  if (!a || !b) return false;
+  for (const k of STAT_FIELDS) if ((a[k] ?? 0) !== (b[k] ?? 0)) return false;
+  const ka = a.kits ?? {};
+  const kb = b.kits ?? {};
+  const ids = new Set([...Object.keys(ka), ...Object.keys(kb)]);
+  for (const id of ids) {
+    const x = ka[id];
+    const y = kb[id];
+    if (!x || !y) {
+      const z = x ?? y;
+      if (z && (z.g || z.k || z.d || z.w || z.l)) return false;
+      continue;
+    }
+    for (const k of ["e", "k", "d", "w", "l", "g"]) if ((x[k] ?? 0) !== (y[k] ?? 0)) return false;
+  }
+  return true;
+}
+
+/** A profile that never took part in anything (joined, never fought). */
+export function isEmptyProfile(p, eloCfg) {
+  if (!p) return true;
+  const kitsPlayed = Object.values(p.kits ?? {}).some((k) => k && (k.g || k.k || k.d || k.w || k.l));
+  return !p.games && !p.kills && !p.deaths && !p.wins && !p.losses && !kitsPlayed && (p.elo === eloCfg.start || p.elo === undefined);
+}
+
+/**
+ * @typedef {"skip"|"replace"|"higher"} ConflictPolicy
+ *   skip    keep the destination's data for players who exist on both sides (default, safest)
+ *   replace use the imported data for them
+ *   higher  use whichever side has the higher overall Elo
+ *
+ * @typedef {object} PlanItem
+ * @property {"new"|"fill"|"same"|"keep"|"replace"} action
+ *   new     player unknown here -> created
+ *   fill    known here but never played (empty profile) -> filled with the imported stats
+ *   same    already identical (imported before) -> nothing to do
+ *   keep    conflict, destination kept (policy)
+ *   replace conflict, imported data written
+ * @property {Record<string,any>} incoming   validated imported profile
+ * @property {Record<string,any>} [existing] destination profile it matched
+ * @property {"id"|"name"} [matchedBy]
+ * @property {string} targetId     destination storage id that will be written / kept
+ * @property {number} [playtimeFrom] current destination seconds
+ * @property {number} [playtimeTo]   seconds after the import (max of both, never lowered)
+ */
+
+/**
+ * Work out what an import would do. Pure; never mutates its inputs.
+ * Repeat-safe by construction: nothing is ever ADDED to existing numbers -
+ * profiles are either kept or replaced as a whole, and playtime is the
+ * larger of both sides. Importing the same export twice changes nothing
+ * the second time.
+ * @param {ReturnType<typeof validateExport>["export"]} exp
+ * @param {{profiles: Record<string,any>[], playtime: Record<string,number>}} dest
+ * @param {{policy?: ConflictPolicy, eloCfg:{start:number}}} opts
+ */
+export function planImport(exp, dest, opts) {
+  const policy = opts.policy ?? "skip";
+  // Player ids are per world (the first player of many worlds is
+  // "-4294967295"), so players are matched by NAME. An id match only counts
+  // when the stored name agrees (or is unknown).
+  const byId = new Map(dest.profiles.map((p) => [p.id, p]));
+  const byName = new Map();
+  for (const p of dest.profiles) {
+    const n = String(p.name ?? "").toLowerCase();
+    if (n && n !== "?" && !byName.has(n)) byName.set(n, p);
+  }
+  const taken = new Set(dest.profiles.map((p) => p.id));
+  /** @type {PlanItem[]} */
+  const items = [];
+  const usedTargets = new Set();
+  let seq = 0;
+  for (const inc of exp.profiles) {
+    let existing = byName.get(inc.name.toLowerCase());
+    /** @type {"id"|"name"|undefined} */
+    let matchedBy = existing ? "name" : undefined;
+    if (!existing) {
+      const sameId = byId.get(inc.id);
+      if (sameId && (!sameId.name || sameId.name === "?")) {
+        existing = sameId;
+        matchedBy = "id";
+      }
+    }
+    let targetId;
+    if (existing) targetId = existing.id;
+    else {
+      do targetId = `imp-${exp.id}-${(seq++).toString(36)}`;
+      while (taken.has(targetId));
+      taken.add(targetId);
+    }
+    if (usedTargets.has(targetId)) continue; // two imported entries resolved to one destination player
+    usedTargets.add(targetId);
+    /** @type {PlanItem["action"]} */
+    let action;
+    if (!existing) action = "new";
+    else if (sameStats(existing, inc)) action = "same";
+    else if (isEmptyProfile(existing, opts.eloCfg)) action = "fill";
+    else if (policy === "replace") action = "replace";
+    else if (policy === "higher") action = inc.elo > (existing.elo ?? 0) ? "replace" : "keep";
+    else action = "keep";
+    const ptFrom = Math.floor(dest.playtime[targetId] ?? 0);
+    const ptIn = Math.floor(exp.playtime[inc.id] ?? 0);
+    items.push({ action, incoming: inc, existing, matchedBy, targetId, playtimeFrom: ptFrom, playtimeTo: Math.max(ptFrom, ptIn) });
+  }
+  const count = (a) => items.filter((i) => i.action === a).length;
+  return {
+    items,
+    counts: { new: count("new"), fill: count("fill"), same: count("same"), keep: count("keep"), replace: count("replace"), playtime: items.filter((i) => (i.playtimeTo ?? 0) > (i.playtimeFrom ?? 0)).length },
+    policy,
+  };
+}
+
+/**
+ * The profile object to store for one plan item (undefined = leave as is).
+ * Keeps the destination's storage id and current name for matched players,
+ * marks brand-new players so they are linked by name when they first join
+ * this world (their player id here may differ from the source world).
+ */
+export function profileToWrite(item, exportId, at) {
+  if (item.action === "same" || item.action === "keep") return undefined;
+  const p = JSON.parse(JSON.stringify(item.incoming));
+  p.id = item.targetId;
+  if (item.existing) {
+    if (item.existing.name && item.existing.name !== "?") p.name = item.existing.name;
+    // Destination keeps its own once-only flags (welcome notes, celebrated titles).
+    for (const k of ["seenV21", "seenV22", "seenV23"]) if (item.existing[k]) p[k] = true;
+    if (typeof item.existing.bestRank === "number") p.bestRank = Math.max(item.existing.bestRank, p.bestRank ?? 0);
+    p.imp = { x: exportId, t: at };
+  } else {
+    p.imp = { x: exportId, t: at, link: true };
+  }
+  return p;
+}
+
+/** Should a player joining with (id, name) take over this imported profile? */
+export function shouldLink(profile, joiningId, joiningName) {
+  return !!profile && profile.imp?.link === true && profile.id !== joiningId && typeof profile.name === "string" && profile.name.toLowerCase() === String(joiningName).toLowerCase();
+}

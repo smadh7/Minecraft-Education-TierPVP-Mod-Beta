@@ -79,7 +79,7 @@ ok(`${KITS.length} kits + ${ALL_KITS.length - KITS.length} special kits + ${ANIM
 const scriptsDir = join(root, "packs", "TierPVP_BP", "scripts");
 const files = readdirSync(scriptsDir).filter((f) => f.endsWith(".js"));
 let blockRefs = 0;
-for (const f of ["maps.js", "lobbymap.js", "protection.js"]) {
+for (const f of ["maps.js", "lobbymap.js", "protection.js", "eventlogic.js"]) {
   const src = readFileSync(join(scriptsDir, f), "utf8");
   for (const m of src.matchAll(/(getComponent\()?"minecraft:([a-z_]+)"/g)) {
     if (m[1]) continue; // component ids, not blocks
@@ -93,6 +93,19 @@ for (const f of ["maps.js", "lobbymap.js", "protection.js"]) {
   for (const col of ["red", "orange", "magenta", "purple", "light_blue", "cyan", "lime", "green", "yellow", "white"]) if (!blocks.has(`minecraft:${col}_concrete`)) err(`unknown block ${col}_concrete`);
 }
 ok(`${blockRefs} block references valid`);
+
+// ---- V2.3 event items / mobs ---------------------------------------------------
+{
+  const src = readFileSync(join(scriptsDir, "events.js"), "utf8");
+  let n = 0;
+  for (const m of src.matchAll(/(?:eventItem|cosmicArmor)\("(minecraft:[a-z_]+)"/g)) {
+    n++;
+    if (!items.has(m[1])) err(`events.js: unknown item ${m[1]}`);
+  }
+  for (const m of src.matchAll(/fillBlocks\([^)]*?"(minecraft:[a-z_]+)"/g)) if (!blocks.has(m[1])) err(`events.js: unknown block ${m[1]}`);
+  if (n < 8) err(`events.js: expected the event items to be checked (found ${n})`);
+  ok(`${n} event items valid`);
+}
 
 // ---- lobby items ------------------------------------------------------------
 const kitapply = readFileSync(join(scriptsDir, "kitapply.js"), "utf8");

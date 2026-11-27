@@ -6,7 +6,7 @@
 // =============================================================================
 import { world, system } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { allProfiles, findProfileByName } from "./data.js";
+import { allProfiles, findProfileByName, onProfileLinked } from "./data.js";
 import { fmtDuration } from "./format.js";
 
 const KEY = (id) => `${CONFIG.ns}:t:${id}`;
@@ -84,6 +84,39 @@ export function setPlaytime(id, seconds) {
   dirty.add(id);
   flush(id);
 }
+
+/** Remove a player's stored playtime (only used to undo an import that created the profile). */
+export function clearPlaytime(id) {
+  totals.delete(id);
+  dirty.delete(id);
+  try {
+    world.setDynamicProperty(KEY(id), undefined);
+  } catch {}
+}
+
+/** Raw stored seconds (V2.3 export/import; does not touch the live counter). */
+export function storedPlaytime(id) {
+  if (totals.has(id)) return Math.floor(totals.get(id) ?? 0);
+  try {
+    const raw = world.getDynamicProperty(KEY(id));
+    return typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+// V2.3: an imported profile was linked to the joining player's real id ->
+// carry the imported playtime over (the larger value wins, never lowered).
+onProfileLinked((oldId, newId) => {
+  const moved = storedPlaytime(oldId);
+  totals.set(newId, Math.max(load(newId), moved));
+  dirty.add(newId);
+  flush(newId);
+  totals.delete(oldId);
+  try {
+    world.setDynamicProperty(KEY(oldId), undefined);
+  } catch {}
+});
 
 export function flushAll() {
   for (const id of [...dirty]) flush(id);

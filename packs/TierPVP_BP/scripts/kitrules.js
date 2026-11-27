@@ -25,6 +25,7 @@ import { getKit, animalById } from "./kits.js";
 import { arenaById, innerBounds, onArenaRebuild, arenaPlan } from "./arenas.js";
 import { blueprintRegion, specId, sameBlockFamily, padBox, inBox, growBox } from "./blueprint.js";
 import { onArenaExit } from "./hooks.js";
+import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
 import { key, now, dim, isValid, playerById } from "./util.js";
 import { elytraDurabilityLeft } from "./kitapply.js";
 
@@ -246,6 +247,7 @@ export function trapperMayEdit(player, loc, typeId) {
   const arena = arenaById(s.arenaId ?? "");
   if (!arena) return false;
   if (typeId === "minecraft:barrier" || typeId === "minecraft:bedrock") return false;
+  if (eventProtects(loc, arena.id)) return false; // V2.3: the NUKE bunker
   const b = innerBounds(arena);
   if (loc.x < b.min.x || loc.x > b.max.x || loc.z < b.min.z || loc.z > b.max.z) return false;
   if (loc.y < arena.floorY - K.trapperDigDepth || loc.y > b.max.y - 1) return false;
@@ -405,7 +407,8 @@ function* repairJob(r, done) {
 
 function pumpRepairs() {
   if (repairRunning || repairQueue.length === 0 || system.currentTick < repairRetryTick) return;
-  const r = repairQueue[0];
+  const r = repairQueue.find((j) => !eventHoldsLiquids(j.a)); // V2.3: wait for FLOOR IS LAVA to end
+  if (!r) return;
   repairRunning = true;
   let reported = false;
   const finish = (finished, count) => {
@@ -626,6 +629,9 @@ export function keepLiquid(loc, source, typeId, liveAt, live) {
 function cleanLiquids(r) {
   const arena = arenaById(r.a);
   if (!arena || arena.building) return !arena;
+  // V2.3 FLOOR IS LAVA: the event owns the arena's lava until it drains it.
+  // Not done yet -> the job stays queued and runs right after the event.
+  if (eventHoldsLiquids(r.a)) return false;
   const d = dim();
   const corners = [r.min, r.max, { x: r.min.x, y: r.min.y, z: r.max.z }, { x: r.max.x, y: r.min.y, z: r.min.z }];
   if (!corners.every((c) => d.isChunkLoaded(c))) return false;
@@ -724,6 +730,17 @@ export function trackTrapperBucket(ownerId, arenaId, c) {
   };
   system.run(check);
   system.runTimeout(check, 4);
+}
+
+/**
+ * V2.3 (FLOOR IS LAVA cleanup): journal cells in this arena that a LIVING
+ * Trapper owns, so the event can put their liquids back after draining.
+ * @returns {{x:number,y:number,z:number}[]}
+ */
+export function liveTrapperCells(arenaId) {
+  const out = [];
+  for (const j of journal.values()) if (j.a === arenaId && j.o.length > 0 && (j.l === undefined || j.o.includes(j.l))) out.push({ x: j.x, y: j.y, z: j.z });
+  return out;
 }
 
 /** The arena is being rebuilt from scratch: the journal for it is moot. */

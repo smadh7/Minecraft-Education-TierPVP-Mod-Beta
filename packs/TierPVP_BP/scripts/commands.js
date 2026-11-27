@@ -16,7 +16,7 @@ import { sendRequest, acceptRequest, denyRequest, joinQueue, leaveQueue, forfeit
 import { duelMenu, ffaMenu, challengeMenu, showProfileOf, profileMenu, tierLadderForm, pickKit, practiceMenu } from "./ui.js";
 import { leavePractice } from "./practice.js";
 import { toggleAfk, leaveAfk } from "./afk.js";
-import { adminPanel, canAdmin, pickProfile, confirmEloEdit, confirmReset } from "./admin.js";
+import { adminPanel, canAdmin, pickProfile, confirmEloEdit, confirmReset, eventsMenu } from "./admin.js";
 import { playtimeSeconds, playtimeOfName } from "./playtime.js";
 import { fmtDurationLong } from "./format.js";
 import { displayBadge } from "./titles.js";
@@ -24,6 +24,7 @@ import { profileOf, save, topByElo, topByKit } from "./data.js";
 import { tierOf, kitTierOf, tierBadge } from "./tiers.js";
 import { setupWorld } from "./setup.js";
 import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
+import { exportMenu, importMenu } from "./transferui.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -224,6 +225,30 @@ export function registerCommands(reg) {
       if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can reset stats.");
       const id = await pickProfile(player, name);
       if (id) await confirmReset(player, id);
+    })
+  );
+
+  reg.registerCommand(
+    def("event", "[Admin] Minigame events: switch on/off, start or stop one."),
+    playerCmd(async (player) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can control events.");
+      await eventsMenu(player);
+    })
+  );
+
+  // V2.3 portable save transfer (MADHUP only, checked server-side).
+  reg.registerCommand(
+    def("export", "[Admin] Export all TierPvP player data as a portable code (books / copy boxes). Changes nothing.", { opt: [P("label", CustomCommandParamType.String)] }),
+    playerCmd(async (player, label) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can export TierPvP data.");
+      await exportMenu(player, typeof label === "string" ? label : "");
+    })
+  );
+  reg.registerCommand(
+    def("import", "[Admin] Import TierPvP player data exported from another world (preview + confirmation, backup first)."),
+    playerCmd(async (player) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can import TierPvP data.");
+      await importMenu(player);
     })
   );
 

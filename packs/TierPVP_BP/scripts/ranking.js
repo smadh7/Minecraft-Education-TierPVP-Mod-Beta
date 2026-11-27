@@ -140,3 +140,61 @@ export function recordUnratedDeath(playerId, playerName, kitId) {
   save(p);
   requestLeaderboardRefresh();
 }
+
+/**
+ * V2.3 event reward / penalty: a flat change of the overall Elo (Warden
+ * kill, bounty, cosmic completion, ELO NUKE). Never below the floor. A player
+ * still in placement has their Elo frozen, so nothing changes for them.
+ * @returns {{applied:number, before:number, after:number, placed:boolean}}
+ */
+export function adjustElo(playerId, playerName, delta, note = "") {
+  const P = getProfile(playerId, playerName);
+  const before = P.elo;
+  if (!isPlaced(P)) return { applied: 0, before, after: before, placed: false };
+  const oldTier = tierOf(P);
+  P.elo = Math.max(CONFIG.elo.floor, Math.round(P.elo + delta));
+  P.peak = Math.max(P.peak, P.elo);
+  save(P);
+  const p = playerById(playerId);
+  if (p) {
+    updateNameTag(p);
+    eloToast(p, before, P.elo, note);
+  }
+  onTierChange(p, P.name, oldTier, tierOf(P));
+  requestLeaderboardRefresh();
+  return { applied: P.elo - before, before, after: P.elo, placed: true };
+}
+
+/**
+ * V2.3: share of a normal FFA kill for someone who did not land the last hit
+ * (the top damage dealer on the Cosmic player). Only the gain is applied -
+ * the victim's loss was already counted by the real kill - and no kill /
+ * game is added to the stats.
+ * @returns {number} Elo gained
+ */
+export function bonusWin({ winnerId, winnerName, loserId, loserName, kitId, scale, note = "" }) {
+  const W = getProfile(winnerId, winnerName);
+  const L = getProfile(loserId, loserName);
+  if (!isPlaced(W)) return 0;
+  const farm = farmFactor(priorPairCount(winnerId, loserId, "ffa"), CONFIG.antiFarm.ffaFactors);
+  const ws = scale * (isPlaced(L) ? 1 : CONFIG.elo.placementOpponentScale);
+  const oldTier = tierOf(W);
+  const before = W.elo;
+  const res = computeElo({ winnerElo: W.elo, loserElo: L.elo, winnerGames: W.games, loserGames: L.games, mode: "ffa", farm, winnerScale: ws, loserScale: 0 });
+  W.elo = res.newWinner;
+  W.peak = Math.max(W.peak, W.elo);
+  if (kitId) {
+    const wk = kitStats(W, kitId);
+    const lk = kitStats(L, kitId);
+    wk.e = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode: "ffa", farm, winnerScale: ws, loserScale: 0 }).newWinner;
+  }
+  save(W);
+  const p = playerById(winnerId);
+  if (p) {
+    updateNameTag(p);
+    eloToast(p, before, W.elo, note);
+  }
+  onTierChange(p, W.name, oldTier, tierOf(W));
+  requestLeaderboardRefresh();
+  return W.elo - before;
+}

@@ -4,6 +4,7 @@
 //  light ambient particles, and the personal stats line in the action bar.
 // =============================================================================
 import { world, system } from "@minecraft/server";
+import { tagLineOf } from "./eventhooks.js";
 import { CONFIG } from "./config.js";
 import { dim, teleport, isValid, actionbar, kd } from "./util.js";
 import { session } from "./state.js";
@@ -62,7 +63,10 @@ export function updateNameTag(player) {
   if (!isValid(player)) return;
   const p = profileOf(player);
   try {
-    const tag = overheadTag(player.name, tierOf(p), rainbowPhase);
+    const base = overheadTag(player.name, tierOf(p), rainbowPhase);
+    // V2.3: minigame events add a line above the name (bounty, cosmic...).
+    const extra = tagLineOf(player.id);
+    const tag = extra ? `${extra}\n${base}` : base;
     if (player.nameTag !== tag) player.nameTag = tag;
   } catch {}
   syncScores(player);

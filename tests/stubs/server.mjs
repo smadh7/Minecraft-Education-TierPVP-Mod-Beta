@@ -19,3 +19,4 @@ export class ItemStack {}
 export const EnchantmentTypes = { get: () => undefined };
 export const WeatherType = { Clear: "Clear" };
 export const EasingType = new Proxy({}, { get: (_t, p) => String(p) });
+export const StructureSaveMode = { World: "World", Memory: "Memory" };

@@ -16,6 +16,7 @@ import { tierOf } from "./tiers.js";
 import { displayBadge } from "./titles.js";
 import { settings } from "./settings.js";
 import { fireArenaExit } from "./hooks.js";
+import { eventKillRule } from "./eventhooks.js";
 
 export function ffaPlayers(arenaId) {
   return world.getAllPlayers().filter((p) => {
@@ -89,11 +90,13 @@ export function onFfaDeath(victim, killer) {
   const vs = session(victim);
   const kitId = vs.kitId ?? "sword";
   const ks = killer ? session(killer) : undefined;
-  if (killer && ks && ks.mode === "ffa" && ks.arenaId === vs.arenaId) {
-    const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId });
+  // V2.3: minigame events can scale (or cancel) the Elo of this kill.
+  const rule = eventKillRule(victim, killer) ?? {};
+  if (killer && ks && ks.mode === "ffa" && ks.arenaId === vs.arenaId && !rule.unrated) {
+    const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "" });
     const kt = displayBadge(killer.name, tierOf(profileOf(killer)));
     const vt = displayBadge(victim.name, tierOf(profileOf(victim)));
-    const farmNote = r.farm < 1 ? " §8(repeat kill)" : "";
+    const farmNote = (r.farm < 1 ? " §8(repeat kill)" : "") + (rule.note ? ` §8(${rule.note}§8)` : "");
     for (const p of ffaPlayers(vs.arenaId)) {
       p.sendMessage(`§c${victim.name} ${vt} §7was killed by §a${killer.name} ${kt} §8[${fmtDelta(r.gain)}§8/${fmtDelta(-r.loss)}§8]${farmNote}`);
     }
@@ -108,9 +111,18 @@ export function onFfaDeath(victim, killer) {
       // (the Elo toast from ranking.js already shows +Elo; add the refill note)
       killer.sendMessage(`§8» §fKit refilled §7(${fmtDelta(r.gain)} Elo)`);
     }
+    rule.after?.(r);
   } else {
     recordUnratedDeath(victim.id, victim.name, kitId);
-    msg(victim, "§7You died. §8(no Elo change)");
+    if (killer && rule.unrated && ks?.mode === "ffa" && ks.arenaId === vs.arenaId) {
+      for (const p of ffaPlayers(vs.arenaId)) p.sendMessage(`§c${victim.name} §7was killed by §a${killer.name} §8(${rule.note ?? "event"}§8: no Elo)`);
+      if (isValid(killer) && !rule.noRefill) {
+        applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: true });
+        heal(killer);
+      }
+    }
+    msg(victim, rule.unrated ? `§7You died. §8(${rule.note ?? "event"}§8: no Elo change)` : "§7You died. §8(no Elo change)");
+    rule.after?.();
   }
 }
 

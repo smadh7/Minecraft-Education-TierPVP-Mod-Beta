@@ -35,6 +35,8 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {boolean} [placed]     finished placement (V2.1)
  * @property {boolean} [seenV21]    saw the V2.1 welcome note
  * @property {boolean} [seenV22]    saw the V2.2 welcome note
+ * @property {boolean} [seenV23]    saw the V2.3 welcome note
+ * @property {{x:string,t:string,created?:boolean,link?:boolean}} [imp]  V2.3: written by /import (x = export id; link = waiting to be linked to the player by name)
  */
 
 /** @type {Map<string, Profile>} */
@@ -187,10 +189,50 @@ export function restoreBackup(label) {
   return list.length;
 }
 
+/** Called as (oldId, newId) when an imported profile is linked to a joining player. */
+const linkListeners = [];
+export function onProfileLinked(fn) {
+  linkListeners.push(fn);
+}
+
+/**
+ * V2.3: a player joins this world for the first time and a profile with the
+ * same name was imported from another world (player ids differ per world):
+ * move it to the real id so the player keeps their stats.
+ * @returns {Profile|undefined}
+ */
+function linkImported(id, name) {
+  if (!name) return undefined;
+  const n = name.toLowerCase();
+  for (const p of cache.values()) {
+    if (p.id === id || p.imp?.link !== true || String(p.name).toLowerCase() !== n) continue;
+    const oldId = p.id;
+    try {
+      world.setDynamicProperty(KEY_PREFIX + oldId, undefined);
+    } catch {}
+    cache.delete(oldId);
+    p.id = id;
+    p.name = name;
+    p.imp = { ...p.imp, link: false };
+    cache.set(id, p);
+    save(p);
+    for (const fn of linkListeners) {
+      try {
+        fn(oldId, id);
+      } catch (e) {
+        console.warn(`[TierPvP] link listener: ${e}`);
+      }
+    }
+    console.log(`[TierPvP] linked imported profile of ${name} (${oldId} -> ${id})`);
+    return p;
+  }
+  return undefined;
+}
+
 /** @returns {Profile} */
 export function getProfile(id, name = undefined) {
   loadAll();
-  let p = cache.get(id);
+  let p = cache.get(id) ?? linkImported(id, name);
   if (!p) {
     p = blank(id, name ?? "?");
     cache.set(id, p);
@@ -271,6 +313,29 @@ export function resetProfile(p) {
   cache.set(p.id, fresh);
   save(fresh);
   return fresh;
+}
+
+/**
+ * V2.3 import: store a complete, already validated profile (creates or
+ * replaces). Missing fields get today's defaults.
+ * @param {Record<string, any>} data
+ */
+export function importProfile(data) {
+  loadAll();
+  const p = Object.assign(blank(data.id, data.name), data);
+  applyV22Defaults(p);
+  cache.set(p.id, p);
+  save(p);
+  return p;
+}
+
+/** V2.3 import undo: remove a profile that an import created. */
+export function deleteProfile(id) {
+  loadAll();
+  cache.delete(id);
+  try {
+    world.setDynamicProperty(KEY_PREFIX + id, undefined);
+  } catch {}
 }
 
 export function knownKitIds() {

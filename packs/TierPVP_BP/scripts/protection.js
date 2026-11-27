@@ -26,6 +26,7 @@ import { lobbyActionFor } from "./kitapply.js";
 import { openLobbyMenu, showProfileOf } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
+import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
 
 /** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?} */
 const placed = new Map();
@@ -74,6 +75,12 @@ world.afterEvents.playerPlaceBlock.subscribe((ev) => {
   const arena = arenaAt(b.location);
   if (!arena) return;
   const k = key(b.x, b.y, b.z);
+  // V2.3: the NUKE bunker area is restored from a snapshot afterwards; a
+  // block placed there would later decay into a hole in the map.
+  if (eventProtects(b.location, arena.id) && !canBuildHere(ev.player)) {
+    system.run(() => dim().setBlockType(b.location, "minecraft:air"));
+    return;
+  }
   if (isTrapper(ev.player) && session(ev.player).arenaId === arena.id) {
     // Trapper blocks last until the Trapper's life ends (then restored).
     if (trapperMayEdit(ev.player, b.location, b.typeId)) journalChange(ev.player.id, arena.id, b.location, undefined);
@@ -101,6 +108,10 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
     }
     const target = bucketTarget(ev.block, ev.blockFace);
     if (!target) return;
+    if (eventProtects(target, arena.id)) {
+      ev.cancel = true;
+      return;
+    }
     const ib = innerBounds(arena);
     if (target.x < ib.min.x || target.x > ib.max.x || target.z < ib.min.z || target.z > ib.max.z || target.y > ib.max.y - 1) {
       ev.cancel = true;
@@ -219,6 +230,7 @@ system.runInterval(() => {
   const d = dim();
   for (const arena of FFA_ARENAS) {
     if (ffaPlayers(arena.id).length === 0) continue;
+    if (eventHoldsLiquids(arena.id)) continue; // V2.3 FLOOR IS LAVA (drained by the event itself)
     const b = arenaBounds(arena);
     try {
       const ib = innerBounds(arena);

@@ -28,6 +28,9 @@ import { MAP_IDS } from "./maps.js";
 import { setupWorld, setupRunning } from "./setup.js";
 import { anyBuilding, ALL_ARENAS, AFK_ARENA, verifyArena } from "./arenas.js";
 import { sendToLobby, updateNameTag, requestLeaderboardRefresh, refreshLeaderboardsNow } from "./lobby.js";
+import { exportMenu, importMenu } from "./transferui.js";
+import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.js";
+import { EVENT_KINDS, EVENT_NAMES } from "./eventlogic.js";
 
 const startedMs = Date.now();
 
@@ -67,7 +70,8 @@ export async function adminPanel(player) {
     .button("§0Server stats", "textures/items/clock_item")
     .button(`§0Build mode: ${player.hasTag("tpvp_admin") ? "§2ON" : "§4OFF"}\n§8Bypass spawn protection`, "textures/items/brick")
     .button("§0Data & barriers\n§8Backups, restore, verify arena walls", "textures/items/book_writable")
-    .button("§0Edit Elo\n§8Any player, online or offline", "textures/items/emerald");
+    .button("§0Edit Elo\n§8Any player, online or offline", "textures/items/emerald")
+    .button(`§0Events ${onOff(st.eventsEnabled)}\n§8FFA minigame events: start / stop`, "textures/items/fireworks");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -91,6 +95,8 @@ export async function adminPanel(player) {
       return dataMenu(player);
     case 9:
       return eloSearch(player);
+    case 10:
+      return eventsMenu(player);
   }
 }
 
@@ -549,6 +555,7 @@ const BACKUPS = [
   { label: "pre_v2_2", name: "Before V2.2 update", auto: true },
   { label: "manual", name: "Manual backup" },
   { label: "before_restore", name: "Before last restore", auto: true },
+  { label: "before_import", name: "Before last import", auto: true },
 ];
 
 function backupLine(b) {
@@ -572,6 +579,8 @@ async function dataMenu(player) {
     .button("§0Back up now\n§8Overwrites the manual backup", "textures/items/book_writable")
     .button("§cRestore a backup...\n§8Current data is backed up first", "textures/items/book_enchanted")
     .button("§0Verify arena barriers\n§8Finds & patches any hole, no rebuild", "textures/blocks/barrier")
+    .button("§0Export to another world\n§8Same as /export, changes nothing", "textures/items/book_written")
+    .button("§0Import from another world\n§8Same as /import, preview first", "textures/items/book_enchanted")
     .button("§0Back");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
@@ -608,6 +617,50 @@ async function dataMenu(player) {
     }
     msg(player, bad ? `§c${bad} arena(s) could not be fully verified (unloaded?). Run it again or rebuild.` : `§aAll ${list.length} arena barrier boxes are sealed.`);
     return;
+  }
+  if (res.selection === 3) return exportMenu(player);
+  if (res.selection === 4) return importMenu(player);
+  back(player);
+}
+
+// ---------------------------------------------------------------------------
+//  Events (V2.3)
+// ---------------------------------------------------------------------------
+export async function eventsMenu(player) {
+  if (!guard(player)) return;
+  const st = eventStatus();
+  const E = CONFIG.events;
+  const line =
+    st.state === "running"
+      ? `§aRunning: §f${EVENT_NAMES[st.kind]} §7in ${st.arenaId} (${st.left}s left)`
+      : st.state === "warning"
+        ? `§eStarting: §f${EVENT_NAMES[st.kind]} §7in ${st.arenaId} (${st.left}s)`
+        : st.state === "off"
+          ? "§cEvents are switched off."
+          : `§7Next event in about §f${st.next ?? "?"}s §7(needs ${E.minPlayers}+ players in one FFA arena).`;
+  const form = new ActionFormData()
+    .title("§lEvents")
+    .body(`${line}${st.pendingCleanup ? "\n§eCleaning up an interrupted event (waits until its arena is loaded)." : ""}\n\n§7Random every ${E.minGapSeconds / 60}-${E.maxGapSeconds / 60} min, FFA only, never in duels or practice.`)
+    .button(settings().eventsEnabled ? "§0Switch events §4OFF" : "§0Switch events §2ON", "textures/items/redstone_dust")
+    .button("§0Stop current event", "textures/blocks/barrier");
+  for (const k of EVENT_KINDS) form.button(`§0Start ${EVENT_NAMES[k]}\n§8Busiest FFA arena, after the warning`);
+  form.button("§0Back");
+  const res = await showForm(player, form);
+  if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
+  const sel = res.selection;
+  if (sel === 0) {
+    setEventsEnabled(!settings().eventsEnabled);
+    msg(player, `§7Events are now ${onOff(settings().eventsEnabled)}§7.`);
+    return eventsMenu(player);
+  }
+  if (sel === 1) {
+    msg(player, stopEvent() ? "§7Event stopped and cleaned up." : "§7No event is running.");
+    return eventsMenu(player);
+  }
+  const kind = EVENT_KINDS[sel - 2];
+  if (kind) {
+    const err = forceEvent(kind);
+    return msg(player, err ? `§c${err}` : `§a${EVENT_NAMES[kind]} announced.`);
   }
   back(player);
 }
