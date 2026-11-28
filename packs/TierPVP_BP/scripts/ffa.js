@@ -53,6 +53,7 @@ export function joinFfa(player, mapId, kitId) {
   if (s.mode === "duel") return msg(player, "§cYou are in a duel.");
   if (s.mode === "practice") return msg(player, "§cLeave practice first (§e/spawn§c).");
   if (s.mode === "afk") return msg(player, "§cLeave the AFK garden first (§e/afk§c).");
+  if (s.mode === "clutch") return msg(player, "§cFinish your Water Clutch drop first (§e/spawn§c).");
   if (s.mode === "ffa" && isTagged(player)) return msg(player, "§cYou can't switch while in combat!");
   const kit = getKit(kitId);
   if (!kit) return msg(player, `§cUnknown kit '${kitId}'.`);

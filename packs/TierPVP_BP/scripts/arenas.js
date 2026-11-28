@@ -3,11 +3,13 @@
 //  (+ sumo platforms) + private practice pits. Tracks which copies are built,
 //  busy or dirty and rebuilds them after every use so each fight starts fresh.
 // =============================================================================
-import { world } from "@minecraft/server";
+import { world, BlockPermutation } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { MAPS, MAP_IDS, SUMO_MAP, PRACTICE_MAP, AFK_MAP, SHELL_DEPTH, buildLobby, lobbyBounds } from "./maps.js";
 import { Plan, queueBuild } from "./builder.js";
-import { lobbyPatchV3Plan } from "./lobbymap.js";
+import { lobbyPatchPlan, lobbyPatchBoxes } from "./lobbymap.js";
+import { buildAnnex, annexBounds, ANNEX_GATES, CORRIDOR } from "./annexmap.js";
+import { dim } from "./util.js";
 
 const W = CONFIG.world;
 const STATE_KEY = `${CONFIG.ns}:arenas`;
@@ -98,21 +100,28 @@ export function ffaArena(mapId) {
 function loadState() {
   try {
     const raw = world.getDynamicProperty(STATE_KEY);
-    if (typeof raw !== "string") return { v: 0, lv: 0, av: 0, ready: {}, lobby: false };
+    if (typeof raw !== "string") return { v: 0, lv: 0, av: 0, xv: 0, ready: {}, lobby: false };
     return JSON.parse(raw);
   } catch {
-    return { v: 0, lv: 0, av: 0, ready: {}, lobby: false };
+    return { v: 0, lv: 0, av: 0, xv: 0, ready: {}, lobby: false };
   }
 }
 
 function saveState() {
   const ready = {};
   for (const a of ALL_ARENAS) if (a.ready) ready[a.id] = true;
-  world.setDynamicProperty(STATE_KEY, JSON.stringify({ v: W.buildVersion, lv: W.lobbyVersion, av: AFK_ARENA.ready ? W.afkVersion : 0, ready, lobby: lobbyBuilt }));
+  // A lobby that is waiting for its in-place patch keeps its OLD revision
+  // number until the patch ran (so a restart in between patches again).
+  const lv = lobbyBuilt ? W.lobbyVersion : lobbyPatchFrom || W.lobbyVersion;
+  const lobby = lobbyBuilt || lobbyPatchFrom > 0;
+  world.setDynamicProperty(STATE_KEY, JSON.stringify({ v: W.buildVersion, lv, av: AFK_ARENA.ready ? W.afkVersion : 0, xv: annexBuilt ? W.annexVersion : 0, ready, lobby }));
 }
 
 let lobbyBuilt = false;
-/** Built lobby revision that can be patched in place to the current one (V2.2: 2 -> 3). */
+/** V2.5: the lobby annex (Water Clutch park) is built at the current annexVersion. */
+let annexBuilt = false;
+let annexBuilding = false;
+/** Built lobby revision that can be patched in place to the current one (V2.2: 2 -> 3, V2.5: 2/3 -> 4). */
 let lobbyPatchFrom = 0;
 
 export function initArenaState() {
@@ -120,7 +129,8 @@ export function initArenaState() {
   // The lobby is independent of the arena build version (V2.1 rebuilds the
   // arenas with sealed barrier boxes, the lobby stays as it is).
   lobbyBuilt = !!st.lobby && (st.lv ?? 1) === W.lobbyVersion;
-  lobbyPatchFrom = !lobbyBuilt && !!st.lobby && st.lv === 2 && W.lobbyVersion === 3 ? 2 : 0;
+  lobbyPatchFrom = !lobbyBuilt && !!st.lobby && lobbyPatchBoxes(st.lv ?? 1, W.lobbyVersion) ? st.lv : 0;
+  annexBuilt = (st.xv ?? 0) === W.annexVersion;
   AFK_ARENA.ready = (st.av ?? 0) === W.afkVersion;
   if (st.v !== W.buildVersion) return;
   for (const a of ALL_ARENAS) a.ready = !!st.ready[a.id];
@@ -128,6 +138,14 @@ export function initArenaState() {
 
 export function isLobbyBuilt() {
   return lobbyBuilt;
+}
+
+/** V2.5: is the lobby annex (Water Clutch park) built? */
+export function isAnnexBuilt() {
+  return annexBuilt;
+}
+export function annexBuildRunning() {
+  return annexBuilding;
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +188,12 @@ export function arenaAt(loc) {
 }
 
 export function inLobby(loc) {
-  return inBounds(loc, lobbyBounds(W.lobby));
+  return inBounds(loc, lobbyBounds(W.lobby)) || inAnnex(loc);
+}
+
+/** V2.5: inside the lobby annex (part of the lobby: same protection, no damage). */
+export function inAnnex(loc) {
+  return W.lobbyVersion >= 4 && inBounds(loc, annexBounds(W.lobby));
 }
 
 export function inAfk(loc) {
@@ -256,28 +279,85 @@ export function buildAfkArea() {
 
 /** Can the built lobby be updated in place instead of a full rebuild? */
 export function lobbyPatchable() {
-  return lobbyPatchFrom === 2 && W.lobbyVersion === 3;
+  return lobbyPatchFrom > 0 && !!lobbyPatchBoxes(lobbyPatchFrom, W.lobbyVersion);
 }
 
 /**
- * V2.2: update a revision-2 lobby to revision 3 in place (only the boards
- * and the podium stage are re-placed; nobody standing in the lobby falls).
+ * Update an older lobby revision in place (only the changed boxes are
+ * re-placed; nobody standing in the lobby falls). V2.2: boards + podium
+ * (2 -> 3). V2.5: the two annex gates + corridors (3 -> 4; 2 -> 4 = both).
  */
 export function patchLobbyArea() {
   const b = lobbyBounds(W.lobby);
+  const from = lobbyPatchFrom;
   return queueBuild({
     label: "lobby update",
     min: b.min,
     max: b.max,
     area: "tpvp_lobby",
     keepLoaded: true,
-    plan: () => lobbyPatchV3Plan(W.lobby),
+    plan: () => lobbyPatchPlan(W.lobby, from, W.lobbyVersion) ?? new Plan(),
   }).then((ok) => {
     if (ok) {
       lobbyBuilt = true;
       lobbyPatchFrom = 0;
       saveState();
+      syncAnnexDoors();
     }
+    return ok;
+  });
+}
+
+/**
+ * V2.5: open the corridor doors to the annex once it exists (closed =
+ * invisible barrier, so nobody walks into an unbuilt area). Called after
+ * every lobby build / patch and after the annex build.
+ */
+export function syncAnnexDoors() {
+  if (W.lobbyVersion < 4) return;
+  const d = dim();
+  const L = W.lobby;
+  let perm;
+  try {
+    perm = BlockPermutation.resolve(annexBuilt ? "minecraft:air" : "minecraft:barrier");
+  } catch {
+    return;
+  }
+  for (const g of ANNEX_GATES) {
+    for (let x = g.x1; x <= g.x2; x++) {
+      for (let dy = CORRIDOR.dy1; dy <= CORRIDOR.dy2; dy++) {
+        try {
+          const b = d.getBlock({ x: L.x + x, y: L.y + dy, z: L.z + CORRIDOR.doorZ });
+          if (b && (b.typeId === "minecraft:air" || b.typeId === "minecraft:barrier") && b.typeId !== perm.type.id) b.setPermutation(perm);
+        } catch {}
+      }
+    }
+  }
+}
+
+/**
+ * V2.5: build (or rebuild) the lobby annex. Kept loaded afterwards (its
+ * leaderboards and the Water Clutch towers live there).
+ */
+export function buildAnnexArea() {
+  if (annexBuilding) return Promise.resolve(false);
+  annexBuilding = true;
+  annexBuilt = false;
+  saveState();
+  syncAnnexDoors();
+  const b = annexBounds(W.lobby);
+  return queueBuild({
+    label: "lobby annex",
+    min: b.min,
+    max: b.max,
+    area: "tpvp_annex",
+    keepLoaded: true,
+    plan: () => buildAnnex(W.lobby),
+  }).then((ok) => {
+    annexBuilding = false;
+    annexBuilt = ok;
+    saveState();
+    syncAnnexDoors();
     return ok;
   });
 }
@@ -293,7 +373,9 @@ export function buildLobbyArea() {
     plan: () => buildLobby(W.lobby),
   }).then((ok) => {
     lobbyBuilt = ok;
+    lobbyPatchFrom = 0;
     saveState();
+    syncAnnexDoors();
     return ok;
   });
 }

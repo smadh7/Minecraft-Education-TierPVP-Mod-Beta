@@ -39,6 +39,8 @@ export const TITLES = {
   gladiator: { id: "gladiator", name: "Gladiator", color: "§6", how: "Achievement: 25 duel wins", cat: "achievement" },
   unstoppable: { id: "unstoppable", name: "Unstoppable", color: "§5", how: "Achievement: a 10 kill streak", cat: "achievement" },
   veteran: { id: "veteran", name: "Veteran", color: "§b", how: `Achievement: ${CONFIG.v241.titles.veteranHours} hours of total playtime`, cat: "achievement" },
+  clutch_master: { id: "clutch_master", name: "Clutch Master", color: "§3", how: `Achievement: ${CONFIG.clutch.titleSuccesses} rated Water Clutch landings`, cat: "achievement" },
+  explorer: { id: "explorer", name: "Explorer", color: "§2", how: "REDACTED", cat: "secret" },
   former_god: { id: "former_god", name: "FORMER GOD", color: "§5§l", how: "Reach the Top 3 of the Elo leaderboard once - kept forever", cat: "achievement" },
   // Live titles: nobody keeps them after losing the position.
   champion: { id: "champion", name: "#1 Champion", color: "§6§l", how: "Be #1 on the Elo leaderboard (live)", cat: "live", dynamic: "elo1" },
@@ -55,7 +57,13 @@ export const ACHIEVEMENTS = [
   { title: "gladiator", test: (p) => (p?.wins ?? 0) >= 25 },
   { title: "unstoppable", test: (p) => (p?.bestStreak ?? 0) >= 10 },
   { title: "veteran", test: (_p, ctx = {}) => (ctx.playtime ?? 0) >= CONFIG.v241.titles.veteranHours * 3600 },
+  // V2.5: rated Water Clutch landings (training never counts) / all annex secrets found.
+  { title: "clutch_master", test: (p) => (p?.clutch?.wins ?? 0) >= CONFIG.clutch.titleSuccesses },
+  { title: "explorer", test: (p) => Array.isArray(p?.secret?.eggs) && SECRET_EGG_IDS.every((e) => p.secret.eggs.includes(e)) },
 ];
+
+/** V2.5 lobby annex secrets (see annexmap.js ANNEX_EGGS). */
+export const SECRET_EGG_IDS = ["vault", "nest", "library"];
 
 /**
  * V2.4.1 cosmetic companions (shown in the lobby / AFK garden only).

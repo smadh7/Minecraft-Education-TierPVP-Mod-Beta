@@ -15,7 +15,7 @@
  * @property {number} [lastAttack]    tick of the last landed melee/ranged hit (optional Java charge reset)
  *
  * @typedef {object} Session
- * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"} mode
+ * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"|"clutch"} mode  V2.5: "clutch" = on a Water Clutch tower (match or training)
  * @property {string} [arenaId]
  * @property {string} [kitId]
  * @property {number} [duelId]
@@ -43,6 +43,10 @@
  * @property {number} [titleBusyUntil] V2.4: a real title is on screen until this tick (quest tracker waits)
  * @property {string} [questHud]     V2.4: last quest tracker text sent
  * @property {number} [questHudTick] V2.4: tick it was sent
+ * @property {boolean} [wcQueued]    V2.5: waiting in the Water Clutch queue (still in the lobby)
+ * @property {{route:string, start:number, cp:number, lastCp?:{x:number,y:number,z:number}}} [pk] V2.5: parkour run in progress
+ * @property {number} [liftTicks]    V2.5: ticks standing on an annex lift pad
+ * @property {boolean} [annexHint]   V2.5: saw the annex orientation line this session
  */
 
 /** @type {Map<string, Session>} */

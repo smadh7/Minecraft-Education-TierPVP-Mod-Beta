@@ -7,7 +7,8 @@ import { world, DisplaySlotId, ObjectiveSortOrder } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
 import { tierOf, tierBadge } from "./tiers.js";
-import { migrateProfile, applyV22Defaults, applyV24Defaults, needsV24, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
+import { clutchDefaults } from "./clutchlogic.js";
+import { migrateProfile, applyV22Defaults, applyV24Defaults, applyV25Defaults, needsV24, needsV25, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -41,8 +42,11 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {{title:string, flash:string, titles:string[], flashes:string[]}} [cos]  V2.4 cosmetics (equipped + unlocked)
  * @property {{active:string, prog:Record<string, Record<string, number>>, done:string[], claimed:string[], started:Record<string, number>}} [quests]  V2.4 quests
  * @property {Record<string, Record<string, number>>} [layouts]  V2.4 kit layouts (default slot -> chosen slot)
- * @property {{buttons:string[]}} [secret]  V2.4 secret quest progress
- * @property {number} [dataVersion]  V2.4 additive data version (24)
+ * @property {{buttons:string[], eggs?:string[]}} [secret]  V2.4 secret quest progress (V2.5: + annex secrets `eggs`)
+ * @property {number} [dataVersion]  additive data version (V2.4 = 24, V2.4.1 = 25, V2.5 = 26)
+ * @property {import("./clutchlogic.js").ClutchStats} [clutch]  V2.5 Water Clutch (separate rating; written on first use)
+ * @property {{e?:number, m?:number, h?:number}} [pk]  V2.5 best parkour times per route (ticks; written on first finish)
+ * @property {boolean} [seenV25]    saw the V2.5 welcome note
  * @property {{x:string,t:string,created?:boolean,link?:boolean}} [imp]  V2.3: written by /import (x = export id; link = waiting to be linked to the player by name)
  */
 
@@ -68,6 +72,7 @@ function blank(id, name) {
     placed: false,
     schema: PROFILE_SCHEMA,
     ...v24Defaults(),
+    secret: { buttons: [], eggs: [] }, // V2.5: + annex secrets
     dataVersion: DATA_VERSION,
   };
 }
@@ -115,6 +120,10 @@ function loadAll() {
     // already got the identical pre_v2_4 copy above).
     const n = writeBackup("pre_v2_4_1", raws.map(([, r]) => JSON.stringify(r)));
     if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.4.1 update`);
+  } else if (raws.some(([, r]) => needsV25(r)) && !backupExists("pre_v2_5")) {
+    // V2.5 safety copy (V2.4.1 worlds; older worlds got an identical copy above).
+    const n = writeBackup("pre_v2_5", raws.map(([, r]) => JSON.stringify(r)));
+    if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.5 update`);
   }
   let migrated = 0;
   for (const [k, r] of raws) {
@@ -122,10 +131,12 @@ function loadAll() {
     const base = blank(k.slice(KEY_PREFIX.length), "?");
     // V2.4 fields come from applyV24Defaults (so damaged ones are kept as legacy_*), not from blank().
     for (const f of ["cos", "quests", "layouts", "secret", "dataVersion"]) delete base[f];
+    // (V2.5 fields come from applyV25Defaults the same way.)
     const p = Object.assign(base, res.profile);
     const a22 = applyV22Defaults(p);
     const a24 = applyV24Defaults(p);
-    const added = a22 || a24;
+    const a25 = applyV25Defaults(p);
+    const added = a22 || a24 || a25;
     cache.set(p.id, p);
     if (res.changed || added) {
       migrated++;
@@ -208,6 +219,7 @@ export function restoreBackup(label) {
     const p = Object.assign(blank(r.id, r.name ?? "?"), res.profile);
     applyV22Defaults(p);
     applyV24Defaults(p); // a pre_v2_4 backup holds V2.3-shaped profiles
+    applyV25Defaults(p);
     cache.set(p.id, p);
     save(p);
   }
@@ -331,6 +343,7 @@ export function rankPosition(p) {
 }
 
 export function resetProfile(p) {
+  /** @type {Profile} */
   const fresh = blank(p.id, p.name);
   // Kept across resets: preferences, practice record (never part of Elo),
   // combat-log history (anti-abuse) and already-celebrated titles.
@@ -338,7 +351,10 @@ export function resetProfile(p) {
   fresh.settings = p.settings;
   // V2.4: unlocked cosmetics, quest progress, layouts and the Mace variant are
   // earned / chosen by the player, not stats: also kept.
-  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace"]) if (p[k] !== undefined) fresh[k] = p[k];
+  // V2.5: parkour times and the Water Clutch TRAINING record are kept too
+  // (the rated Water Clutch block is a stat and is reset with the rest).
+  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace", "spear", "pk"]) if (p[k] !== undefined) fresh[k] = p[k];
+  if (p.clutch?.train && typeof p.clutch.train === "object") fresh.clutch = { ...clutchDefaults(CONFIG.clutch), train: { ...p.clutch.train } };
   cache.set(p.id, fresh);
   save(fresh);
   return fresh;
@@ -354,6 +370,7 @@ export function importProfile(data) {
   const p = Object.assign(blank(data.id, data.name), data);
   applyV22Defaults(p);
   applyV24Defaults(p); // V2.3 exports carry no V2.4 fields
+  applyV25Defaults(p);
   cache.set(p.id, p);
   save(p);
   return p;

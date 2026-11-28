@@ -18,6 +18,7 @@
 import { Plan } from "./builder.js";
 import { blueprintRegion } from "./blueprint.js";
 import { rng } from "./util.js";
+import { lobbyGates, LOBBY_V4_PATCH_BOXES } from "./annexmap.js";
 
 const AIR = "minecraft:air";
 const BARRIER = "minecraft:barrier";
@@ -372,6 +373,8 @@ export function buildLobbyV2(c) {
     }
   }
   W(-R, 7, -R, R, 22, R, BARRIER);
+  // V2.5 (lobby revision 4): gates + corridors to the annex in the south wall.
+  lobbyGates(B);
   return p;
 }
 
@@ -396,11 +399,11 @@ export const LOBBY_V3_PATCH_BOXES = [
   { a: [-38, 1, -44], b: [-25, 12, -43] }, // rules board
 ];
 
-/** Plan that turns a revision-2 lobby into revision 3 (see LOBBY_V3_PATCH_BOXES). */
-export function lobbyPatchV3Plan(c) {
+/** Copy the given boxes (relative) of the full current lobby plan, block for block. */
+function patchPlan(c, boxes) {
   const full = buildLobbyV2(c);
   const out = new Plan();
-  for (const bx of LOBBY_V3_PATCH_BOXES) {
+  for (const bx of boxes) {
     const min = { x: c.x + bx.a[0], y: c.y + bx.a[1], z: c.z + bx.a[2] };
     const max = { x: c.x + bx.b[0], y: c.y + bx.b[1], z: c.z + bx.b[2] };
     const bp = blueprintRegion(full, min, max);
@@ -420,4 +423,33 @@ export function lobbyPatchV3Plan(c) {
     }
   }
   return out;
+}
+
+/** Plan that turns a revision-2 lobby into revision 3 (see LOBBY_V3_PATCH_BOXES). */
+export function lobbyPatchV3Plan(c) {
+  return patchPlan(c, LOBBY_V3_PATCH_BOXES);
+}
+
+/** V2.5: revision 3 -> 4 (the two annex gates + corridors only). */
+export function lobbyPatchV4Plan(c) {
+  return patchPlan(c, LOBBY_V4_PATCH_BOXES);
+}
+
+/**
+ * In-place update from an older built lobby revision to the current one
+ * (V2.5: 2 -> 4 or 3 -> 4). Undefined = not patchable (full rebuild).
+ * @param {number} from built revision
+ * @param {number} to   current revision
+ */
+export function lobbyPatchBoxes(from, to) {
+  if (to !== 4) return undefined;
+  if (from === 3) return [...LOBBY_V4_PATCH_BOXES];
+  if (from === 2) return [...LOBBY_V3_PATCH_BOXES, ...LOBBY_V4_PATCH_BOXES];
+  return undefined;
+}
+
+/** Plan for lobbyPatchBoxes(from, to). */
+export function lobbyPatchPlan(c, from, to) {
+  const boxes = lobbyPatchBoxes(from, to);
+  return boxes ? patchPlan(c, boxes) : undefined;
 }

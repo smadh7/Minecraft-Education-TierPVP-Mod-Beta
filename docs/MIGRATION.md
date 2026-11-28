@@ -1,3 +1,32 @@
+# Upgrading to V2.5: what happens to player data
+
+**Short version:** install `TierPVP-v2.5.0.mcaddon` over v2.4.1 (or older). It uses the same pack UUIDs, version 2.5.0; remove older packs if the world still lists them. Keep using the same world. **Nothing is reset.**
+
+1. **Backup first.** On the first start, before any profile is touched, every profile is written to the backup **`pre_v2_5`** (`/admin` → Backups). It is written once, only if some profile still has pre-V2.5 data. Worlds coming from older versions get their earlier backup (`pre_v2_4_1` / `pre_v2_4`) with the same contents instead.
+2. **Versioned, additive migration** (`dataVersion` 25 → **26**). It only adds what is missing:
+
+   | Field | Default | What it is |
+   |---|---|---|
+   | `secret.eggs` | `[]` | annex secrets found (`vault`, `nest`, `library`) |
+   | `clutch` | *(not written until the player plays Water Clutch)* | `{rating, peak, wins, losses, streak, bestStreak, train:{a, s, best}}`. Rating starts at 1000 |
+   | `pk` | *(not written until the player finishes a parkour route)* | best times in ticks, `{e, m, h}` |
+
+   - Elo, per-kit Elo, tiers, kills, deaths, wins, streaks, playtime, quests, titles, flashes, companions, Mace / Spear variants, layouts and settings are **not changed** (tested).
+   - A damaged `clutch` / `pk` value is kept as `legacy_clutch` / `legacy_pk`, never silently dropped.
+   - **Idempotent:** running it again changes nothing (tested). A V2.3-era profile goes through every step in one load (tested).
+3. **Server settings:** new `clutchEnabled` (missing = on). Admins can switch Water Clutch off in `/admin` → Game modes.
+4. **World:**
+   - The **annex** is built once, south of the lobby (z +51 … +111 from the lobby centre, the same height). Nothing in the existing lobby is cleared for it.
+   - The lobby gets **two gates** in its south wall, patched in place (lobby revision 3 → 4, only the gate boxes are rewritten). Until the annex is built, the gate doors stay closed with barriers.
+   - The state key `tpvp:arenas` gets an extra field `xv` (annex version). There are no new storage keys for profiles.
+   - Water Clutch matches are **not saved**. After a restart, every lane is reset and nobody is rated for a drop that was interrupted.
+5. **Going back to v2.4.1 is safe:** it ignores `clutch`, `pk`, `secret.eggs`, `clutchEnabled` and `xv`, and the profiles keep them. The annex blocks stay in the world, but v2.4.1 rebuilds the lobby once (it doesn't know revision 4), which closes the gates. Updating to V2.5 again re-opens them with the small in-place patch.
+
+**Export / import:** V2.5 exports carry the Water Clutch stats, training record, parkour times and secrets, and V2.4.x and V2.3 exports still import (their players simply have no Water Clutch data).
+- The **rated block** (rating, peak, wins, losses, streaks) is never mixed. The import policy (skip / replace / higher) picks one side as a whole. A side with no rated attempts always loses to one with attempts.
+- The training record and parkour times keep the best of both. Secrets are unioned.
+- Importing the same export again writes nothing. **Undo** restores the `before_import` backup.
+
 # Upgrading to V2.4.1: what happens to player data
 
 **Short version:** install `TierPVP-v2.4.1.mcaddon` over v2.4.0 (or older). It uses the same pack UUIDs, version 2.4.1; remove older packs if the world still lists them. Keep using the same world. **Nothing is reset.**

@@ -1,48 +1,70 @@
-# Tier PvP v2.4.1 "Polish from real multiplayer testing"
+# Tier PvP v2.5.0 "Map expansion + Water Clutch"
 
-**Install:** download **`TierPVP-v2.4.1.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
+**Install:** download **`TierPVP-v2.5.0.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
 - The separate `TierPVP_BP` / `TierPVP_RP` `.mcpack` files, `CHANGELOG.md` and `MIGRATION.md` are attached too.
 - No Node, no unzipping, no experiments. Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0).
+- On the first start the add-on builds the new **Annex** next to the lobby (about a minute; admins see the progress). Players can keep playing meanwhile.
 
-**Your data is safe.** The first start writes a **`pre_v2_4_1` backup** of every profile, then only **adds** the new fields (Spear variant, companions). Elo, tiers, kills, playtime, Mace variants and layouts, quests and flashes are untouched, and the migration is idempotent. Older releases (v1.0.0 to v2.4.0) are still available unchanged.
+**Your data is safe.** The first start writes a **`pre_v2_5` backup** of every profile, then only **adds** the new field for annex secrets. Water Clutch and parkour data appear the first time someone plays. Elo, tiers, kills, playtime, quests, titles, flashes, companions, variants and layouts are untouched, and the migration is idempotent. Older releases (v1.0.0 to v2.4.1) are still available unchanged.
 
-The **Mace kit** and **water/lava bucket placement and reset**, both confirmed working in real testing, were left alone.
+## The Annex (new lobby area)
+Walk through either of the **two new gates** in the lobby's south wall. The lobby itself isn't rebuilt.
+- **Hall of Fame:** Water Clutch Top 10, server records and parkour records.
+- **Water Clutch arena:** two sealed glass towers with 4 lanes each, an NPC, a rules board and a live board.
+- **Stands** for spectators, plus the **Sky Deck**, a viewing platform 16 blocks up, reached by a lift pad.
+- **Training tower** (never rated).
+- **Cosmetic showcase:** every title, the companion on a pedestal, the 8 Victory Flashes as small particle wisps, and a COSMETICS NPC.
+- **Parkour:** Easy, Medium and Hard routes with checkpoints, timers and records. Hard ends on the Sky Deck.
+- **South garden** with paths, benches and lanterns, and **three secrets**. Find them all for the **Explorer** title.
 
-## Titles
-- **ADMIN** is now a normal title in the Titles menu for admins only: equip, unequip or switch it. Nobody else can see, unlock, import or fake it, and admin permissions don't depend on it.
-- **No more automatic suffixes:** `[TIER] Name` with your title on a second line, or `[ADMIN] [TIER] Name` when ADMIN is equipped.
-- **FORMER GOD** (new, permanent): reach the Elo Top 3 once (with 10+ games and 5+ players on the board) and keep it forever. The live #1, #2 and #3 titles still disappear when you lose the spot.
-- **Veteran** is now a clear achievement: 10 hours of total playtime.
+## WATER CLUTCH (new game mode)
+1. Click the **WATER CLUTCH** NPC or type **`/wc`**. It starts with 2–4 players, waiting up to 10 s for more. Two matches can run at once.
+2. Everyone gets their own lane, **40 blocks** up, all at the same height. Your **inventory is cleared** and you get **exactly one water bucket**. You're frozen during a big 5-second countdown.
+3. **DROP!** All platforms vanish in the same tick. Place your water on the pad and land in it.
+4. **Clean landing: +5. Miss: −20.** This is a separate Water Clutch rating (starts at 1000), with wins, losses, success rate and streaks.
+5. Everyone sees the results with each player's ±rating. You're sent back with your lobby hotbar, and a **Queue again** button pops up.
 
-## Kit editor
-- **Reliable main editor:** book → Kit Layouts → kit → item → slot → **Confirm**. It swaps automatically and saves instantly.
-- **Drag & drop** is still there as an option. It saves after every change and tracks each item, so nothing can be lost or duplicated.
-- **Separate layouts for each variant:** Mace PERMA ELY / FIREWORKS / NO ELY and Spear PERMA ELY / FIREWORKS / NO ELY. RESTORE DEFAULTS works per variant.
+**Fair play:**
+- Leaving before the drop is never rated.
+- Leaving after the drop counts as a miss.
+- Admin cancels, timeouts and errors are never rated.
+- Each player gets exactly one result per match, paid exactly once.
+- Nobody takes damage on the towers.
 
-## Spear variants (new)
-- **PERMA ELY:** an elytra with no limit.
-- **FIREWORKS:** an elytra and 64 rockets, about 25 s of gliding. A legit kill restores it.
-- **NO ELY:** the classic Spear kit, and the default.
+**Training:** `/wctrain` or the WC TRAINING NPC. Heights 8 / 16 / 24 / 32 / 40, automatic re-drops, feedback after every drop. It **never changes your rating**.
 
-You pick the variant when choosing Spear and can change it in the book (Kit Variants). It's saved and comes back after every death and refill. Spear keeps its own weapons and enchantments and never gets the mace.
+**Clutch Master** title for 25 rated clean landings. Admins can switch Water Clutch off in `/admin` → Game modes.
 
-## Victory Flashes
-- **"VICTORY FLASH AVAILABLE / SNEAK TO ACTIVATE"** appears at the **bottom of the screen** with a countdown. You now have **3 seconds**. The trigger is still **Sneak** (the B button is not supported).
-- **The killer now moves** in every flash: dashes, glides, hops and poses. They are put back exactly where they stood afterwards.
-- **The victim reacts:** steps back, dodges, staggers, gets knocked away or launched, spins and vanishes.
-- **New effects for all 8 flashes:** coloured particles, impacts, trails and sounds. Each flash is different, and the particle count is capped so there's no lag.
-- **OOH A BUTTON:** the killer walks over and presses it, the victim panics, then a big **multi-colour confetti** explosion goes off in every direction.
-- **Fix:** a player who disconnected while being the victim of a flash could not be hit after rejoining until the world restarted.
+**New commands:** `/wc [join|leave|train]`, `/wctrain [height]`, `/parkour [quit|times]`.
 
-## Events
-- **Cosmic transformation:** energy gathers, you **rise** into the air while turning, power builds up, then a final burst. You get control back right after, as before.
-- **Supernova black hole:** a dark sphere, two rotating purple rings and an inward spiral that grows, pulses and collapses. It is now also shown when the Supernova misses and flies out of the arena (visual only there). Damage, pull and range are **unchanged**.
+## How a landing is judged (limitations)
+- **There's no "water placed" event** in the stable API, so the add-on judges what it can see:
+  - **Success:** feet on the pad, in water, and no fall damage for 6 ticks.
+  - **Miss:** a fall-damage event, or a dry landing. Damage itself is cancelled, so nobody dies.
+- **Water can only be placed in your own lane, and only after the drop.**
+- **Freezing** uses the movement + jump permissions plus a position check. Looking around is still possible, the same for everyone.
+- **Matches aren't saved.** If the server stops mid-drop, nobody is rated, and on the next start players are back at spawn with the lobby hotbar and every lane is reset.
+- **Two matches at once at most** (4 players each). More players wait in the queue.
+- **Parkour timing** is sampled every 4 ticks (±0.2 s).
 
-## Cosmetics (new book page)
-**Titles**, **Victory Flashes** and **Companions** are on one page, showing what you have equipped, what's unlocked and what is locked (with the requirement).
-- **TOJI WORM:** an original little worm that follows you around the lobby, the reward for finishing *THE ONE WHO LEFT IT ALL BEHIND* (players who already finished it get it on join). Cosmetic only, lobby and AFK garden only.
+## Testing: what was and wasn't done
+- **Automated (Node), all passing:**
+  - **276 tests**: the 237 from V2.4.1 plus 39 new.
+  - **Annex geometry:** walkable from both gates, sealed and identical lanes, no holes, no escapes, reachable secrets, possible parkour jumps.
+  - **Water Clutch logic:** matchmaking, simultaneous release, first verdict wins, pays once, void rules, landing judge, +5 / −20 / floor, leaderboard order.
+  - **Data:** migration (V2.4.1 → V2.5 and V2.3 → V2.5) and export / import.
+  - **Runtime simulations** of the real modules on a simulated engine: a full match (inventory cleared, one bucket, frozen, release, verdicts, ratings, lobby hotbar and Adventure mode back), disconnects before and after the drop, `/spawn` and admin cancel, a match whose script keeps failing, training, the safety net, 8 players in two matches, the lift, secrets and a full parkour run.
+- **Static checks:** typecheck against the official 2.6.0 typings, plus the validator. The validator checks every block, item, particle, sound and texture id, and that imports use only stable modules.
+- **In-game testing: none.** V2.5 has **not** been run in Minecraft yet. The simulations don't model real physics, water flow or fall damage.
 
-## Honest notes
-- **Not tested in Minecraft yet:** this release is checked only by the typecheck, the validator and 237 automated tests with simulated APIs. Please report anything that looks wrong in game.
-- The bottom prompt and the quest tracker use a resource-pack UI override. If a client ignores it, the prompt appears as a normal title, and a short action-bar line is shown as well.
-- Flash and Cosmic movement is done with staged teleports (there are no custom player animations in the stable API). TOJI WORM is moved by script (no AI), and only in the lobby.
+### Please test in multiplayer
+1. Two or more players queue: everyone gets the same height, one bucket, an empty inventory, and is frozen until **DROP!**
+2. The platforms really vanish at the same time. Nobody can move, jump or place water early.
+3. A clean water landing gives **+5**. A missed bucket or a late placement gives **−20**. Nobody dies.
+4. A water landing that still takes fall damage (water placed too late) is judged a miss.
+5. Disconnect or `/spawn` during the countdown: not rated. Disconnect mid-drop: −20. Rejoin: back at spawn with the lobby hotbar, able to move.
+6. After each match: lobby hotbar back, Adventure mode, no bucket left, water cleared from the lanes, the Queue again button works.
+7. Two matches at once (5+ players), and an admin turning Water Clutch off mid-drop.
+8. Training at every height, the compass, feather and dye items, and the automatic re-drop.
+9. The gates, the Sky Deck lift, all three parkour routes (checkpoints, fall-back, times), the secrets, and that nobody can get out of the annex or onto the tower roofs.
+10. Server performance with several players in the annex (boards, wisps, lift particles).

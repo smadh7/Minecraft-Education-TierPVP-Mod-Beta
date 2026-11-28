@@ -94,10 +94,14 @@ export function applyV22Defaults(p) {
  * 25 = V2.4.1 (+ companions in `cos`, Spear variant `spear`, Spear layouts
  *      "spear:<variant>" in `layouts`; Veteran became a permanent title,
  *      FORMER GOD and ADMIN were added - no stored data needed for those).
+ * 26 = V2.5 (+ `secret.eggs` annex secrets; `clutch` Water Clutch stats and
+ *      `pk` parkour times are written on first use - absent = never played).
  */
-export const DATA_VERSION = 25;
+export const DATA_VERSION = 26;
 /** The V2.4.0 data version (for the "before V2.4.1" backup). */
 export const DATA_VERSION_V240 = 24;
+/** The V2.4.1 data version (for the "before V2.5" backup). */
+export const DATA_VERSION_V241 = 25;
 
 /** Fresh V2.4 / V2.4.1 sub-objects (new copies every call). */
 export function v24Defaults() {
@@ -175,7 +179,46 @@ export function isPreV24(p) {
 
 /** Does this stored profile still need the V2.4 / V2.4.1 migration? */
 export function needsV24(p) {
-  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION && isObj(p.cos) && isObj(p.quests) && isObj(p.layouts) && isObj(p.secret));
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION_V241 && isObj(p.cos) && isObj(p.quests) && isObj(p.layouts) && isObj(p.secret));
+}
+
+/** Does this stored profile still need the V2.5 step (written before V2.5)? */
+export function needsV25(p) {
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION && isObj(p.secret) && Array.isArray(p.secret.eggs));
+}
+
+/**
+ * V2.5 additive migration (run after applyV24Defaults): `secret.eggs` is
+ * added where missing. `clutch` (Water Clutch) and `pk` (parkour) are NOT
+ * created here - they appear on first use - but a value with a damaged type
+ * is kept under `legacy_<name>` and removed, so nothing reads garbage.
+ * Never touches any other stat. Idempotent.
+ * @returns {boolean} whether anything was added / repaired
+ */
+export function applyV25Defaults(p) {
+  if (!isObj(p)) return false;
+  let changed = false;
+  if (!isObj(p.secret)) {
+    if (p.secret !== undefined && p.legacy_secret === undefined) p.legacy_secret = p.secret;
+    p.secret = { buttons: [] };
+    changed = true;
+  }
+  if (!Array.isArray(p.secret.eggs)) {
+    p.secret.eggs = [];
+    changed = true;
+  }
+  for (const k of ["clutch", "pk"]) {
+    if (p[k] !== undefined && !isObj(p[k])) {
+      if (p[`legacy_${k}`] === undefined) p[`legacy_${k}`] = p[k];
+      delete p[k];
+      changed = true;
+    }
+  }
+  if (!(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION)) {
+    p.dataVersion = DATA_VERSION;
+    changed = true;
+  }
+  return changed;
 }
 
 /**

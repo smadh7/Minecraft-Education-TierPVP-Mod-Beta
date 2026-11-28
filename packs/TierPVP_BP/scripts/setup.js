@@ -7,7 +7,8 @@ import { world, system, WeatherType } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { dim, broadcast, isAdmin } from "./util.js";
 import { ensureObjectives } from "./data.js";
-import { FFA_ARENAS, DUEL_ARENAS, AFK_ARENA, buildArena, buildLobbyArea, buildAfkArea, isLobbyBuilt, lobbyPatchable, patchLobbyArea } from "./arenas.js";
+import { FFA_ARENAS, DUEL_ARENAS, AFK_ARENA, buildArena, buildLobbyArea, buildAfkArea, isLobbyBuilt, lobbyPatchable, patchLobbyArea, isAnnexBuilt, buildAnnexArea, syncAnnexDoors } from "./arenas.js";
+import { annexBounds } from "./annexmap.js";
 import { loadRegion } from "./builder.js";
 import { lobbyBounds } from "./maps.js";
 import { refreshHolograms, sendToLobby } from "./lobby.js";
@@ -56,6 +57,27 @@ export async function keepLobbyLoaded() {
   await loadRegion("tpvp_lobby", b.min, b.max);
 }
 
+/** V2.5: keep the lobby annex loaded too (Water Clutch towers + its boards). */
+export async function keepAnnexLoaded() {
+  const b = annexBounds(CONFIG.world.lobby);
+  await loadRegion("tpvp_annex", b.min, b.max);
+}
+
+/** Hooks run when the annex finished building (Water Clutch resets its lanes, NPCs respawn). */
+const annexReadyFns = [];
+export function onAnnexReady(fn) {
+  annexReadyFns.push(fn);
+}
+function fireAnnexReady() {
+  for (const fn of annexReadyFns) {
+    try {
+      fn();
+    } catch (e) {
+      console.warn(`[TierPvP] annex-ready hook: ${e}`);
+    }
+  }
+}
+
 /**
  * @param {boolean} force rebuild everything even if already built
  */
@@ -89,6 +111,21 @@ export async function setupWorld(force = false) {
       await buildArena(a);
     }
     if (ffa.length) broadcast("§aFree For All maps are ready! Use the axe in your hotbar.");
+
+    // V2.5: the lobby annex (Water Clutch park), its own build unit.
+    if (CONFIG.world.lobbyVersion >= 4) {
+      if (force || !isAnnexBuilt()) {
+        notifyAdmins("Building the lobby annex (Water Clutch, Sky Deck, parkour, showcase)...");
+        const ok = await buildAnnexArea();
+        if (ok) broadcast("§bThe §lWater Clutch park §r§bis open! Walk through the new gates in the south wall of spawn.");
+        else notifyAdmins("The lobby annex could not be built (region did not load). It will be retried.");
+      } else {
+        await keepAnnexLoaded();
+        syncAnnexDoors();
+      }
+      fireAnnexReady();
+      refreshHolograms();
+    }
 
     if (force || !AFK_ARENA.ready) {
       notifyAdmins("Building the AFK garden...");

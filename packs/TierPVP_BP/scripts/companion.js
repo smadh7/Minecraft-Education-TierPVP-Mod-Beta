@@ -20,6 +20,8 @@ import { isValid, dim } from "./util.js";
 
 export const WORM_TYPE = "tpvp:toji_worm";
 export const COMPANION_TAG = "tpvp_companion";
+/** V2.5: the static worm on the annex showcase pedestal (annex.js owns it; never swept here). */
+export const SHOWCASE_TAG = "tpvp_showcase";
 const OWNER_PROP = "tpvp:cowner";
 
 /** ownerId -> worm entity */
@@ -117,7 +119,7 @@ system.runInterval(() => {
 system.runInterval(() => {
   try {
     const tracked = new Set([...worms.values()].filter((w) => isValid(w)).map((w) => w.id));
-    for (const e of dim().getEntities({ type: WORM_TYPE })) if (!tracked.has(e.id)) e.remove();
+    for (const e of dim().getEntities({ type: WORM_TYPE })) if (!tracked.has(e.id) && !e.hasTag(SHOWCASE_TAG)) e.remove();
   } catch {}
 }, 100);
 

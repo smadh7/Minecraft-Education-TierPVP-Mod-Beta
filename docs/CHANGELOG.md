@@ -1,5 +1,88 @@
 # Changelog
 
+## v2.5.0 "Map expansion + Water Clutch"
+
+A new lobby area (the **Annex**) and a new rated game mode, **WATER CLUTCH**. Everything from V2.4.1 is kept. The existing lobby isn't rebuilt: it only gets two gates in its south wall, patched in place.
+
+### Data
+- Migration step `dataVersion` 25 → **26** (additive, idempotent). A **`pre_v2_5`** backup of every profile is written first (once per world, listed in `/admin` → Backups).
+- New field `secret.eggs` (annex secrets found, default `[]`).
+- `clutch` (Water Clutch stats) and `pk` (parkour best times) are **not invented**. They are written the first time a player plays, so "absent" means "never played". A damaged value is kept as `legacy_clutch` / `legacy_pk`.
+- Elo, per-kit Elo, tiers, kills, deaths, playtime, quests, titles, flashes, companions, variants and layouts are unchanged (tested).
+- New server setting `clutchEnabled` (missing = on).
+- **Export / import:**
+  - Exports carry the Water Clutch block, training record, parkour bests and secrets. V2.4.x and V2.3 exports still import.
+  - The **rated** Water Clutch block (rating, peak, wins, losses, streaks) is chosen **as a whole** by the import policy (skip / replace / higher rating), so ratings and records are never mixed between worlds. A side with no rated attempts always loses to one with attempts.
+  - The training record and parkour times keep the best of both. Secrets are unioned.
+  - Importing the same export again writes nothing.
+
+### The Annex (lobby expansion)
+- A 93×61 park **south of the lobby**, through **two new gates** in its south wall (x −20 and x +20). It is a separate build unit: a lobby rebuild never touches it, and an annex rebuild never touches the lobby. It's built once on the first start of V2.5, with progress shown to admins, and `/setup force` rebuilds it as well.
+- **Areas:**
+  - **Hall of Fame** (north wall): Water Clutch Top 10, server records (highest WC rating, longest clutch streak, most clutches, most training clutches) and parkour records.
+  - **Water Clutch arena** (centre): Towers **A** and **B**, each a sealed glass shaft with 4 lanes (5×5, 40 blocks), the **WATER CLUTCH** NPC, a rules board and a live board showing who is dropping and the queue.
+  - **Stands** (slab rows) and the **Sky Deck**, a viewing platform 16 blocks up over the stands. A lodestone **lift pad** takes you up after a short stand (with a cooldown), and a second one brings you back down. The deck rail has an invisible barrier above it.
+  - **Training tower** (west): 4 lanes and the **WC TRAINING** NPC.
+  - **Cosmetic showcase** (north-west pavilion): every title with its colour and requirement, the companion on a pedestal, the 8 Victory Flashes shown as small particle wisps (only while someone is nearby), and a **COSMETICS** NPC that opens the book page.
+  - **Parkour garden** (east): **Easy**, **Medium** and **Hard** routes with checkpoints, a timer on the action bar and personal bests. The Hard route ends on the Sky Deck bridge (and taking the shortcut from the deck gives no time). The **PARKOUR** NPC shows the routes and records.
+  - **South garden:** trees, benches, lanterns and paths, plus **three secrets** (find them all for the new **Explorer** title).
+- Lit paths with glowing guide lines from both gates to the arena, landmark signs at each gate, and a wall with an invisible barrier above it all around. The tests check that there are no holes in the floor, no way out, no unreachable area, every parkour jump is possible, and every teleport spot is standable.
+- The annex is still the lobby: no damage, no PvP, lobby hotbar, `/spawn` and `/afk` work as normal.
+
+### WATER CLUTCH (new game mode)
+- **Queue:** the WATER CLUTCH NPC or `/wc`. With 2 or more players it waits up to 10 s for more (max 4), then starts at once when full. Two matches can run at once (towers A and B); a third group waits.
+- **Start:**
+  - Every player gets their own lane, on a start platform exactly **40 blocks** above the pad. All lanes are identical.
+  - The inventory is cleared and you get **exactly one water bucket**. Survival mode, full health, no effects.
+  - Movement and jump are **frozen** and the position is held during a **big 5-second countdown** with instructions and sounds. The bucket is refused until the drop.
+- **DROP!** Every platform of the tower is removed in the same tick, and everyone is released together.
+- **Water:** only inside your own lane, only below the start height.
+- **Verdicts:**
+  - **Success** = down on the pad, in water, and no fall damage for 6 ticks.
+  - A fall-damage event or a dry landing is a **miss**.
+  - Damage is cancelled on the towers, so nobody dies.
+- **Rating** (separate from Elo): **+5** for a clean landing, **−20** for a miss, starting at 1000, floor 0. It also tracks peak, wins, losses, attempts, success rate and streaks.
+- **Results:**
+  - A green "CLUTCH!" or red "SPLAT" title with distinct sounds and particles.
+  - A results list to everyone in the match, with each player's ±rating, plus an end summary.
+  - About 3.5 s later everyone is back on the arena floor in Adventure mode with the lobby hotbar, and a **Queue again** prompt opens.
+- **Fairness and safety:**
+  - Leaving **before** the drop (`/spawn`, disconnect) is never rated, and the match goes on for the others.
+  - Leaving **after** the drop counts as a miss, so −20 can't be dodged by logging out.
+  - An admin cancel, disabling the mode, a park rebuild or "no landing within 10 s" voids the attempt: nobody is rated.
+  - A match whose script tick keeps failing (20 errors in a row, 1 s) is aborted the same way: not rated, everyone sent back.
+  - One verdict per player (the first one wins), and a match pays out exactly once.
+  - A once-a-second safety net returns anyone left in Water Clutch mode without a drop, or teleported out of the park by something else, with their lobby hotbar and the right game mode.
+  - After a restart, every lane is reset (no stale water, platforms back) and players join at spawn as normal.
+- **Leaderboard and profile:** WC Top 10 in the Hall of Fame, the live board at the towers, the Water Clutch line on `/stats` and the profile page.
+- **Clutch Master** title: 25 rated clean landings.
+- **Admin:** `/admin` → Game modes → Water Clutch on / off. Turning it off cancels running matches with no rating.
+
+### Training
+- `/wctrain [height]` or the WC TRAINING NPC. Heights 8, 16, 24, 32 and 40 blocks.
+- After each landing you're dropped again automatically (1.5 s).
+- Feedback after every drop: CLUTCH! / SPLAT! with the reason (no water, too late / missed the pad), "new best!", and your training successes, success rate and best height on the action bar.
+- Hotbar: bucket, **compass** (change height), **feather** (drop again now), **red dye** (leave).
+- Training records attempts, successes and best height, and **never** changes the rating. After 5 drops in a row without using the bucket, training ends and you're returned to the floor.
+
+### Commands
+- `/wc [join | leave | train]`, `/wctrain [height]`, `/parkour [quit | times]`.
+- The help pages, the lobby menu and the profile include the new modes.
+
+### Fixes found while testing V2.5
+- Training: a trainee moved out of the park by something else mid-drop now also gets their lane cleared (it was only marked free, so stale water could stay for the next trainee).
+- Water Clutch: a match or training drop whose tick keeps throwing is now ended after 1 s instead of being retried forever (players could have stayed stuck on a tower).
+
+### Testing
+- 276 automated tests (237 from V2.4.1, all still passing, plus 39 new):
+  - geometry of the whole annex (walkability from both gates, sealed lanes, identical lanes, no holes, no escapes, reachable secrets, parkour difficulty and jump distances),
+  - the pure Water Clutch logic (matchmaking, simultaneous release, first verdict wins, pays once, void rules, landing judge, rating, leaderboard order),
+  - parkour and secrets logic,
+  - V2.4.1 → V2.5 and V2.3 → V2.5 migration, plus export / import,
+  - **runtime simulations** of the real modules on a simulated engine: a full match, disconnects before and after the drop, `/spawn` and admin cancel, a match whose tick keeps failing, disabled mode, training, the safety net, two matches with 8 players at once, the lift, secrets and a full parkour run.
+- The validator now also checks every block, item, particle, sound and texture id of the annex and Water Clutch.
+- **Not tested in Minecraft yet** (see the release notes for the multiplayer test list).
+
 ## v2.4.1 "Polish from real multiplayer testing"
 
 Fixes and polish after the first real Minecraft Education multiplayer session on V2.4.0. The confirmed-working Mace kit, water/lava bucket placement and the liquid reset on death were left untouched.

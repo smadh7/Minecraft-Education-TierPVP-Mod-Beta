@@ -17,6 +17,7 @@ const KEY = `${CONFIG.ns}:settings`;
  * @property {number}  practiceHealthPct   bot effective health scale (100 = normal)
  * @property {number}  boxingHits          Boxing / punch mode target (30 or 50)
  * @property {boolean} eventsEnabled       V2.3 timed minigame events
+ * @property {boolean} clutchEnabled       V2.5 Water Clutch (queue + training)
  */
 
 /** @returns {ServerSettings} */
@@ -30,6 +31,7 @@ function defaults() {
     practiceHealthPct: 100,
     boxingHits: CONFIG.duels.boxingHitsToWin,
     eventsEnabled: CONFIG.events.enabled,
+    clutchEnabled: CONFIG.clutch.enabled,
   };
 }
 

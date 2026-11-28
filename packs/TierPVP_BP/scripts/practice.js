@@ -91,6 +91,8 @@ export async function startPractice(player, opts) {
   const s = session(player);
   if (s.mode === "duel" || s.duelId !== undefined) return msg(player, "§cFinish your duel first.");
   if (s.mode === "ffa") return msg(player, "§cLeave FFA first (§e/spawn§c).");
+  if (s.mode === "clutch") return msg(player, "§cFinish your Water Clutch drop first (§e/spawn§c).");
+  if (s.mode === "afk") return msg(player, "§cLeave the AFK garden first (§e/afk§c).");
   if (s.queueKit) leaveQueue(player, true);
   const kitId = opts.kitId && getKit(opts.kitId) ? opts.kitId : type.kit;
   const existing = runs.get(player.id);

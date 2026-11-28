@@ -25,6 +25,9 @@ import { questHudOn } from "./quests.js";
 import { titleTag, equippedFlash } from "./cosmetics.js";
 import { dynHolders } from "./titlefx.js";
 import { questsOf, QUESTS } from "./questlogic.js";
+import { clutchMenu, trainMenu, clutchProfileLine } from "./clutch.js";
+import { parkourMenu, parkourTimesText } from "./annex.js";
+import { cosmeticsMenu } from "./v24ui.js";
 
 export async function openLobbyMenu(player, action) {
   switch (action) {
@@ -50,6 +53,15 @@ export async function openLobbyMenu(player, action) {
       return toggleAfk(player);
     case "hud":
       return toggleHud(player);
+    // V2.5 annex NPCs
+    case "wc":
+      return clutchMenu(player);
+    case "wctrain":
+      return trainMenu(player);
+    case "cosmetics":
+      return cosmeticsMenu(player);
+    case "parkour":
+      return parkourMenu(player);
   }
 }
 
@@ -251,6 +263,9 @@ export function profileText(p) {
     `§fPractice §a${p.practice?.w ?? 0}W §c${p.practice?.l ?? 0}L §8| §fBoss kills §4${p.practice?.boss ?? 0}`,
     // V2.4: title, quests, flash
     `§fTitle ${titleTag(p, dynHolders()) || "§8none"} §8| §fQuests §e${questsOf(p).done.length}§7/${QUESTS.length} §8| §fFlash §d${equippedFlash(p)?.name ?? "§8none"}`,
+    // V2.5: Water Clutch (separate rating) + parkour bests
+    clutchProfileLine(p),
+    parkourTimesText(p).split("\n").slice(1).join(" §8| "),
     "",
     "§6Per-kit tiers:",
   ];
@@ -328,6 +343,14 @@ export async function helpMenu(player) {
     "§e/hud §7- show / hide your stats bar (top of the screen)",
     "§e/quest §7[start <id> | progress | cancel | hud] §7- quests",
     "§e/layout §7[done] §7- kit layout editor",
+    "§e/wc §7[join | leave | train] §7- Water Clutch (separate rating)",
+    "§e/wctrain §7[height] §7- Water Clutch training (never rated)",
+    "§e/parkour §7[quit | times] §7- annex parkour",
+    "",
+    "§6§lV2.5 - the Annex §7(through the south gates of the lobby)",
+    "§bWater Clutch: §7one water bucket, one drop. Place the water and land",
+    "§7in it: §a+5 §7rating. Miss: §c-20§7. Training never changes it.",
+    "§7Also: 3 parkour routes, a cosmetic showcase, the Sky Deck and secrets.",
     "",
     "§6§lV2.4",
     "§7Victory Flash: §fSNEAK§7 within 2 s after a legit kill.",

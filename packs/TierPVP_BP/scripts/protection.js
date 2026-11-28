@@ -27,6 +27,7 @@ import { openLobbyMenu, showProfileOf } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
+import { clutchBucketVerdict } from "./clutch.js";
 
 /** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?, owner?, trapper?} */
 const placed = new Map();
@@ -131,6 +132,12 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
       ev.cancel = true;
       if (ev.isFirstEvent) system.run(() => msg(player, why));
     };
+    // V2.5 Water Clutch: only during the drop, only in the player's own lane.
+    const wc = clutchBucketVerdict(player, bucketCandidates(ev.block, ev.blockFace, id));
+    if (wc !== null) {
+      if (wc) return deny(wc);
+      return;
+    }
     if (inLobby(loc) || inAfk(loc)) return deny("§cNot here.");
     const kitWhy = bucketBlockReason(player);
     if (kitWhy) return deny(kitWhy);

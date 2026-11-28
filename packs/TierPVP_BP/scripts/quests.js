@@ -106,6 +106,18 @@ export function pressSecretButton(player, color) {
   return isNew;
 }
 
+/** V2.5: re-check the achievement titles now (Water Clutch, annex secrets) and announce new ones. */
+export function checkAchievements(player) {
+  if (!isValid(player)) return [];
+  const p = profileOf(player);
+  const ach = grantAchievements(p, achCtx(p.id));
+  if (ach.length) {
+    save(p);
+    announce(player, { completed: [], unlocked: { titles: ach, flashes: [], companions: [] } });
+  }
+  return ach;
+}
+
 /** Join: grant anything a completed quest / achievement should have given (never twice). */
 export function questJoinCheck(player) {
   const p = profileOf(player);

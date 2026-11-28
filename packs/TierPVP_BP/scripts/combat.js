@@ -18,6 +18,7 @@ import { ownerIdOf } from "./kitrules.js";
 import { fireArenaExit } from "./hooks.js";
 import { AFK_ARENA } from "./arenas.js";
 import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, afterBotHurt, onPracticePlayerDeath } from "./practice.js";
+import { onClutchHurt, onClutchDeath } from "./clutch.js";
 
 const MELEE = new Set([EntityDamageCause.entityAttack, EntityDamageCause.maceSmash]);
 
@@ -158,6 +159,13 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
   const vs = session(victim);
   const attacker = attackerOf(ev.damageSource, victim);
 
+  // V2.5 Water Clutch: nobody is ever hurt on a tower; a fall is recorded
+  // (= a failed landing) and cancelled, so nobody dies from the drop.
+  if (vs.mode === "clutch") {
+    onClutchHurt(victim, ev.damageSource.cause);
+    ev.cancel = true;
+    return;
+  }
   // Lobby + AFK garden: nobody gets hurt (void handled separately).
   if (vs.mode === "lobby" || vs.mode === "afk") {
     ev.cancel = true;
@@ -273,6 +281,12 @@ world.afterEvents.entityDie.subscribe((ev) => {
   const vs = session(victim);
   // Arena life over: remove Animal-kit mobs, restore Trapper changes.
   if (vs.arenaId) fireArenaExit({ playerId: victim.id, playerName: victim.name, arenaId: vs.arenaId, kitId: vs.kitId, reason: "death" });
+  if (vs.mode === "clutch") {
+    // Only possible via /kill and the like: never a PvP death.
+    onClutchDeath(victim);
+    vs.lastAttacker = undefined;
+    return;
+  }
   if (vs.mode === "practice") {
     // Practice deaths never touch Elo / kills / deaths: just start a new round.
     onPracticePlayerDeath(victim);
@@ -310,6 +324,7 @@ system.runInterval(() => {
       if (inLobby(loc) && loc.y < CONFIG.world.lobby.y - 6) teleport(p, CONFIG.world.lobbySpawn);
       continue;
     }
+    if (s.mode === "clutch") continue; // clutch.js watches its own players (lanes are sealed)
     if (s.mode === "afk") {
       if (loc.y < AFK_ARENA.floorY - 4) teleport(p, AFK_ARENA.ffaSpawns[0].pos, AFK_ARENA.ffaSpawns[0].look);
       continue;

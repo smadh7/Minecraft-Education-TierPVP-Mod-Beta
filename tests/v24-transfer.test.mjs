@@ -107,5 +107,5 @@ test("restoring the pre_v2_4 backup (V2.3-shaped data) still gives complete V2.4
   data.restoreBackup("v23_shape");
   const p = data.getProfile("-30");
   assert.deepEqual(p.quests.done, []);
-  assert.equal(p.dataVersion, 25, "V2.4.1 data version");
+  assert.ok(p.dataVersion >= 25, "V2.4.1+ data version (V2.5 = 26)");
 });

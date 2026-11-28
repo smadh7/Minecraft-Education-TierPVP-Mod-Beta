@@ -17,6 +17,7 @@ import { Plan } from "./builder.js";
 import { rng } from "./util.js";
 import { CONFIG } from "./config.js";
 import { buildLobbyV2, lobbyBoundsV2, LOBBY2_HOLOS } from "./lobbymap.js";
+import { ANNEX_HOLOS } from "./annexmap.js";
 
 const AIR = "minecraft:air";
 const BARRIER = "minecraft:barrier";
@@ -576,7 +577,8 @@ export function lobbyBoundsV1(c) {
 
 // ---- version switch (CONFIG.world.lobbyVersion) ------------------------------
 const V2 = () => CONFIG.world.lobbyVersion >= 2;
-export const LOBBY_HOLOS = V2() ? LOBBY2_HOLOS : LOBBY_HOLOS_V1;
+// V2.5 (lobby revision 4): the annex boards are part of the lobby's hologram set.
+export const LOBBY_HOLOS = V2() ? (CONFIG.world.lobbyVersion >= 4 ? { ...LOBBY2_HOLOS, ...ANNEX_HOLOS } : LOBBY2_HOLOS) : LOBBY_HOLOS_V1;
 export function buildLobby(c) {
   return V2() ? buildLobbyV2(c) : buildLobbyV1(c);
 }

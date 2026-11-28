@@ -288,7 +288,7 @@ test("migration V2.4.0 -> V2.4.1: additive, idempotent, stats + choices kept", (
   const before = JSON.parse(JSON.stringify(v240));
   assert.equal(applyV24Defaults(v240), true);
   assert.equal(v240.dataVersion, DATA_VERSION);
-  assert.equal(DATA_VERSION, 25);
+  assert.ok(DATA_VERSION >= 25, "V2.4.1 = 25, V2.5 = 26");
   for (const k of ["elo", "kills", "deaths", "playtime", "mace"]) assert.equal(v240[k], before[k], k);
   assert.deepEqual(v240.layouts, before.layouts);
   assert.deepEqual(v240.quests, before.quests);

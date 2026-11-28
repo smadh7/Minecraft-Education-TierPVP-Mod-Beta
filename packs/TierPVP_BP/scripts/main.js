@@ -36,6 +36,8 @@ import { victimHeld } from "./v24hooks.js";
 import { refreshSecretButtons } from "./buttons.js";
 import { refreshDynamicTitles } from "./titlefx.js";
 import "./companion.js";
+import { clutchPlayerGone } from "./clutch.js";
+import "./annex.js";
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));
@@ -82,6 +84,10 @@ function onJoin(player, reload = false) {
   try {
     player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
   } catch {}
+  try {
+    // V2.5: Water Clutch freezes Jump too (a disconnect mid-countdown).
+    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Jump, true);
+  } catch {}
   flashJoinCleanup(player); // V2.4: camera / movement after a disconnect or restart mid-flash
   if (isLobbyBuilt() || inLobby(player.location)) sendToLobby(player, true);
   else {
@@ -118,6 +124,11 @@ function onJoin(player, reload = false) {
       save(p);
       msg(player, "§6TierPvP V2.3: §7random §eFFA events§7 every 5-10 minutes - NUKE, Murderer, Sniper, Floor is Lava, Warden Bobby, Bounty and the §dCosmic Transformation§7. Never in duels.");
     }
+    if (!p.seenV25) {
+      p.seenV25 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.5: §7the §bAnnex§7 is open - walk through the two §bnew gates§7 in the south wall. §bWATER CLUTCH§7 (one bucket, one drop, own rating: §a+5§7 / §c-20§7), a never-rated training tower, 3 parkour routes, the Sky Deck, a cosmetic showcase and a few secrets. §e/wc§7, §e/wctrain§7, §e/parkour");
+    }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");
     if (!isLobbyBuilt()) msg(player, "§eThe server is building its maps for the first time. This takes about a minute...");
@@ -153,6 +164,8 @@ world.afterEvents.playerLeave.subscribe((ev) => {
     else if (s.mode === "ffa") onFfaQuit(ev.playerId, ev.playerName, s);
   }
   if (s.mode === "practice") leavePractice(ev.playerId, false);
+  // V2.5 Water Clutch: queue / match / training (a leave after the drop = a miss, before = unrated).
+  clutchPlayerGone(ev.playerId);
   // Disconnect / combat log: remove their mobs and restore Trapper changes.
   if (s.arenaId) fireArenaExit({ playerId: ev.playerId, playerName: ev.playerName, arenaId: s.arenaId, kitId: s.kitId, reason: "leave" });
   dropSession(ev.playerId);

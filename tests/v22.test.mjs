@@ -105,7 +105,8 @@ const blockAt = (x, dy, z) => specId(lobbyBp.at(Math.floor(C.x + x), C.y + Math.
 const isAir = (id) => id === "minecraft:air";
 
 test("lobby revision bumped so the new layout is built once (data untouched)", () => {
-  assert.equal(CONFIG.world.lobbyVersion, 3);
+  // V2.5 bumped it again (4: annex gates); still patched in place from 3.
+  assert.ok(CONFIG.world.lobbyVersion >= 3);
 });
 
 test("podium mannequins stand ON their podium blocks, with room for the body", () => {

@@ -26,6 +26,9 @@ import { TITLES, FLASHES, COMPANIONS } from "./cosmetics.js";
 import { isAdminName } from "./titles.js";
 import { QUESTS } from "./questlogic.js";
 import { MACE_VARIANTS, MAX_SLOT } from "./loadout.js";
+import { cleanClutch, clutchChoice, mergeClutch, sameClutch } from "./clutchlogic.js";
+import { cleanPk, cleanEggs, mergePk } from "./annexlogic.js";
+import { CONFIG as CFG25 } from "./config.js";
 
 export const TRANSFER_FORMAT = "tierpvp-export";
 /** Format version written by this build. Imports accept 1..TRANSFER_VERSION. */
@@ -559,8 +562,9 @@ export function validateProfile(raw, eloCfg) {
   if (Number.isInteger(raw.bestRank) && raw.bestRank >= 0 && raw.bestRank <= 20) p.bestRank = raw.bestRank;
   p.schema = Number.isInteger(raw.schema) ? raw.schema : 2;
   p.placed = typeof raw.placed === "boolean" ? raw.placed : true;
-  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24"]) if (raw[k] === true) p[k] = true;
+  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25"]) if (raw[k] === true) p[k] = true;
   Object.assign(p, cleanV24Fields(raw, name, notes));
+  Object.assign(p, cleanV25Fields(raw, name, notes));
   if (typeof raw.legacyStartElo === "number") p.legacyStartElo = raw.legacyStartElo;
   if (typeof raw.migratedFrom === "string") p.migratedFrom = raw.migratedFrom.slice(0, 16);
   return { ok: true, profile: p, notes };
@@ -646,8 +650,33 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
     }
     out.layouts = layouts;
   }
-  if (raw.secret && typeof raw.secret === "object" && !Array.isArray(raw.secret)) out.secret = { buttons: uniqStr(raw.secret.buttons, (b) => ["red", "green", "blue"].includes(b)) };
+  if (raw.secret && typeof raw.secret === "object" && !Array.isArray(raw.secret)) {
+    out.secret = { buttons: uniqStr(raw.secret.buttons, (b) => ["red", "green", "blue"].includes(b)) };
+    // V2.5 annex secrets (only written when the export has them, so V2.4 data compares unchanged).
+    if (Array.isArray(raw.secret.eggs)) out.secret.eggs = cleanEggs(raw.secret.eggs);
+  }
   if (Number.isInteger(raw.dataVersion) && raw.dataVersion > 0 && raw.dataVersion < 1000) out.dataVersion = raw.dataVersion;
+  return out;
+}
+
+/**
+ * V2.5 fields of an imported profile (optional; older exports have none):
+ * the Water Clutch block (separate rating + training record) and the
+ * parkour times. Damaged values are dropped with a note, never guessed.
+ * @returns {Record<string, any>}
+ */
+export function cleanV25Fields(raw, name = "?", notes = []) {
+  const out = {};
+  if (raw.clutch !== undefined) {
+    const c = cleanClutch(raw.clutch, CFG25.clutch);
+    if (c) out.clutch = c;
+    else notes.push(`${name}: damaged Water Clutch stats dropped`);
+  }
+  if (raw.pk !== undefined) {
+    const pk = cleanPk(raw.pk);
+    if (pk) out.pk = pk;
+    else if (raw.pk && typeof raw.pk === "object" && Object.keys(raw.pk).length) notes.push(`${name}: damaged parkour times dropped`);
+  }
   return out;
 }
 
@@ -658,7 +687,7 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
  * quest progress takes the higher count; the destination's own choices
  * (equipped title / flash, Mace variant, layouts, active quest) win.
  */
-export function mergeV24(incoming, existing) {
+export function mergeV24(incoming, existing, policy = "skip") {
   const p = incoming;
   const e = existing ?? {};
   const union = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
@@ -688,7 +717,23 @@ export function mergeV24(incoming, existing) {
   if (e.layouts || p.layouts) p.layouts = { ...(p.layouts ?? {}), ...(e.layouts ?? {}) };
   if (typeof e.mace === "string") p.mace = e.mace;
   if (typeof e.spear === "string") p.spear = e.spear;
-  if (e.secret || p.secret) p.secret = { buttons: union(e.secret?.buttons, p.secret?.buttons) };
+  if (e.secret || p.secret) {
+    const eggs = Array.isArray(e.secret?.eggs) || Array.isArray(p.secret?.eggs) ? union(e.secret?.eggs, p.secret?.eggs) : undefined;
+    p.secret = { buttons: union(e.secret?.buttons, p.secret?.buttons) };
+    if (eggs) p.secret.eggs = eggs;
+  }
+  // V2.5 Water Clutch: the RATED block is chosen as a whole (a side that
+  // never played loses nothing; otherwise the import policy decides); the
+  // training record and parkour times keep the best of both. Repeat-safe.
+  if (e.clutch || p.clutch) {
+    const m = mergeClutch(e.clutch, p.clutch, clutchChoice(e.clutch, p.clutch, policy), CFG25.clutch);
+    if (m) p.clutch = m;
+  }
+  if (e.pk || p.pk) {
+    const pk = mergePk(e.pk, p.pk);
+    if (pk) p.pk = pk;
+    else delete p.pk;
+  }
   if (e.settings && p.settings) {
     for (const k of ["questHud", "watchFlashes"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
   }
@@ -696,7 +741,7 @@ export function mergeV24(incoming, existing) {
   return p;
 }
 
-const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear"];
+const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear", "clutch", "pk"];
 
 /** JSON with sorted object keys and sorted string arrays (order-insensitive compare). */
 function canon(v) {
@@ -711,12 +756,12 @@ function canon(v) {
  * lacks, merged in (union - nothing removed, stats untouched).
  * @returns {Record<string, any>|undefined} the profile to write, or undefined if nothing is new
  */
-export function v24Additions(existing, incoming) {
+export function v24Additions(existing, incoming, policy = "skip") {
   if (!existing || !incoming) return undefined;
   const inc = {};
   for (const k of V24_KEYS) if (incoming[k] !== undefined) inc[k] = JSON.parse(JSON.stringify(incoming[k]));
   if (!Object.keys(inc).length) return undefined;
-  const merged = mergeV24(inc, existing);
+  const merged = mergeV24(inc, existing, policy);
   // A kept player's own choices never change (only unlocks / progress are added).
   if (merged.cos && existing.cos) {
     merged.cos.title = existing.cos.title ?? "";
@@ -731,6 +776,8 @@ export function v24Additions(existing, incoming) {
   let changed = false;
   for (const k of V24_KEYS) {
     if (merged[k] === undefined) continue;
+    // V2.5: an unplayed Water Clutch block on both sides is "the same".
+    if (k === "clutch" && existing.clutch && sameClutch(merged.clutch, existing.clutch) && canon(merged.clutch.train) === canon(existing.clutch.train)) continue;
     if (canon(merged[k]) !== canon(existing[k])) {
       out[k] = merged[k];
       changed = true;
@@ -748,6 +795,7 @@ const SETTINGS_SPEC = {
   practiceHealthPct: "number",
   boxingHits: "number",
   eventsEnabled: "boolean",
+  clutchEnabled: "boolean",
 };
 
 /** Only known server settings with the right type survive. */
@@ -876,6 +924,7 @@ export function isEmptyProfile(p, eloCfg) {
  * @property {number} [playtimeFrom] current destination seconds
  * @property {number} [playtimeTo]   seconds after the import (max of both, never lowered)
  * @property {boolean} [unlocks]    V2.4: identical / kept player who gets quest + cosmetic unlocks merged in
+ * @property {ConflictPolicy} [policy] V2.5: the import policy (decides the Water Clutch block separately)
  */
 
 /**
@@ -934,8 +983,8 @@ export function planImport(exp, dest, opts) {
     else action = "keep";
     const ptFrom = Math.floor(dest.playtime[targetId] ?? 0);
     const ptIn = Math.floor(exp.playtime[inc.id] ?? 0);
-    const unlocks = (action === "same" || action === "keep") && !!v24Additions(existing, inc);
-    items.push({ action, incoming: inc, existing, matchedBy, targetId, playtimeFrom: ptFrom, playtimeTo: Math.max(ptFrom, ptIn), unlocks });
+    const unlocks = (action === "same" || action === "keep") && !!v24Additions(existing, inc, policy);
+    items.push({ action, incoming: inc, existing, matchedBy, targetId, playtimeFrom: ptFrom, playtimeTo: Math.max(ptFrom, ptIn), unlocks, policy });
   }
   const count = (a) => items.filter((i) => i.action === a).length;
   return {
@@ -954,14 +1003,14 @@ export function planImport(exp, dest, opts) {
 export function profileToWrite(item, exportId, at) {
   // V2.4: stats stay as they are here, but unlocks / completed quests from
   // the other world are merged in (union; repeat imports add nothing).
-  if (item.action === "same" || item.action === "keep") return v24Additions(item.existing, item.incoming);
+  if (item.action === "same" || item.action === "keep") return v24Additions(item.existing, item.incoming, item.policy ?? "skip");
   const p = JSON.parse(JSON.stringify(item.incoming));
   p.id = item.targetId;
   if (item.existing) {
     if (item.existing.name && item.existing.name !== "?") p.name = item.existing.name;
     // Destination keeps its own once-only flags (welcome notes, celebrated titles).
-    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24"]) if (item.existing[k]) p[k] = true;
-    mergeV24(p, item.existing); // V2.4: unlocks / quests unioned, the destination's own choices kept
+    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25"]) if (item.existing[k]) p[k] = true;
+    mergeV24(p, item.existing, item.policy ?? "skip"); // V2.4: unlocks / quests unioned, the destination's own choices kept (V2.5: + Water Clutch / parkour)
     if (typeof item.existing.bestRank === "number") p.bestRank = Math.max(item.existing.bestRank, p.bestRank ?? 0);
     p.imp = { x: exportId, t: at };
   } else {

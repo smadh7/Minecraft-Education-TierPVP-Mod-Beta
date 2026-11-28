@@ -79,7 +79,7 @@ ok(`${KITS.length} kits + ${ALL_KITS.length - KITS.length} special kits + ${ANIM
 const scriptsDir = join(root, "packs", "TierPVP_BP", "scripts");
 const files = readdirSync(scriptsDir).filter((f) => f.endsWith(".js"));
 let blockRefs = 0;
-for (const f of ["maps.js", "lobbymap.js", "protection.js", "eventlogic.js"]) {
+for (const f of ["maps.js", "lobbymap.js", "protection.js", "eventlogic.js", "annexmap.js"]) {
   const src = readFileSync(join(scriptsDir, f), "utf8");
   for (const m of src.matchAll(/(getComponent\()?"minecraft:([a-z_]+)"/g)) {
     if (m[1]) continue; // component ids, not blocks
@@ -189,6 +189,35 @@ ok(`${files.length} script files, imports resolve, only stable modules used`);
     for (const m of src.matchAll(/\bplaySound\(\s*"([a-z0-9_.]+)"/g)) S(f, m[1]);
   }
   ok(`${np} particle + ${ns} sound references exist in vanilla`);
+}
+
+// ---- V2.5 Water Clutch + annex runtime ------------------------------------------
+// Every "minecraft:..." literal in the runtime files must be a real block,
+// item, particle or a component id; the annex NPCs' gear must be real items.
+{
+  const list = (f) => new Set(readFileSync(join(root, "tools", f), "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#")));
+  const particles = list("vanilla-particles.txt");
+  const COMPONENTS = new Set(["minecraft:inventory", "minecraft:health", "minecraft:equippable"]);
+  let n = 0;
+  for (const f of ["clutch.js", "annex.js", "annexlogic.js", "clutchlogic.js"]) {
+    const src = readFileSync(join(scriptsDir, f), "utf8");
+    for (const m of src.matchAll(/"(minecraft:[a-z_]+)"/g)) {
+      n++;
+      const id = m[1];
+      if (!blocks.has(id) && !items.has(id) && !particles.has(id) && !COMPONENTS.has(id)) err(`${f}: ${id} is not a vanilla block, item, particle or component`);
+    }
+  }
+  // annexmap.js needs the game runtime to load, so its NPC gear is read as text.
+  {
+    const src = readFileSync(join(scriptsDir, "annexmap.js"), "utf8");
+    const gears = [...src.matchAll(/gear:\s*\{([^}]*)\}/g)];
+    if (gears.length < 4) err(`annexmap.js: expected the 4 annex NPCs' gear (found ${gears.length})`);
+    for (const g of gears) for (const m of g[1].matchAll(/"slot\.[a-z.]+"\s*:\s*"([a-z_]+)"/g)) {
+      n++;
+      if (!items.has(`minecraft:${m[1]}`)) err(`annexmap.js: NPC gear item ${m[1]} does not exist`);
+    }
+  }
+  ok(`${n} Water Clutch / annex ids valid`);
 }
 
 if (errors.length) {

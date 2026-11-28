@@ -16,6 +16,7 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - **V2.3:** `/export` + `/import` between worlds and 8 FFA minigame events.
 - **V2.4:** **quests** and questlines, equippable **titles** (including live #1/#2/#3 and Veteran), cosmetic **Victory Flashes**, 3 **Mace variants**, a **kit layout editor**, potion effects that survive kill refills, Trapper sand + netherrack and a real fix for the bucket bug.
 - **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
+- **V2.5:** the **Annex**, a new park behind two gates in the lobby's south wall: **WATER CLUTCH** (one water bucket, one drop, its own rating: **+5** clean landing / **−20** miss), a never-rated **training tower** with 5 heights, **3 parkour routes** (Easy / Medium / Hard) with records, spectator **stands** and an elevated **Sky Deck**, a **cosmetic showcase**, a Hall of Fame and three secrets.
 - Uses **only stable Script APIs**: `@minecraft/server` 2.6.0 and `@minecraft/server-ui` 2.0.0. It needs **no experiments**, no Beta APIs and no `graphics.pbr`.
 
 ![Colosseum](docs/maps/colosseum.png) ![Forest Ruins](docs/maps/forest.png) ![Nether Citadel](docs/maps/citadel.png)
@@ -30,12 +31,12 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.4.0.mcaddon`](releases/v2.4.0/TierPVP-v2.4.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.4.0.mcpack`](releases/v2.4.0/TierPVP_BP-v2.4.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.4.0.mcpack`](releases/v2.4.0/TierPVP_RP-v2.4.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right) |
-| [`releases/v2.3.0/`](releases/v2.3.0/), [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
+| [`TierPVP-v2.5.0.mcaddon`](releases/v2.5.0/TierPVP-v2.5.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.5.0.mcpack`](releases/v2.5.0/TierPVP_BP-v2.5.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.5.0.mcpack`](releases/v2.5.0/TierPVP_RP-v2.5.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right) |
+| [`releases/v2.4.1/`](releases/v2.4.1/), [`releases/v2.4.0/`](releases/v2.4.0/), [`releases/v2.3.0/`](releases/v2.3.0/), [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
-**Updating from v2.3.0 or v2.2.x?** Install the v2.4.0 `.mcaddon` and open the same world. A `pre_v2_4` backup is written first, then the new V2.4 fields (quests, titles, flashes, layouts, Mace variant) are only *added*; nothing is reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Updating from v2.4.x?** Install the v2.5.0 `.mcaddon` and open the same world. A `pre_v2_5` backup is written first; V2.5 only *adds* annex secrets (and Water Clutch / parkour data the first time someone plays). Elo and every other stat are untouched. The annex is built next to the lobby on the first start (about a minute). **Updating from v2.3.0 or v2.2.x?** Install the `.mcaddon` and open the same world. A `pre_v2_4` backup is written first, then the new V2.4 fields (quests, titles, flashes, layouts, Mace variant) are only *added*; nothing is reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 1. Open the file on GitHub and click **Download raw file** (the ⤓ button).
    - The file is already a proper `.mcaddon` / `.mcpack`. Don't unzip or rename it.
@@ -100,6 +101,9 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/event` *(MADHUP)* | **V2.3.** Minigame events: on / off, start any event now, stop the current one |
 | `/quest` | **V2.4.** Quest Book. `/quest start <id>`, `/quest progress`, `/quest cancel`, `/quest list`, `/quest hud` (tracker on / off) |
 | `/layout [edit\|done]` | **V2.4.** Kit layout editor (lobby only). `done` saves and ends drag-and-drop editing |
+| `/wc [join\|leave\|train]` | **V2.5.** Water Clutch: join / leave the queue, or open training. With no argument: leaves the queue if you're in it, otherwise opens the Water Clutch menu |
+| `/wctrain [height]` | **V2.5.** Water Clutch training tower (8, 16, 24, 32 or 40 blocks). Never changes your rating |
+| `/parkour [quit\|times]` | **V2.5.** Stop the current parkour run, or show your best times. With no argument: the parkour menu |
 
 Names with spaces need quotes: `/setelo "Some Name" 1200`. A partial name works; if several players match, a list opens.
 
@@ -339,6 +343,38 @@ RESTORE DEFAULTS resets one kit, or one variant. Every variant of Mace and Spear
 
 **Potion effects you drank survive kill refills** with their exact remaining time; they are never refreshed or extended.
 
+## The Annex and WATER CLUTCH (V2.5)
+
+Walk through either of the **two new gates** in the lobby's south wall (between the Practice wing and the cherry gardens). The annex is its own building, so the lobby itself is unchanged apart from the gates.
+
+| Area | Where | What it's for |
+|---|---|---|
+| **Hall of Fame** | north wall, facing you as you enter | Water Clutch Top 10, parkour records, server records |
+| **Water Clutch arena** | centre | Towers A and B (4 lanes each), the WATER CLUTCH NPC, a rules board and a live board |
+| **Stands + Sky Deck** | in front of the towers | Spectator rows (slab steps), and an elevated deck 16 blocks up (lodestone lift pad on the west side) |
+| **Training tower** | west | 4 lanes, pick a height, endless drops, never rated |
+| **Cosmetic showcase** | north-west pavilion | Every title, the companion on a pedestal, the 8 Victory Flashes as particle wisps, and a COSMETICS NPC |
+| **Parkour garden** | east | Easy, Medium and Hard routes with checkpoints and timers. Hard ends on the Sky Deck bridge |
+| **South garden** | south | Trees, benches, paths, and somewhere a few **secrets** (find all three for the *Explorer* title) |
+
+### Water Clutch rules
+1. Click the **WATER CLUTCH** NPC or type `/wc`. With 2+ players queued it waits up to 10 s for more (max 4, one per lane), then starts. Two matches can run at once (towers A and B).
+2. Everyone is teleported onto their own lane's start platform, **40 blocks** above the pad, all at the same height. Your **inventory is cleared** and you get **exactly one water bucket**. You're in Survival and **frozen** (movement and jump) during a 5-second countdown, and the bucket is refused until the drop.
+3. **DROP!** Every platform of the tower is removed in the **same tick**, and everyone is unfrozen together.
+4. Place the water on the pad (only inside your own lane, only below the start) and **land in it**. Success = down on the pad, in water, and no fall damage for 6 ticks.
+5. Results go to everyone, with the rating change: **clean landing +5**, **miss −20**. The rating is separate from Elo, has a floor of 0, and tracks wins, losses, success rate and streaks. After ~3.5 s everyone returns to the arena floor with the lobby hotbar in Adventure mode, and a **Queue again** prompt opens.
+
+**Fairness rules:**
+- Leaving **before** the drop (`/spawn`, disconnect) is never rated.
+- Leaving **after** the drop counts as a miss, so the −20 can't be dodged.
+- An admin cancel, a server stop or "no landing within 10 s" voids the attempt: no rating.
+- Each player gets one result per match (the first verdict wins), and a match pays out exactly once.
+- Damage is cancelled on the towers, so nobody dies.
+
+**Training** (`/wctrain` or the WC TRAINING NPC) uses the same lanes: pick a height (8–40), and you're dropped again automatically 1.5 s after each landing. The compass changes the height, the feather drops you again, and the red dye leaves. Your training record (attempts, successes, best height) is kept, but **training never touches the rating**.
+
+**Clutch Master** title: 25 rated clean landings.
+
 ## Moving data between worlds (V2.3)
 
 *V2.4: exports also carry quests, titles, flashes, layouts and the Mace variant. V2.3 exports still import. For players who already exist, imported unlocks are merged and never overwrite local choices. Details in [`docs/MIGRATION.md`](docs/MIGRATION.md).*
@@ -386,6 +422,8 @@ The add-on reproduces this:
 The full explanation is in [`docs/ATTRIBUTE_SWAPPING.md`](docs/ATTRIBUTE_SWAPPING.md). It covers detection, the 2-tick window and spam guard, the maths, how enchantments interact, how close this is to Java, the remaining limits, and the optional fidelity settings.
 
 ## Maps and world
+
+**The Annex (V2.5)** is a 93×61 park south of the lobby, behind two gates in its south wall. It has its own walls with an invisible barrier above them, sealed glass towers, and lit paths. See [The Annex and WATER CLUTCH](#the-annex-and-water-clutch-v25).
 
 **The spawn hub (V2)** is a 93×93 network-style lobby:
 - **Spawn plaza:** a beacon monument and fountain ring.
@@ -442,6 +480,13 @@ The lobby and maps are protected from breaking.
   - **Bottom flash prompt:** a resource-pack UI override, like the quest tracker. A client that ignores it shows the prompt as a normal title, and a short action-bar line is also shown.
   - **TOJI WORM** is moved by script every 2 ticks (no AI pathfinding) and only exists in the lobby and AFK garden. It may lag a step behind on a busy server.
   - **Black hole miss outside the arena** is shown as a short visual only, with no pull, because the rules only allow pulls inside the arena.
+- **V2.5 limits:**
+  - **Water placement isn't an event** in the stable API, so a landing is judged from what the player reports: feet down at the pad, `isInWater`, and no fall-damage event for 6 ticks. A fall-damage event is the miss signal. A dry landing on the pad is the backup signal.
+  - **Freezing** uses input permissions (movement + jump) plus a position check every 5 ticks. A player's look direction isn't locked, and that's fair because it's the same for everyone.
+  - **Two matches at once** (towers A and B, 4 players each). A third group waits in the queue.
+  - **Sessions aren't saved:** if the server stops mid-drop, nobody is rated, and on the next start everyone is put back at spawn with the lobby hotbar.
+  - **Parkour timing** is sampled every 4 ticks (±0.2 s).
+- **V2.5 is not tested in-game.** It is checked only in Node: typecheck, the validator (every block, item, particle and texture id) and 276 automated tests. The geometry tests simulate the whole annex: walkability, sealed lanes, parkour jump distances and no escapes. The runtime tests run full Water Clutch matches, disconnects, cancels, training, lifts, secrets and a parkour run on a simulated engine. **Multiplayer testing is still needed:** see the list in the release notes.
 - **V2.4.0 was played in real Education multiplayer by the owner.** The Mace kit and bucket placement and reset were confirmed working there, and the issues reported are what V2.4.1 fixes. **V2.4.1 itself has not been tested in-game.** It is checked only in Node: typecheck, the validator (including every particle and sound id) and 237 automated tests with simulated APIs. These include flashes that run on a simulated tick queue (killer moves, victim reactions, coloured particles, the prompt, cleanup and putting the killer back), title permissions, per-variant layouts, Spear variants and the 24 → 25 migration.
 - **V2.1 was tried by the owner on a copy of a world. V2.2, v2.2.1 and V2.3 have not been tested in-game.** V2.4 is checked only in Node: typecheck, the validator and 204 automated tests with simulated APIs, including flashes interrupted by disconnect, death or restart, simultaneous flashes, a kit change mid-quest, reward exploits, cross-world import of V2.4 data and falling Trapper sand. V1 was confirmed working in Education 26.32. V2.3 (transfers and all 8 events) is only checked in Node, without the game:
   - type-checking against the official 2.6.0 typings,

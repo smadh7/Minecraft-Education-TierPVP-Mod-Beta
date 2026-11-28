@@ -22,6 +22,7 @@ import { playtimeSeconds, setPlaytime, topByPlaytime, flushAll } from "./playtim
 import { fmtDuration } from "./format.js";
 import { BOT_TYPES, BOT_TYPE_IDS, DIFFICULTIES, DIFFICULTY_IDS, GEAR_PRESETS } from "./practicedefs.js";
 import { spawnFreeBot, clearFreeBots, freeBotCount, practiceSummary, activePracticeCount, practiceSlotsFree, leavePractice } from "./practice.js";
+import { leaveClutch, cancelAllClutch } from "./clutch.js";
 import { activeDuelCount, totalQueued, forfeit } from "./duels.js";
 import { ffaCount } from "./ffa.js";
 import { MAP_IDS } from "./maps.js";
@@ -63,7 +64,7 @@ export async function adminPanel(player) {
     .body(`§7Welcome, ${profileBadge(profileOf(player), tierOf(profileOf(player)))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
     .button(`§0Players §8(${online} online)\n§8Elo, tier, playtime, actions`, "textures/items/name_tag")
     .button("§0Leaderboards\n§8Elo, kills, playtime", "textures/items/nether_star")
-    .button(`§0Game modes\n§8FFA ${onOff(st.ffaEnabled)} §8Duels ${onOff(st.duelsEnabled)} §8Practice ${onOff(st.practiceEnabled)}`, "textures/items/comparator")
+    .button(`§0Game modes\n§8FFA ${onOff(st.ffaEnabled)} §8Duels ${onOff(st.duelsEnabled)} §8Practice ${onOff(st.practiceEnabled)} §8WC ${onOff(st.clutchEnabled)}`, "textures/items/comparator")
     .button(`§0Practice AI\n§8Difficulty, spawn / clear opponents`, "textures/items/netherite_sword")
     .button("§0Teleport\n§8Lobby / to a player", "textures/items/ender_pearl")
     .button("§0Rebuild arenas\n§8Lobby, FFA, duel and practice maps", "textures/items/iron_pickaxe")
@@ -400,6 +401,7 @@ function sendPlayerHome(t) {
   const s = session(t);
   if (s.mode === "duel" || s.duelId !== undefined) forfeit(t.id, "sent to lobby by an admin");
   else if (s.mode === "practice") leavePractice(t.id, true);
+  else if (s.mode === "clutch") leaveClutch(t, "admin"); // V2.5: never rated
   else sendToLobby(t);
 }
 
@@ -430,15 +432,17 @@ async function modesMenu(player) {
       CONFIG.duels.boxingHitOptions.map((n) => `First to ${n} hits`),
       { defaultValueIndex: Math.max(0, CONFIG.duels.boxingHitOptions.indexOf(st.boxingHits ?? CONFIG.duels.boxingHitsToWin)) }
     )
-    .label("§7Disabling a mode stops new joins. Players already in a game finish normally. The Boxing target applies to new duels.");
+    .toggle("Water Clutch (queue + training)", { defaultValue: st.clutchEnabled !== false })
+    .label("§7Disabling a mode stops new joins. Players already in a game finish normally (Water Clutch: running drops are cancelled, never rated). The Boxing target applies to new duels.");
   const r = await showForm(player, f);
   if (!r || r.canceled || !guard(player)) return back(player);
   const v = r.formValues ?? [];
   const hits = CONFIG.duels.boxingHitOptions[Number(v[3] ?? -1)] ?? st.boxingHits ?? CONFIG.duels.boxingHitsToWin;
-  updateSettings({ ffaEnabled: v[0] !== false, duelsEnabled: v[1] !== false, practiceEnabled: v[2] !== false, boxingHits: hits });
+  updateSettings({ ffaEnabled: v[0] !== false, duelsEnabled: v[1] !== false, practiceEnabled: v[2] !== false, boxingHits: hits, clutchEnabled: v[4] !== false });
   const s = settings();
-  msg(player, `§aModes saved: FFA ${onOff(s.ffaEnabled)}§a, Duels ${onOff(s.duelsEnabled)}§a, Practice ${onOff(s.practiceEnabled)}§a, Boxing first to §f${s.boxingHits}§a hits`);
-  console.log(`[TierPvP] admin ${player.name} modes ffa=${s.ffaEnabled} duels=${s.duelsEnabled} practice=${s.practiceEnabled}`);
+  if (!s.clutchEnabled) cancelAllClutch("disabled by an admin");
+  msg(player, `§aModes saved: FFA ${onOff(s.ffaEnabled)}§a, Duels ${onOff(s.duelsEnabled)}§a, Practice ${onOff(s.practiceEnabled)}§a, Water Clutch ${onOff(s.clutchEnabled)}§a, Boxing first to §f${s.boxingHits}§a hits`);
+  console.log(`[TierPvP] admin ${player.name} modes ffa=${s.ffaEnabled} duels=${s.duelsEnabled} practice=${s.practiceEnabled} clutch=${s.clutchEnabled}`);
   back(player);
 }
 
@@ -555,6 +559,7 @@ const BACKUPS = [
   { label: "pre_v2_2", name: "Before V2.2 update", auto: true },
   { label: "pre_v2_4", name: "Before V2.4 update", auto: true },
   { label: "pre_v2_4_1", name: "Before V2.4.1 update", auto: true },
+  { label: "pre_v2_5", name: "Before V2.5 update", auto: true },
   { label: "manual", name: "Manual backup" },
   { label: "before_restore", name: "Before last restore", auto: true },
   { label: "before_import", name: "Before last import", auto: true },

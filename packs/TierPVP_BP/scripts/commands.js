@@ -15,6 +15,8 @@ import { joinFfa, isTagged } from "./ffa.js";
 import { sendRequest, acceptRequest, denyRequest, joinQueue, leaveQueue, forfeit } from "./duels.js";
 import { duelMenu, ffaMenu, challengeMenu, showProfileOf, profileMenu, tierLadderForm, pickKit, practiceMenu } from "./ui.js";
 import { leavePractice } from "./practice.js";
+import { leaveClutch, leaveClutchQueue, clutchMenu, trainMenu, startTraining, joinClutchQueue, isClutchQueued } from "./clutch.js";
+import { parkourMenu, quitParkour, parkourTimesText } from "./annex.js";
 import { toggleAfk, leaveAfk } from "./afk.js";
 import { adminPanel, canAdmin, pickProfile, confirmEloEdit, confirmReset, eventsMenu } from "./admin.js";
 import { playtimeSeconds, playtimeOfName } from "./playtime.js";
@@ -125,7 +127,12 @@ export function registerCommands(reg) {
       leavePractice(player.id, true);
       return;
     }
+    if (s.mode === "clutch") {
+      leaveClutch(player, "spawn");
+      return;
+    }
     leaveQueue(player, true);
+    leaveClutchQueue(player, true);
     sendToLobby(player);
   });
   reg.registerCommand(def("spawn", "Return to spawn (forfeits an active duel)."), toSpawn);
@@ -192,6 +199,28 @@ export function registerCommands(reg) {
   );
 
   reg.registerCommand(def("practice", "Practice against AI opponents (never changes Elo)."), playerCmd((player) => practiceMenu(player)));
+
+  // ---- V2.5: Water Clutch + lobby parkour ------------------------------------
+  reg.registerEnum("tpvp:wcaction", ["join", "leave", "train"]);
+  reg.registerCommand(
+    def("wc", "Water Clutch (separate rating): /wc (menu), /wc join, /wc leave, /wc train. /spawn leaves a drop.", { opt: [P("tpvp:wcaction", CustomCommandParamType.Enum)] }),
+    playerCmd((player, action) => {
+      if (action === "join") return joinClutchQueue(player);
+      if (action === "leave") return leaveClutchQueue(player) || msg(player, "§7You are not in the Water Clutch queue.");
+      if (action === "train") return trainMenu(player);
+      if (session(player).mode === "lobby" && isClutchQueued(player.id)) return leaveClutchQueue(player);
+      return clutchMenu(player);
+    })
+  );
+  reg.registerCommand(
+    def("wctrain", "Water Clutch training tower (never rated): /wctrain [height].", { opt: [P("height", CustomCommandParamType.Integer)] }),
+    playerCmd((player, height) => (typeof height === "number" ? startTraining(player, height) : trainMenu(player)))
+  );
+  reg.registerEnum("tpvp:pkaction", ["quit", "times"]);
+  reg.registerCommand(
+    def("parkour", "Lobby parkour (3 routes): /parkour (menu), /parkour quit, /parkour times.", { opt: [P("tpvp:pkaction", CustomCommandParamType.Enum)] }),
+    playerCmd((player, action) => (action === "quit" ? quitParkour(player, true) : action === "times" ? msg(player, parkourTimesText(profileOf(player))) : parkourMenu(player)))
+  );
 
   reg.registerCommand(
     def("playtime", "Show your (or another player's) total playtime.", { opt: [P("player", CustomCommandParamType.String)] }),

@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.4.1";
+export const ADDON_VERSION = "2.5.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -173,8 +173,10 @@ export const CONFIG = {
     /**
      * Bump to rebuild only the spawn lobby. 1 = V1 lobby, 2+ = network-style
      * hub. V2.2 = 3: lower leaderboard boards, podium mannequins.
+     * V2.5 = 4: two gates in the south wall to the new annex (patched in
+     * place from 2 / 3: only the gate + corridor cells are re-placed).
      */
-    lobbyVersion: 3,
+    lobbyVersion: 4,
     /** Practice wing: private training pits (one player + one AI opponent each). */
     practiceY: 140,
     practiceBaseX: 3000,
@@ -186,6 +188,14 @@ export const CONFIG = {
     afk: { x: -300, y: 150, z: 0 },
     afkRadius: 9,
     afkVersion: 1,
+    /**
+     * V2.5 lobby annex (south of the spawn lobby, through two new gates in
+     * its south wall): Water Clutch towers + training tower, spectator
+     * stands, Sky Deck, parkour, cosmetic showcase, Hall of Fame and a
+     * secret room. Built as its own unit: the spawn lobby itself is never
+     * cleared or rebuilt for it. Bump to rebuild only the annex.
+     */
+    annexVersion: 1,
   },
 
   // ---------------------------------------------------------------------------
@@ -405,6 +415,52 @@ export const CONFIG = {
       /** TOJI WORM follows its owner in the lobby / AFK garden only (never in fights). */
       followEveryTicks: 2,
     },
+  },
+
+  // ---------------------------------------------------------------------------
+  //  Water Clutch (V2.5). Its rating is separate from every kit / overall Elo.
+  // ---------------------------------------------------------------------------
+  clutch: {
+    /** Default for the admin toggle (Admin panel > Game modes). */
+    enabled: true,
+    /** Water Clutch rating every player starts with (separate from Elo). */
+    startRating: 1000,
+    /** Rating change for a clean landing / a failed landing. */
+    successDelta: 5,
+    failDelta: 20,
+    /** The rating never goes below this. */
+    floor: 0,
+    /** Players per match (one per lane; a tower has 4 lanes). */
+    minPlayers: 2,
+    maxPlayers: 4,
+    /** With at least minPlayers queued, wait this long for more before starting. */
+    fillWaitSeconds: 10,
+    /** Frozen on the start platform for this long before the release. */
+    countdownSeconds: 5,
+    /** Competitive drop height (blocks above the landing pad; same for everyone). */
+    height: 40,
+    /** Training tower heights the player can pick from. */
+    trainingHeights: [8, 16, 24, 32, 40],
+    /** A landing in water is confirmed after this many ticks without fall damage. */
+    confirmTicks: 6,
+    /** No landing this long after the release = attempt voided (never rated). */
+    timeoutTicks: 200,
+    /** Results stay on screen this long before everybody returns to spawn. */
+    returnDelayTicks: 70,
+    /**
+     * Leaving (/spawn, disconnect) AFTER the release counts as a failed
+     * landing, so the -20 can't be dodged (like a duel forfeit). Leaving
+     * before the release, an admin cancel or a server stop is never rated.
+     */
+    leaveAfterReleaseIsFail: true,
+    /** Training: ticks between a landing and the next automatic drop. */
+    trainResetTicks: 30,
+    /** Training: short "ready... drop" freeze on the platform. */
+    trainCountdownTicks: 30,
+    /** Training ends after this many drops in a row without using the bucket (AFK guard). */
+    trainAfkLimit: 5,
+    /** Water Clutch Champion title: rated successful clutches needed. */
+    titleSuccesses: 25,
   },
 
   /** Global leaderboard size. */

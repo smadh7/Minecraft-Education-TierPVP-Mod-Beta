@@ -13,6 +13,8 @@ import { profileOf, save, topByElo, topByKills, syncScores, refreshSidebar, allP
 import { TIERS, tierOf, tierBadge } from "./tiers.js";
 import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
 import { LOBBY2_NPCS, LOBBY2_PODIUMS, podiumSkin } from "./lobbymap.js";
+import { ANNEX_NPCS, ANNEX_HOLOS } from "./annexmap.js";
+import { isAnnexBuilt } from "./arenas.js";
 import { KITS } from "./kits.js";
 import { overheadTag, isAdminName, profileBadge } from "./titles.js";
 import { titleTag, adminTitleShown } from "./cosmetics.js";
@@ -30,13 +32,31 @@ const NPC_TYPE = "tpvp:lobby_npc";
 const NPC_TAG = "tpvp_npc";
 const PODIUM_TAG = "tpvp_podium";
 const V2 = W.lobbyVersion >= 2;
+/** V2.5 (lobby revision 4): the annex south of spawn is part of the lobby. */
+const V4 = W.lobbyVersion >= 4;
+/** Every clickable lobby NPC (spawn lobby + annex). */
+export const ALL_LOBBY_NPCS = V4 ? [...LOBBY2_NPCS, ...ANNEX_NPCS] : LOBBY2_NPCS;
+/** NPCs to keep right now: the annex ones only once the annex is built (never floating over nothing). */
+function npcList() {
+  return V4 && isAnnexBuilt() ? ALL_LOBBY_NPCS : LOBBY2_NPCS;
+}
+/** Hologram ids to keep right now (annex boards only once the annex is built; its gate signs always). */
+function holoIds() {
+  const annex = V4 && isAnnexBuilt();
+  return Object.keys(LOBBY_HOLOS).filter((id) => annex || !ANNEX_HOLOS[id] || id.startsWith("annexGate"));
+}
+/** Entity search radius around the lobby centre (covers the annex too). */
+const SEARCH_R = V4 ? 140 : 100;
 
 export function lobbySpawn() {
   return W.lobbySpawn;
 }
 
-/** Send a player to spawn with the lobby hotbar. */
-export function sendToLobby(player, silent = false) {
+/**
+ * Send a player to spawn with the lobby hotbar.
+ * @param {{pos:{x:number,y:number,z:number}, look?:{x:number,y:number,z:number}}} [at] V2.5: arrive here instead of the spawn point (still the lobby: e.g. next to the Water Clutch towers)
+ */
+export function sendToLobby(player, silent = false, at = undefined) {
   if (!isValid(player)) return;
   const s = session(player);
   if (s.arenaId) fireArenaExit({ playerId: player.id, playerName: player.name, arenaId: s.arenaId, kitId: s.kitId, reason: "lobby" });
@@ -48,7 +68,8 @@ export function sendToLobby(player, silent = false) {
   try {
     player.setSpawnPoint({ dimension: dim(), x: Math.floor(W.lobbySpawn.x), y: Math.floor(W.lobbySpawn.y), z: Math.floor(W.lobbySpawn.z) });
   } catch {}
-  teleport(player, W.lobbySpawn, { x: W.lobby.x + 0.5, y: W.lobbySpawn.y, z: W.lobby.z - 20 });
+  if (at) teleport(player, at.pos, at.look);
+  else teleport(player, W.lobbySpawn, { x: W.lobby.x + 0.5, y: W.lobbySpawn.y, z: W.lobby.z - 20 });
   giveLobbyItems(player);
   // V2.2: re-check a few ticks later (items can come back after a respawn).
   for (const t of [3, 20, 60]) system.runTimeout(() => isValid(player) && purgeFightItems(player, true), t);
@@ -141,7 +162,7 @@ function holoText(id) {
   switch (id) {
     case "welcome":
       return V2
-        ? ["§6§lTIER §e§lPVP §r§8| §7Network Hub", "§cFFA §7east  §bDuels §7west  §dPractice §7south", "§6Leaderboards §7north", "§fClick the NPCs or use your hotbar!"].join("\n")
+        ? ["§6§lTIER §e§lPVP §r§8| §7Network Hub", "§cFFA §7east  §bDuels §7west  §dPractice §7south", V4 ? "§6Leaderboards §7north  §bWater Clutch §7south gates" : "§6Leaderboards §7north", "§fClick the NPCs or use your hotbar!"].join("\n")
         : ["§6§lTIER §e§lPVP", "§7Java-style ranked PvP", "§fUse your hotbar or §e/duel §f/ §e/ffa"].join("\n");
     case "topElo":
       return eloLines();
@@ -231,7 +252,22 @@ function holoText(id) {
         "§7Attribute swapping works like Java 1.21",
       ].join("\n");
   }
+  for (const fn of holoTextFns) {
+    const t = fn(id);
+    if (typeof t === "string") return t;
+  }
   return "";
+}
+
+/** V2.5: extra hologram texts (annex boards) provided by other modules: (id) => text | undefined. */
+const holoTextFns = [];
+export function addHoloText(fn) {
+  holoTextFns.push(fn);
+}
+/** V2.5: extra ids refreshed with the cheap live counters. */
+const liveExtra = [];
+export function addLiveHolos(ids) {
+  liveExtra.push(...ids);
 }
 
 function holoLoc(id) {
@@ -257,11 +293,11 @@ export function refreshHolograms(only = undefined) {
   const center = { x: W.lobby.x, y: W.lobby.y, z: W.lobby.z };
   let existing = [];
   try {
-    existing = d.getEntities({ type: HOLO_TYPE, location: center, maxDistance: 100 });
+    existing = d.getEntities({ type: HOLO_TYPE, location: center, maxDistance: SEARCH_R });
   } catch {
     return;
   }
-  const ids = Object.keys(LOBBY_HOLOS);
+  const ids = holoIds();
   if (!only) {
     // Remove holograms of ids that no longer exist (e.g. after the V1 -> V2 lobby).
     for (const e of existing) {
@@ -271,7 +307,7 @@ export function refreshHolograms(only = undefined) {
     }
   }
   for (const id of only ?? ids) {
-    if (!LOBBY_HOLOS[id]) continue;
+    if (!LOBBY_HOLOS[id] || !ids.includes(id)) continue;
     const tag = `${HOLO_TAG}_${id}`;
     const mine = existing.filter((e) => {
       try {
@@ -307,7 +343,7 @@ export function refreshHolograms(only = undefined) {
 const LIVE_IDS = ["gateE", "gateW", "gateS", "duelInfo", ...MAP_IDS.map((id) => `ffaMap_${id}`)];
 /** Cheap refresh of the live player counters (every few seconds). */
 export function refreshLiveHolograms() {
-  refreshHolograms(LIVE_IDS.filter((id) => LOBBY_HOLOS[id]));
+  refreshHolograms([...LIVE_IDS, ...liveExtra].filter((id) => LOBBY_HOLOS[id]));
 }
 
 let refreshQueued = false;
@@ -343,7 +379,7 @@ export function refreshNpcs() {
   const center = { x: W.lobby.x, y: W.lobby.y, z: W.lobby.z };
   let existing = [];
   try {
-    existing = d.getEntities({ type: NPC_TYPE, location: center, maxDistance: 100 });
+    existing = d.getEntities({ type: NPC_TYPE, location: center, maxDistance: SEARCH_R });
   } catch {
     return;
   }
@@ -351,10 +387,10 @@ export function refreshNpcs() {
     try {
       if (e.hasTag(PODIUM_TAG)) continue; // podium mannequins: refreshPodiums()
       if (e.hasTag("tpvp_flash")) continue; // V2.4 Victory Flash preview stand-in (flash.js removes it)
-      if (!LOBBY2_NPCS.some((n) => e.hasTag(`${NPC_TAG}_${n.id}`))) e.remove();
+      if (!npcList().some((n) => e.hasTag(`${NPC_TAG}_${n.id}`))) e.remove();
     } catch {}
   }
-  for (const npc of LOBBY2_NPCS) {
+  for (const npc of npcList()) {
     const tag = `${NPC_TAG}_${npc.id}`;
     const mine = existing.filter((e) => {
       try {
@@ -578,7 +614,7 @@ system.runInterval(() => {
     const changed = s.hudSlot !== undefined && s.hudSlot !== slot;
     s.hudSlot = slot;
     if (!changed) continue;
-    const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: true, shownTick: s.hudShownTick });
+    const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit || !!s.wcQueued, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: true, shownTick: s.hudShownTick });
     s.hudHoldUntil = Math.max(s.hudHoldUntil ?? 0, tick + HUD_SLOT_PAUSE);
     if (d === "clear") {
       clearActionbar(pl);
@@ -596,7 +632,7 @@ system.runInterval(() => {
     if (s.mode === "lobby" || s.mode === "afk") purgeFightItems(pl);
     if (s.mode !== "lobby") continue;
     anyone = true;
-    const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: false, shownTick: s.hudShownTick });
+    const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit || !!s.wcQueued, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: false, shownTick: s.hudShownTick });
     if (d === "show") {
       actionbar(pl, statsLine(pl));
       s.hudShownTick = tick;
