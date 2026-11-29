@@ -14,6 +14,8 @@
 //           lift, land, drop, stagger, spin, shake, surprised, lookup, vanish
 //    killer V2.4.1 killer moves   {op: dash|glide|hop|face|pose|home, to, look, dur, h, trail}
 //    button temporary red button  {op: "place"|"press"|"remove"}
+//    anim   V2.6 limb animation   {who: "k"|"a", name} (flashanims.js, stable
+//           Entity.playAnimation; the staged moves above still run)
 //  Points: "K" killer start, "A" actor start, "M" midpoint; V2.4.1 lower
 //  case "k" / "a" = where the killer / actor is NOW (they move). Forms:
 //  "A" (chest height), "A+up8", "A@r,f,u" (offset in the frame).
@@ -137,6 +139,8 @@ const fade = (t, rgb, i, h, o) => ({ t, k: "fade", rgb, in: i, hold: h, out: o }
 const sub = (t, text) => ({ t, k: "sub", text });
 const actor = (t, op) => ({ t, k: "actor", op });
 const button = (t, op) => ({ t, k: "button", op });
+/** V2.6 limb animation on the killer ("k") or the actor ("a"). */
+const anim = (t, who, name) => ({ t, k: "anim", who, name });
 /** Killer move. to: where (feet), look: what to face (default: the actor). */
 const killer = (t, op, o = {}) => ({ t, k: "killer", op, to: o.to, look: o.look, dur: o.dur ?? 1, h: o.h ?? 0, trail: o.trail });
 /** Colour burst in every direction (confetti / sparks). */
@@ -411,11 +415,126 @@ const SCRIPTS = {
   ],
 };
 
+// -----------------------------------------------------------------------------
+//  V2.6 limb choreography: real bone animations (flashanims.js, played with
+//  the stable Entity.playAnimation) layered on the staged moves above.
+//  [tick, who ("k" killer / "a" actor), animation]. A strike's CONTACT frame
+//  (see STRIKES) lands on the tick the victim's reaction starts, so both
+//  bodies move together. Every flash has its own moves and its own finale.
+// -----------------------------------------------------------------------------
+/** @type {Record<string, [number, "k"|"a", string][]>} */
+export const LIMBS = {
+  spark: [
+    [3, "k", "k_ready"],
+    [12, "a", "a_surprised"],
+    [20, "k", "k_thrust"],
+    [24, "a", "a_jolt"],
+    [31, "a", "a_flail"],
+    [36, "k", "k_point_up"],
+  ],
+  blitz: [
+    [5, "k", "k_slash_r"],
+    [8, "a", "a_whip_l"],
+    [11, "k", "k_slash_l"],
+    [14, "a", "a_whip_r"],
+    [17, "k", "k_slash_r"],
+    [20, "a", "a_whip_l"],
+    [23, "k", "k_slash_l"],
+    [26, "a", "a_whip_r"],
+    [29, "k", "k_slash_r"],
+    [32, "a", "a_whip_l"],
+    [35, "k", "k_slash_l"],
+    [38, "a", "a_whip_r"],
+    [40, "k", "k_thrust"],
+    [44, "a", "a_flail"],
+    [50, "k", "k_flourish"],
+    [56, "a", "a_crumple"],
+  ],
+  clash: [
+    [8, "k", "k_ready"],
+    [20, "k", "k_raise"],
+    [26, "a", "a_guard"],
+    [31, "k", "k_cleave"],
+    [44, "a", "a_guard_break"],
+    [46, "k", "k_bow"],
+    [52, "a", "a_reel"],
+  ],
+  domain: [
+    [12, "a", "a_trapped"],
+    [16, "k", "k_seal"],
+    [34, "k", "k_palm"],
+    [34, "a", "a_surprised"],
+    [37, "a", "a_reel"],
+    [42, "a", "a_flail"],
+    [56, "k", "k_proud"],
+    [58, "a", "a_crumple"],
+  ],
+  ratio: [
+    [4, "a", "a_surprised"],
+    [8, "k", "k_measure"],
+    [10, "a", "a_duck"],
+    [20, "k", "k_chop"],
+    [22, "a", "a_hunch"],
+    [30, "k", "k_chop"],
+    [32, "a", "a_reel"],
+    [46, "k", "k_crossarms"],
+  ],
+  collapse: [
+    [4, "k", "k_ready"],
+    [11, "a", "a_cover"],
+    [13, "k", "k_leap"],
+    [20, "k", "k_slam"],
+    [22, "a", "a_reel"],
+    [25, "a", "a_flail"],
+    [34, "a", "a_crumple"],
+    [42, "k", "k_roll"],
+  ],
+  four_black: [
+    [10, "k", "k_jab"],
+    [13, "a", "a_flinch"],
+    [26, "k", "k_hook"],
+    [29, "a", "a_twist"],
+    [42, "k", "k_uppercut"],
+    [46, "a", "a_headsnap"],
+    [57, "k", "k_haymaker"],
+    [61, "a", "a_flail"],
+    [72, "k", "k_flex"],
+    [72, "a", "a_crumple"],
+  ],
+  button: [
+    [10, "a", "a_surprised"],
+    [16, "k", "k_press"],
+    [28, "a", "a_nono"],
+    [47, "a", "a_flail"],
+    [51, "a", "a_dizzy"],
+    [60, "k", "k_cheer"],
+  ],
+};
+
+/**
+ * Seconds from the start of a killer strike animation to its contact frame
+ * (the keyframe where the blow lands). Used by the sync test.
+ */
+export const STRIKES = { k_thrust: 0.18, k_slash_r: 0.18, k_slash_l: 0.18, k_cleave: 0.12, k_palm: 0.14, k_chop: 0.12, k_slam: 0.1, k_jab: 0.11, k_hook: 0.16, k_uppercut: 0.18, k_haymaker: 0.22 };
+
+/** Every flash ends the same way: black while everyone is put back. */
+export const END_FADE_LEAD = 4;
+const endFade = (ticks) => fade(ticks - END_FADE_LEAD, BLACK, 0.15, 0.25, 0.35);
+
 /** Steps of a flash, sorted by time (undefined = unknown flash). */
 export function flashTimeline(id) {
   const make = SCRIPTS[id];
   if (!make || !FLASHES[id]) return undefined;
-  return make().sort((a, b) => a.t - b.t);
+  const ticks = FLASHES[id].ticks;
+  const steps = make();
+  // V2.6: the script's own closing fade is replaced by the standard ending,
+  // timed so the screen is black on the tick restore() teleports people back.
+  const fades = steps.filter((x) => x.k === "fade" && x.t > 0);
+  const last = fades.reduce((m, x) => (!m || x.t > m.t ? x : m), undefined);
+  const out = last && last.t >= ticks - 30 ? steps.filter((x) => x !== last) : steps;
+  out.push(endFade(ticks));
+  for (const [t, who, name] of LIMBS[id] ?? []) out.push(anim(t, who, name));
+  return out.sort((a, b) => a.t - b.t);
 }
 
 /** Length in ticks (from cosmetics.js; the timeline must fit inside it). */

@@ -19,9 +19,15 @@
 //     plain mannequin stand-in (no player skins can be copied by scripts).
 //   - the killer is frozen + untouchable and cannot hit anyone while it
 //     plays (<= 4.5 s), so a flash is never an advantage.
-//   - no custom animations: actors AND the killer are moved by staged
-//     teleports (one per tick, blocked by walls - checkForBlocks); the
-//     killer is put back on the exact spot + rotation they started from.
+//   - actors AND the killer are moved by staged teleports (one per tick,
+//     blocked by walls - checkForBlocks); the killer is put back on the
+//     exact spot + rotation they started from.
+//   - V2.6: on top of that, REAL limb animations (arms, legs, head, body)
+//     via the stable Entity.playAnimation and the add-on's own resource-pack
+//     animations (flashanims.js). Every one starts and ends in the normal
+//     pose, and restore() plays the empty "reset" animation on the same
+//     controller, so an aborted flash never leaves anybody bent. If the
+//     engine refuses an animation, the scene still plays without it.
 //  Safety: every flash ends in restore() - camera clear, movement back,
 //  invisibility removed, stand-in removed, temporary button restored - on
 //  finish, death, disconnect, a hard timeout (maxTicks) and after a
@@ -35,12 +41,16 @@ import { onV24, setFlashBusy, setVictimHold } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
 import { dim, now, msg, sound, playerById, isValid, teleport, flashPromptTitle, clearFlashPrompt } from "./util.js";
 import { equippedFlash, FLASHES } from "./cosmetics.js";
+import { inCutscene } from "./rankfx.js";
+import { FLASH_ANIMS, animId, ANIM_CONTROLLER, RESET_ANIM } from "./flashanims.js";
 import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason, killerPath, actorPath, burstPoints, stepColor, RGBA_PARTICLES, DIRECTED_PARTICLES } from "./flashscript.js";
 
 const F = CONFIG.v24.flash;
 const STANDIN_TYPE = "tpvp:lobby_npc";
 export const FLASH_TAG = "tpvp_flash";
 const TMP_KEY = "tpvp:flashtmp";
+/** V2.6: ticks between the teleport back and the camera release (inside the black end fade). */
+export const END_CAMERA_DELAY = 3;
 
 /** killerId -> pending flash (after a legit kill) */
 const pending = new Map();
@@ -311,8 +321,44 @@ function viewers(run) {
 }
 
 function actorOf(run) {
-  if (run.victimId) return playerById(run.victimId);
+  if (run.victimId) {
+    const v = playerById(run.victimId);
+    if (v && !victimStillHere(run, v)) {
+      releaseVictim(run, v);
+      return undefined;
+    }
+    return v;
+  }
   return run.standin && isValid(run.standin) ? run.standin : undefined;
+}
+
+/**
+ * V2.6: is the held victim still at the scene? A victim who joined a game
+ * (/ffa, a duel...) or was sent somewhere else (/spawn) mid-flash is let go:
+ * V2.5 kept teleporting them back and then sent them to the lobby - out of
+ * the game they had just joined.
+ */
+export function victimStillHere(run, v) {
+  const s = session(v);
+  if (s.mode !== "lobby" || s.arenaId) return false;
+  try {
+    const a = run.frame.a ?? run.frame.A;
+    const l = v.location;
+    return (l.x - a.x) ** 2 + (l.y - a.y) ** 2 + (l.z - a.z) ** 2 <= 12 * 12;
+  } catch {
+    return false;
+  }
+}
+
+/** Let the victim go (no teleport, no sendHome); the scene goes on without them. */
+function releaseVictim(run, v) {
+  run.victimId = undefined;
+  busyPlayers.delete(v.id);
+  holds.delete(v.id);
+  resetPlayer(v);
+  try {
+    v.removeEffect("invisibility");
+  } catch {}
 }
 
 function spawnStandin(frame, name) {
@@ -398,9 +444,30 @@ function play(run, st) {
       case "button":
         buttonOp(run, st.op);
         break;
+      case "anim":
+        animOp(st.who === "k" ? playerById(run.killerId) : actorOf(run), st.name);
+        break;
     }
   } catch (e) {
     console.warn(`[TierPvP] flash step failed: ${e}`);
+  }
+}
+
+let animFailures = 0;
+/**
+ * V2.6: play a limb animation (stable Entity.playAnimation). One controller
+ * per entity, so the next animation of the scene replaces the previous one.
+ * @returns {boolean} played
+ */
+export function animOp(ent, name) {
+  if (!ent || !isValid(ent) || !FLASH_ANIMS[name] || typeof ent.playAnimation !== "function") return false;
+  try {
+    ent.playAnimation(animId(name), { controller: ANIM_CONTROLLER, blendOutTime: name === RESET_ANIM ? 0.1 : 0.15, stopExpression: "query.any_animation_finished" });
+    return true;
+  } catch (e) {
+    // Report once per session (no log spam); the staged moves still play.
+    if (animFailures++ === 0) console.warn(`[TierPvP] flash animation not played (${name}): ${e}`);
+    return false;
   }
 }
 
@@ -568,7 +635,7 @@ function restore(run, why) {
         } catch {}
       }
     }
-    resetPlayer(k);
+    resetPlayer(k, why === "end");
     clearFlashPrompt(k);
     if (why === "end" && !run.preview) sound(k, "random.orb", 1.4, 0.6);
   }
@@ -576,7 +643,7 @@ function restore(run, why) {
     holds.delete(run.victimId);
     const v = playerById(run.victimId);
     if (v) {
-      resetPlayer(v);
+      resetPlayer(v, why === "end");
       try {
         v.removeEffect("invisibility");
       } catch {}
@@ -585,15 +652,27 @@ function restore(run, why) {
   }
 }
 
-/** Camera / movement / flags back to normal for one player. */
-function resetPlayer(p) {
+/**
+ * Camera / movement / flags / pose back to normal for one player.
+ * @param {boolean} [underFade] V2.6: normal ending - the screen is black
+ *   (standard end fade), so the camera is released a moment later and the
+ *   teleport back happens out of sight. Aborts release it at once.
+ */
+function resetPlayer(p, underFade = false) {
   const s = session(p);
   s.flashUntil = undefined;
   s.questHud = undefined;
   lock(p, false);
-  try {
-    p.camera.clear();
-  } catch {}
+  animOp(p, RESET_ANIM);
+  const clear = () => {
+    try {
+      // Never cut another cinematic that started meanwhile (rank-up scene).
+      if (!busyPlayers.has(p.id) && !(underFade && inCutscene(p))) p.camera.clear();
+    } catch {}
+  };
+  // (A restart inside those 3 ticks is covered by flashJoinCleanup.)
+  if (underFade) system.runTimeout(clear, END_CAMERA_DELAY);
+  else clear();
 }
 
 // -----------------------------------------------------------------------------

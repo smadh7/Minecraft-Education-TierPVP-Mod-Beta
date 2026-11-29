@@ -195,7 +195,16 @@ world.beforeEvents.explosion.subscribe((ev) => {
     return;
   }
   const arena = arenaAt(first);
-  if (arena && arena.kind !== "duel") ev.setImpactedBlocks(blocks.filter((b) => placed.has(key(b.x, b.y, b.z))));
+  if (!arena) return;
+  // V2.6: a practice pit is only rebuilt when it is marked dirty; a crystal
+  // on obsidian / bedrock that came with the map placed no block, so the
+  // blast itself must mark it (else the next player gets the crater).
+  // Duel arenas are rebuilt after every match, so their blasts stay unfiltered.
+  if (arena.kind === "practice") {
+    markPracticeDirty(arena.id);
+    return;
+  }
+  if (arena.kind !== "duel") ev.setImpactedBlocks(blocks.filter((b) => placed.has(key(b.x, b.y, b.z))));
 });
 
 // No loose items in spawn or arenas (keepInventory is on; drops = clutter).

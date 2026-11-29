@@ -560,6 +560,7 @@ const BACKUPS = [
   { label: "pre_v2_4", name: "Before V2.4 update", auto: true },
   { label: "pre_v2_4_1", name: "Before V2.4.1 update", auto: true },
   { label: "pre_v2_5", name: "Before V2.5 update", auto: true },
+  { label: "pre_v2_6", name: "Before V2.6 update", auto: true },
   { label: "manual", name: "Manual backup" },
   { label: "before_restore", name: "Before last restore", auto: true },
   { label: "before_import", name: "Before last import", auto: true },

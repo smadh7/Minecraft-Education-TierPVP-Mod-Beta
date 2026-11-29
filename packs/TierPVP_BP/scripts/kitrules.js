@@ -20,16 +20,18 @@
 //     traps are left alone.
 //  Stable @minecraft/server APIs only (Education 26.32, no experiments).
 // =============================================================================
-import { world, system, Player, BlockPermutation, BlockVolume, EquipmentSlot } from "@minecraft/server";
+import { world, system, Player, BlockPermutation, BlockVolume, EquipmentSlot, GameMode, EntityDamageCause } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
-import { getKit, animalById } from "./kits.js";
-import { arenaById, innerBounds, onArenaRebuild, arenaPlan } from "./arenas.js";
+import { getKit, animalById, ANIMALS } from "./kits.js";
+import { arenaById, innerBounds, onArenaRebuild, arenaPlan, arenaAt } from "./arenas.js";
 import { blueprintRegion, specId, sameBlockFamily, padBox, inBox, growBox } from "./blueprint.js";
 import { onArenaExit } from "./hooks.js";
 import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
 import { key, now, dim, isValid, playerById } from "./util.js";
-import { elytraDurabilityLeft } from "./kitapply.js";
+import { elytraDurabilityLeft, setEggBudget } from "./kitapply.js";
+import { flashBusy } from "./v24hooks.js";
+import { eggEntityTypes, animalIdOfEntity, arenaMobTypes, prunePending, matchPending, capReached, eggRefill, pickTarget, isPetOpponent, ownWitchSplash, WITCH_EFFECTS, TARGET_RANGE, RETARGET_COOLDOWN } from "./animallogic.js";
 
 const K = CONFIG.kits;
 const COMBAT_MODES = new Set(["ffa", "duel", "practice"]);
@@ -149,10 +151,21 @@ export function ownerIdOf(entity) {
   }
 }
 
-/** Pending egg uses: playerId -> {type, tick, arenaId, loc} */
+/**
+ * Eggs still hatching: playerId -> [{types, tick, arenaId, loc}]
+ * (V2.6: a list, a fast second egg no longer overwrites the first).
+ * @type {Map<string, {types:string[], tick:number, arenaId?:string, loc:{x:number,y:number,z:number}}[]>}
+ */
 const pendingEggs = new Map();
 /** Alive pets: playerId -> Set<Entity> */
 const pets = new Map();
+/** petId -> last tick it was redirected (V2.6). */
+const lastRetarget = new Map();
+/** Tracked witch potions: [{entity, ownerId, tick, loc}] (V2.6). */
+let witchPotions = [];
+/** Last egg use anywhere (the stray sweep only runs around Animal fights). */
+let lastEggTick = -100000;
+const ARENA_MOBS = arenaMobTypes(ANIMALS);
 
 function petsOf(playerId) {
   let set = pets.get(playerId);
@@ -165,6 +178,16 @@ export function petCount(playerId) {
   return petsOf(playerId).size;
 }
 
+function hatching(playerId) {
+  const list = prunePending(pendingEggs.get(playerId) ?? [], now());
+  if (list.length) pendingEggs.set(playerId, list);
+  else pendingEggs.delete(playerId);
+  return list.length;
+}
+
+// V2.6 (bug 10): a kit refill tops eggs up only to the room left under the cap.
+setEggBudget((player) => eggRefill(K.animalEggs, petCount(player.id), hatching(player.id), K.animalMaxAlive));
+
 /** Can this player use a spawn egg right now? Returns an error text or undefined. */
 export function spawnEggBlockReason(player, itemTypeId) {
   const kit = activeKit(player);
@@ -176,31 +199,42 @@ export function spawnEggBlockReason(player, itemTypeId) {
     // Only once the fight started (no pets during the countdown).
     if (s.protectedUntil > now()) return "§cWait for the fight to start.";
   }
-  if (petCount(player.id) >= K.animalMaxAlive) return `§cYou already have ${K.animalMaxAlive} mobs out.`;
+  if (capReached(petCount(player.id), hatching(player.id), K.animalMaxAlive)) return `§cYou already have ${K.animalMaxAlive} mobs out.`;
   return undefined;
 }
 
 export function noteEggUse(player, itemTypeId, loc) {
-  pendingEggs.set(player.id, { type: itemTypeId.replace("_spawn_egg", ""), tick: now(), arenaId: session(player).arenaId, loc });
+  const list = prunePending(pendingEggs.get(player.id) ?? [], now());
+  list.push({ types: eggEntityTypes(itemTypeId), tick: now(), arenaId: session(player).arenaId, loc });
+  pendingEggs.set(player.id, list);
+  lastEggTick = now();
 }
 
 world.afterEvents.entitySpawn.subscribe((ev) => {
   const e = ev.entity;
-  if (pendingEggs.size === 0) return;
   let typeId;
   try {
     typeId = e.typeId;
   } catch {
     return;
   }
-  for (const [pid, pend] of pendingEggs) {
-    if (pend.type !== typeId || now() - pend.tick > 10) continue;
-    const l = e.location;
-    if ((l.x - pend.loc.x) ** 2 + (l.y - pend.loc.y) ** 2 + (l.z - pend.loc.z) ** 2 > 64) continue;
-    pendingEggs.delete(pid);
-    adoptPet(e, pid, pend.arenaId);
+  if (typeId === "minecraft:splash_potion" || typeId === "minecraft:lingering_potion") {
+    noteWitchPotion(e);
     return;
   }
+  if (pendingEggs.size === 0) return;
+  let l;
+  try {
+    l = e.location;
+  } catch {
+    return;
+  }
+  const m = matchPending(pendingEggs, typeId, l, now());
+  if (!m) return;
+  const list = pendingEggs.get(m.ownerId) ?? [];
+  const [pend] = list.splice(m.index, 1);
+  if (list.length === 0) pendingEggs.delete(m.ownerId);
+  adoptPet(e, m.ownerId, pend.arenaId);
 });
 
 function adoptPet(e, ownerId, arenaId) {
@@ -209,28 +243,178 @@ function adoptPet(e, ownerId, arenaId) {
     e.setDynamicProperty(OWNER_PROP, ownerId);
     e.setDynamicProperty(ARENA_PROP, arenaId ?? "");
     e.addTag(PET_TAG);
-    const a = animalById(e.typeId.replace("minecraft:", ""));
+    const a = animalById(animalIdOfEntity(e.typeId));
     if (owner) e.nameTag = `§a${owner.name}'s ${a?.name ?? "mob"}`;
     // Arenas are at permanent noon: don't let undead pets burn.
     e.addEffect("fire_resistance", 20 * 60 * 30, { amplifier: 0, showParticles: false });
     if (owner && e.typeId === "minecraft:wolf") e.getComponent("minecraft:tameable")?.tame(owner);
   } catch {}
   petsOf(ownerId).add(e);
+  // V2.6: point it at an opponent straight away (hostile mobs otherwise go
+  // for the nearest player, which is usually the owner who just hatched it).
+  system.runTimeout(() => redirectPet(e), 2);
+}
+
+/** Candidates (never the owner) a pet of `owner` may be pointed at. */
+function opponentsFor(owner, pet) {
+  const s = session(owner);
+  const me = { id: owner.id, mode: s.mode, arenaId: s.arenaId, duelId: s.duelId };
+  const out = [];
+  if (s.mode === "practice") {
+    // The owner's own practice opponent only.
+    try {
+      for (const b of dim().getEntities({ tags: [`tpvp_owner_${owner.id}`], location: pet.location, maxDistance: TARGET_RANGE })) out.push({ entity: b, loc: b.location });
+    } catch {}
+    return out;
+  }
+  for (const p of world.getAllPlayers()) {
+    if (p.id === owner.id) continue;
+    const ps = session(p);
+    let spectator = false;
+    try {
+      spectator = p.getGameMode() === GameMode.Spectator;
+    } catch {}
+    const other = { id: p.id, mode: ps.mode, arenaId: ps.arenaId, duelId: ps.duelId, protectedUntil: ps.protectedUntil, flashBusy: flashBusy(p.id), spectator };
+    if (isPetOpponent(me, other, now())) out.push({ entity: p, loc: p.location });
+  }
+  return out;
+}
+
+/**
+ * V2.6: make a pet go after a real opponent. There is no stable "set target"
+ * API, so the pet is provoked: a 1-damage hit credited to the opponent (the
+ * vanilla hurt-by-target behaviour then picks that opponent), and the pet's
+ * health is put straight back. Rate-limited per pet. Returns the new target.
+ */
+export function redirectPet(pet, force = false) {
+  if (!isValid(pet)) return undefined;
+  const ownerId = ownerIdOf(pet);
+  const owner = ownerId ? playerById(ownerId) : undefined;
+  if (!owner) return undefined;
+  const t = now();
+  if (!force && t - (lastRetarget.get(pet.id) ?? -1000) < RETARGET_COOLDOWN) return undefined;
+  lastRetarget.set(pet.id, t);
+  let target;
+  try {
+    target = pickTarget(pet.location, opponentsFor(owner, pet));
+  } catch {}
+  if (!target) return undefined;
+  if (pet.typeId === "minecraft:wolf") return target; // tamed: follows its owner's fights
+  try {
+    const hp = pet.getComponent("minecraft:health");
+    const before = hp?.currentValue ?? 0;
+    if (before <= 2) return undefined;
+    pet.applyDamage(1, { cause: EntityDamageCause.entityAttack, damagingEntity: target });
+    if (isValid(pet)) hp?.setCurrentValue(before);
+  } catch {}
+  return target;
+}
+
+/** combat.js: a pet's hit on a player was refused (owner, protection, ...). */
+export function onPetHitRefused(pet) {
+  system.run(() => redirectPet(pet));
+}
+
+/** Can an owner's attack on their own pet be refused? (V2.6: stops pets turning on their owner.) */
+export function isOwnPet(entity, playerId) {
+  return !!playerId && ownerIdOf(entity) === playerId;
+}
+
+// ---- witch potions (V2.6) ---------------------------------------------------
+function noteWitchPotion(e) {
+  let src;
+  try {
+    src = e.getComponent("minecraft:projectile")?.owner;
+  } catch {}
+  const ownerId = src ? ownerIdOf(src) : undefined;
+  if (!ownerId) return;
+  witchPotions.push({ entity: e, ownerId, tick: now(), loc: e.location });
+}
+
+system.runInterval(() => {
+  if (witchPotions.length === 0) return;
+  const t = now();
+  witchPotions = witchPotions.filter((p) => t - p.tick <= 100);
+  for (const p of witchPotions) {
+    try {
+      if (isValid(p.entity)) p.loc = p.entity.location;
+    } catch {}
+  }
+}, 1);
+
+world.beforeEvents.effectAdd.subscribe((ev) => {
+  if (witchPotions.length === 0 || !WITCH_EFFECTS.has(ev.effectType)) return;
+  const p = ev.entity;
+  if (!(p instanceof Player)) return;
+  let loc;
+  try {
+    loc = p.location;
+  } catch {
+    return;
+  }
+  if (ownWitchSplash(witchPotions, p.id, loc, now())) ev.cancel = true;
+});
+
+// ---- spawn eggs on mobs (V2.6) ----------------------------------------------
+// Using a spawn egg ON a mob of the same type hatches a baby without any
+// itemUseOn event: no ownership, no cap, never cleaned up. Refused (except
+// for Creative builders outside the arenas).
+world.beforeEvents.playerInteractWithEntity.subscribe((ev) => {
+  const id = ev.itemStack?.typeId ?? "";
+  if (!id.endsWith("_spawn_egg")) return;
+  let creative = false;
+  try {
+    creative = ev.player.getGameMode() === GameMode.Creative && !COMBAT_MODES.has(session(ev.player).mode);
+  } catch {}
+  if (!creative) ev.cancel = true;
+});
+
+/** Every tagged pet of this player (in memory AND in the world: survives /reload). */
+function allPetsOf(playerId) {
+  const set = new Set(petsOf(playerId));
+  try {
+    for (const e of dim().getEntities({ tags: [PET_TAG] })) if (ownerIdOf(e) === playerId) set.add(e);
+  } catch {}
+  return set;
 }
 
 /** Remove all mobs of a player (their arena life ended). */
 export function removePets(playerId) {
-  for (const e of petsOf(playerId)) {
+  for (const e of allPetsOf(playerId)) {
     try {
+      lastRetarget.delete(e.id);
       if (isValid(e)) e.remove();
     } catch {}
   }
   pets.delete(playerId);
   pendingEggs.delete(playerId);
+  witchPotions = witchPotions.filter((p) => p.ownerId !== playerId);
+}
+
+/** Stray Animal-kit mobs inside a fighting arena (never adopted / old versions). */
+function sweepStrays() {
+  let list = [];
+  try {
+    list = dim().getEntities({ excludeTags: [PET_TAG], excludeTypes: ["minecraft:player", "minecraft:item", "minecraft:xp_orb"] });
+  } catch {}
+  let removed = 0;
+  for (const e of list) {
+    try {
+      if (!ARENA_MOBS.has(e.typeId)) continue;
+      // Just hatched: give the adoption a moment.
+      if (pendingEggs.size > 0 && matchPending(pendingEggs, e.typeId, e.location, now())) continue;
+      if (!arenaAt(e.location)) continue;
+      e.remove();
+      removed++;
+    } catch {}
+  }
+  return removed;
 }
 
 // Safety net (also covers server restarts): every pet whose owner is offline
-// or no longer fighting in the pet's arena is removed.
+// or no longer fighting in the pet's arena is removed. V2.6: stray mobs in an
+// arena are swept while Animal fights are going on (and once after start-up).
+let strayCheckAt = 200;
 system.runInterval(() => {
   let list = [];
   try {
@@ -245,11 +429,23 @@ system.runInterval(() => {
     const s = owner ? session(owner) : undefined;
     if (!owner || !s || !COMBAT_MODES.has(s.mode) || s.arenaId !== arenaId) {
       try {
+        lastRetarget.delete(e.id);
         e.remove();
       } catch {}
     }
   }
+  for (const id of [...lastRetarget.keys()]) if (now() - (lastRetarget.get(id) ?? 0) > 6000) lastRetarget.delete(id);
+  const t = now();
+  if (list.length > 0 || t - lastEggTick < 20 * 60 || t >= strayCheckAt) {
+    if (t >= strayCheckAt) strayCheckAt = Infinity;
+    sweepStrays();
+  }
 }, 40);
+
+/** Test hook: internal state sizes. */
+export function _animalState() {
+  return { pending: pendingEggs, pets, lastRetarget, witchPotions };
+}
 
 // =============================================================================
 //  Trapper block journal

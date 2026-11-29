@@ -472,8 +472,8 @@ test("migration V2.4.1 -> V2.5: additive, idempotent; no stat changes; clutch / 
   assert.equal(needsV24(p), false, "the V2.4 step is done");
   assert.equal(needsV25(p), true);
   assert.equal(applyV25Defaults(p), true);
-  assert.equal(p.dataVersion, DATA_VERSION);
-  assert.equal(DATA_VERSION, 26);
+  assert.equal(p.dataVersion, 26, "the V2.5 step stamps 26 (V2.6 = 27 is its own step)");
+  assert.ok(DATA_VERSION >= 26, "V2.5 = 26, V2.6 = 27");
   assert.deepEqual(p.secret, { buttons: ["red"], eggs: [] });
   assert.equal(p.clutch, undefined, "nobody gets a Water Clutch rating before playing");
   assert.equal(p.pk, undefined);
@@ -499,7 +499,7 @@ test("migration: a V2.3-era profile goes all the way to V2.5 in one load", () =>
   applyV24Defaults(p);
   applyV25Defaults(p);
   assert.equal(p.elo, 900);
-  assert.equal(p.dataVersion, 26);
+  assert.equal(p.dataVersion, DATA_VERSION, "straight to the current version (V2.6: 27)");
   assert.deepEqual(p.secret.eggs, []);
 });
 

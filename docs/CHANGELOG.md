@@ -1,5 +1,41 @@
 # Changelog
 
+## v2.6.0 "Ultimate Full Polish Update"
+
+Polish and bug fixes. No new modes and no balance changes. Everything from V2.5 is kept. Full details are in [KIT_AUDIT_V2.6.md](KIT_AUDIT_V2.6.md).
+
+### Data
+- Migration step `dataVersion` 26 → **27**. It adds **no** fields: only the version is stamped. A **`pre_v2_6`** backup of every profile is written first (once per world, listed in `/admin` → Backups).
+- Elo, per-kit Elo, Water Clutch rating, tiers, kills, playtime, quests, titles, flashes, companions, variants, layouts and secrets are unchanged (tested end to end through `data.js`).
+- Kit ids are unchanged.
+
+### Victory Flashes
+- **Limb animations.** The killer and the actor play real head, body, arm and leg animations, from a new resource-pack file (`animations/flash.animation.json`, generated from `flashanims.js` by `tools/gen-flash-anims.mjs`). All 8 flashes have their own moves and finale. Every strike's contact frame lands on the victim's reaction.
+- The bodies are reset to rest at the end. If the server refuses an animation, the flash still plays (one warning in the log).
+- **Ending:** one standard fade on every flash (hold 0.25 s). Everyone is put back under the black, and the camera is released 3 ticks later, still under it.
+- The V2.5 backup camera reset 20 ticks later is **removed**, because it could cut a rank-up cinematic or an event camera. A flash never clears the camera of a player in a rank-up cinematic.
+- **Victim release:** a victim who joins FFA or a duel, or moves more than 12 blocks away during a flash, is let go. V2.5 kept teleporting them back and then sent them to the lobby.
+
+### Animal kit
+- **A1** The zombie villager egg (`zombie_villager_v2`) is now adopted. V2.5 left it ownerless, so it could hurt its owner and was never removed.
+- **A2** A fast second egg no longer overwrites the first one hatching.
+- **A3** The 3-mob cap counts eggs still hatching.
+- **A4** When two owners hatch the same mob side by side, each gets their own.
+- **A5** Pets are pointed at a real opponent when they spawn and when a hit is refused. In Practice that is your own bot.
+- **A6** You can't hit your own pet, so it can't turn on you. Enemies can still hit it.
+- **A7** A spawn egg used on a mob (an ownerless, uncapped baby) is refused in fights.
+- **A8** The cleanup finds pets lost by `/reload`, jockey chickens and stray arena mobs, never lobby mobs.
+- **A9** Your own witch's potions skip you.
+- **Refill eggs:** a kill refill only gives the eggs still allowed by the cap, so eggs no longer pile up while pets are alive.
+
+### Crystal kit and explosions
+- **Kill credit for explosions.** A kill made only with crystals or anchors credits the player who set it off: the last player to hit the crystal, otherwise the one who placed it. When one crystal sets off another, the credit carries over. For an anchor, it is the player who clicked it while charged (`blastcredit.js`). There is no credit for hurting yourself, and the same-arena rules still apply.
+- **Practice pits:** a crystal or anchor blast marks the pit for a rebuild, so the next player no longer gets a crater.
+
+### Other
+- Both pack names show the right version (they still said v2.4.0).
+- **Tests:** 318 automated tests (V2.5: 276). New: `v26-flash`, `v26-animals`, `v26-kits` and `v26-migration`.
+
 ## v2.5.0 "Map expansion + Water Clutch"
 
 A new lobby area (the **Annex**) and a new rated game mode, **WATER CLUTCH**. Everything from V2.4.1 is kept. The existing lobby isn't rebuilt: it only gets two gates in its south wall, patched in place.

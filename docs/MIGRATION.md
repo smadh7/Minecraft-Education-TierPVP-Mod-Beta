@@ -1,3 +1,16 @@
+# Upgrading to V2.6: what happens to player data
+
+**Short version:** install `TierPVP-v2.6.0.mcaddon` over v2.5.0 (or older). It uses the same pack UUIDs, version 2.6.0; remove older packs if the world still lists them. **Install both packs:** the resource pack holds the new flash animations. Keep using the same world. **Nothing is reset.**
+
+1. **Backup first.** On the first start, before any profile is touched, every profile is written to the backup **`pre_v2_6`** (`/admin` → Backups). It is written once, only if some profile still has pre-V2.6 data. Worlds coming from older versions get their earlier backup (`pre_v2_5` / `pre_v2_4_1` / `pre_v2_4`) with the same contents instead.
+2. **Migration** (`dataVersion` 26 → **27**). **No fields are added or changed.** Only the version number is stamped, so a later version can tell which profiles were backed up. The stamp never lowers a newer one.
+   - Elo, per-kit Elo, the Water Clutch rating and record, parkour times, tiers, kills, deaths, wins, streaks, playtime, quests, titles, flashes, companions, Mace / Spear variants, layouts, secrets and settings are **not changed**. This is tested end to end on a V2.5-shaped world.
+   - **Idempotent:** running it again changes nothing. A V2.3-era profile goes through every step in one load (tested).
+3. **World:** no rebuild. The lobby, the annex and the arenas are untouched. Kit ids are unchanged.
+4. **Going back to v2.5.0 is safe:** it ignores the higher `dataVersion`, and the profiles are the same otherwise. The flash animations simply aren't used.
+
+**Export / import:** unchanged from V2.5. V2.6 exports carry `dataVersion` 27, and V2.5, V2.4.x and V2.3 exports still import.
+
 # Upgrading to V2.5: what happens to player data
 
 **Short version:** install `TierPVP-v2.5.0.mcaddon` over v2.4.1 (or older). It uses the same pack UUIDs, version 2.5.0; remove older packs if the world still lists them. Keep using the same world. **Nothing is reset.**

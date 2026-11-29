@@ -8,7 +8,7 @@ import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
 import { tierOf, tierBadge } from "./tiers.js";
 import { clutchDefaults } from "./clutchlogic.js";
-import { migrateProfile, applyV22Defaults, applyV24Defaults, applyV25Defaults, needsV24, needsV25, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
+import { migrateProfile, applyV22Defaults, applyV24Defaults, applyV25Defaults, applyV26Defaults, needsV24, needsV25, needsV26, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -124,6 +124,10 @@ function loadAll() {
     // V2.5 safety copy (V2.4.1 worlds; older worlds got an identical copy above).
     const n = writeBackup("pre_v2_5", raws.map(([, r]) => JSON.stringify(r)));
     if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.5 update`);
+  } else if (raws.some(([, r]) => needsV26(r)) && !backupExists("pre_v2_6")) {
+    // V2.6 safety copy (V2.5 worlds; older worlds got an identical copy above).
+    const n = writeBackup("pre_v2_6", raws.map(([, r]) => JSON.stringify(r)));
+    if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.6 update`);
   }
   let migrated = 0;
   for (const [k, r] of raws) {
@@ -136,7 +140,8 @@ function loadAll() {
     const a22 = applyV22Defaults(p);
     const a24 = applyV24Defaults(p);
     const a25 = applyV25Defaults(p);
-    const added = a22 || a24 || a25;
+    const a26 = applyV26Defaults(p);
+    const added = a22 || a24 || a25 || a26;
     cache.set(p.id, p);
     if (res.changed || added) {
       migrated++;
@@ -220,6 +225,7 @@ export function restoreBackup(label) {
     applyV22Defaults(p);
     applyV24Defaults(p); // a pre_v2_4 backup holds V2.3-shaped profiles
     applyV25Defaults(p);
+    applyV26Defaults(p);
     cache.set(p.id, p);
     save(p);
   }
@@ -371,6 +377,7 @@ export function importProfile(data) {
   applyV22Defaults(p);
   applyV24Defaults(p); // V2.3 exports carry no V2.4 fields
   applyV25Defaults(p);
+  applyV26Defaults(p);
   cache.set(p.id, p);
   save(p);
   return p;

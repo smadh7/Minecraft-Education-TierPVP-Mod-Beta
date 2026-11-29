@@ -10,6 +10,30 @@ import { profileOf } from "./data.js";
 import { variantItems, variantOf, layoutKey, resolveSlots, effectsToKeep } from "./loadout.js";
 import { eventOwnsEffect } from "./eventhooks.js";
 
+/**
+ * V2.6 (bug 10): how many Animal eggs a (re)fill gives. kitrules.js registers
+ * the real budget (cap minus pets alive and hatching); without it, the full
+ * CONFIG.kits.animalEggs. A hook, because kitrules.js already imports this file.
+ * @type {((player: import("@minecraft/server").Player) => number) | undefined}
+ */
+let eggBudget;
+/** @param {(player: import("@minecraft/server").Player) => number} fn */
+export function setEggBudget(fn) {
+  eggBudget = fn;
+}
+/** @internal tests only. */
+export function _eggsFor(player) {
+  return eggsFor(player);
+}
+function eggsFor(player) {
+  if (!eggBudget) return CONFIG.kits.animalEggs;
+  try {
+    return eggBudget(player);
+  } catch {
+    return CONFIG.kits.animalEggs;
+  }
+}
+
 /** V2.4: called with the player right before their inventory is wiped (the layout editor saves first). */
 const beforeResetFns = [];
 export function onBeforeInventoryReset(fn) {
@@ -175,8 +199,10 @@ export function applyKit(player, kitId, opts = {}) {
   if (kit.rules.animal) {
     const animal = animalById(opts.animal ?? s.animal ?? DEFAULT_ANIMAL) ?? animalById(DEFAULT_ANIMAL);
     s.animal = animal.id;
+    const eggs = eggsFor(player);
     try {
-      inv?.setItem(to(eggSlot), makeItem(spawnEggOf(animal.id), CONFIG.kits.animalEggs, undefined, `§a${animal.name} Egg`, { lore: [`§7${animal.desc}`, "§7Your own mobs never hurt you."] }));
+      if (eggs > 0) inv?.setItem(to(eggSlot), makeItem(spawnEggOf(animal.id), eggs, undefined, `§a${animal.name} Egg`, { lore: [`§7${animal.desc}`, "§7Your own mobs never hurt you."] }));
+      else inv?.setItem(to(eggSlot), undefined);
     } catch (e) {
       console.warn(`[TierPvP] animal kit: cannot create ${animal.id} egg: ${e}`);
     }

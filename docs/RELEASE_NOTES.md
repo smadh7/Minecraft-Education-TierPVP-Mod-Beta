@@ -1,70 +1,63 @@
-# Tier PvP v2.5.0 "Map expansion + Water Clutch"
+# Tier PvP v2.6.0 "Ultimate Full Polish Update"
 
-**Install:** download **`TierPVP-v2.5.0.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
+**Install:** download **`TierPVP-v2.6.0.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
+- **Use both packs.** The resource pack now holds the Victory Flash animations.
 - The separate `TierPVP_BP` / `TierPVP_RP` `.mcpack` files, `CHANGELOG.md` and `MIGRATION.md` are attached too.
 - No Node, no unzipping, no experiments. Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0).
-- On the first start the add-on builds the new **Annex** next to the lobby (about a minute; admins see the progress). Players can keep playing meanwhile.
+- No world rebuild. The first start takes no longer than usual.
 
-**Your data is safe.** The first start writes a **`pre_v2_5` backup** of every profile, then only **adds** the new field for annex secrets. Water Clutch and parkour data appear the first time someone plays. Elo, tiers, kills, playtime, quests, titles, flashes, companions, variants and layouts are untouched, and the migration is idempotent. Older releases (v1.0.0 to v2.4.1) are still available unchanged.
+**Your data is safe.** The first start writes a **`pre_v2_6` backup** of every profile. After that, V2.6 adds **no** fields: it only stamps the data version (26 → 27). Elo, kit Elo, the Water Clutch rating, tiers, kills, playtime, quests, titles, flashes, companions, variants, layouts and secrets are untouched. This was tested end to end on a V2.5-shaped world. Older releases (v1.0.0 to v2.5.0) are still available unchanged.
 
-## The Annex (new lobby area)
-Walk through either of the **two new gates** in the lobby's south wall. The lobby itself isn't rebuilt.
-- **Hall of Fame:** Water Clutch Top 10, server records and parkour records.
-- **Water Clutch arena:** two sealed glass towers with 4 lanes each, an NPC, a rules board and a live board.
-- **Stands** for spectators, plus the **Sky Deck**, a viewing platform 16 blocks up, reached by a lift pad.
-- **Training tower** (never rated).
-- **Cosmetic showcase:** every title, the companion on a pedestal, the 8 Victory Flashes as small particle wisps, and a COSMETICS NPC.
-- **Parkour:** Easy, Medium and Hard routes with checkpoints, timers and records. Hard ends on the Sky Deck.
-- **South garden** with paths, benches and lanterns, and **three secrets**. Find them all for the **Explorer** title.
+## Victory Flashes, now with real movement
+- **Limb animations:** the killer and the victim swing, slash, stagger and fall with real arm, leg, head and body animations, not only teleports.
+  - Each of the 8 flashes has its own moves and its own finale (point up, flourish, bow, proud pose, crossed arms, roll, flex, cheer).
+  - Every hit lands on the exact tick the victim reacts.
+- **Cleaner ending:** the same short fade to black on every flash. Everyone is put back under the black, and the camera is handed back 3 ticks later, still under it. You no longer see the jump back.
+- **No more cut cinematics:** V2.5 reset the camera a second time a second later, which could cut a rank-up cinematic or an event camera. That is gone, and a flash never touches the camera of someone in a rank-up cinematic.
+- **Leaving mid-flash:** if the victim joins FFA or a duel, or walks away during someone's flash, they are let go. V2.5 kept pulling them back and then sent them to the lobby.
 
-## WATER CLUTCH (new game mode)
-1. Click the **WATER CLUTCH** NPC or type **`/wc`**. It starts with 2–4 players, waiting up to 10 s for more. Two matches can run at once.
-2. Everyone gets their own lane, **40 blocks** up, all at the same height. Your **inventory is cleared** and you get **exactly one water bucket**. You're frozen during a big 5-second countdown.
-3. **DROP!** All platforms vanish in the same tick. Place your water on the pad and land in it.
-4. **Clean landing: +5. Miss: −20.** This is a separate Water Clutch rating (starts at 1000), with wins, losses, success rate and streaks.
-5. Everyone sees the results with each player's ±rating. You're sent back with your lobby hotbar, and a **Queue again** button pops up.
+## Animal kit: fully fixed
+- **Zombie villager eggs** now give you a real pet. In V2.5 that mob was ownerless, so it could hurt you and was never cleaned up.
+- **Two eggs back to back** both hatch as your pets.
+- **The 3-mob cap** counts eggs still hatching (no 4th mob).
+- **Side by side:** two players hatching the same mob each get their own.
+- **Pets go for your opponent** when they spawn, and again whenever a hit is refused. In Practice they go for your bot.
+- **Your own pet** can't be hit by you, so it never turns on you. Enemies can still hit it.
+- **A spawn egg used on a mob** (an uncapped baby with no owner) is refused in fights.
+- **Cleanup** finds pets lost after a `/reload`, plus jockey chickens and stray mobs in arenas. Lobby mobs are never touched.
+- **Your own witch** can't splash you.
+- **Kill refills** only top your eggs up to the cap, so eggs no longer pile up while your pets are alive.
 
-**Fair play:**
-- Leaving before the drop is never rated.
-- Leaving after the drop counts as a miss.
-- Admin cancels, timeouts and errors are never rated.
-- Each player gets exactly one result per match, paid exactly once.
-- Nobody takes damage on the towers.
+## Crystal kit
+- **Crystal and anchor kills count.** A kill made only with explosions now credits:
+  - **Crystal:** the player who hit the crystal, otherwise the player who placed it. When one crystal sets off another, the credit carries over.
+  - **Anchor:** the player who clicked it while it was charged.
+- There is no credit for blowing yourself up, and kills in a different arena still don't count.
+- **Practice:** a crystal or anchor blast now marks your pit for a rebuild, so the next player doesn't get your crater.
 
-**Training:** `/wctrain` or the WC TRAINING NPC. Heights 8 / 16 / 24 / 32 / 40, automatic re-drops, feedback after every drop. It **never changes your rating**.
-
-**Clutch Master** title for 25 rated clean landings. Admins can switch Water Clutch off in `/admin` → Game modes.
-
-**New commands:** `/wc [join|leave|train]`, `/wctrain [height]`, `/parkour [quit|times]`.
-
-## How a landing is judged (limitations)
-- **There's no "water placed" event** in the stable API, so the add-on judges what it can see:
-  - **Success:** feet on the pad, in water, and no fall damage for 6 ticks.
-  - **Miss:** a fall-damage event, or a dry landing. Damage itself is cancelled, so nobody dies.
-- **Water can only be placed in your own lane, and only after the drop.**
-- **Freezing** uses the movement + jump permissions plus a position check. Looking around is still possible, the same for everyone.
-- **Matches aren't saved.** If the server stops mid-drop, nobody is rated, and on the next start players are back at spawn with the lobby hotbar and every lane is reset.
-- **Two matches at once at most** (4 players each). More players wait in the queue.
-- **Parkour timing** is sampled every 4 ticks (±0.2 s).
+## Full kit audit
+All 20 kits plus Trapper and Animal were checked: contents, effects, rules, refills and the fights they're used in. Only the problems above were found. There are **no balance changes**, and kit ids are unchanged. The report is in `docs/KIT_AUDIT_V2.6.md`.
 
 ## Testing: what was and wasn't done
 - **Automated (Node), all passing:**
-  - **276 tests**: the 237 from V2.4.1 plus 39 new.
-  - **Annex geometry:** walkable from both gates, sealed and identical lanes, no holes, no escapes, reachable secrets, possible parkour jumps.
-  - **Water Clutch logic:** matchmaking, simultaneous release, first verdict wins, pays once, void rules, landing judge, +5 / −20 / floor, leaderboard order.
-  - **Data:** migration (V2.4.1 → V2.5 and V2.3 → V2.5) and export / import.
-  - **Runtime simulations** of the real modules on a simulated engine: a full match (inventory cleared, one bucket, frozen, release, verdicts, ratings, lobby hotbar and Adventure mode back), disconnects before and after the drop, `/spawn` and admin cancel, a match whose script keeps failing, training, the safety net, 8 players in two matches, the lift, secrets and a full parkour run.
-- **Static checks:** typecheck against the official 2.6.0 typings, plus the validator. The validator checks every block, item, particle, sound and texture id, and that imports use only stable modules.
-- **In-game testing: none.** V2.5 has **not** been run in Minecraft yet. The simulations don't model real physics, water flow or fall damage.
+  - **318 tests**: the 276 from V2.5 plus 42 new.
+  - **Flashes:** animation data, the resource pack staying in sync, a strike landing on every reaction, the ending, and the full runtime on a simulated tick queue (animations in order, reset, camera release, an engine that refuses animations, a victim leaving).
+  - **Animal kit:** one test per bug, plus the refill cap, running the real handlers on a simulated engine.
+  - **Crystal and anchor credit:** pure rules and the real combat handlers, including no self-credit and arena rules.
+  - **Migration:** V2.5 → V2.6 end to end through the real data code.
+- **Static checks:** typecheck against the official 2.6.0 typings, plus the validator.
+- **In-game testing: none.** V2.6 has **not** been run in Minecraft yet.
 
-### Please test in multiplayer
-1. Two or more players queue: everyone gets the same height, one bucket, an empty inventory, and is frozen until **DROP!**
-2. The platforms really vanish at the same time. Nobody can move, jump or place water early.
-3. A clean water landing gives **+5**. A missed bucket or a late placement gives **−20**. Nobody dies.
-4. A water landing that still takes fall damage (water placed too late) is judged a miss.
-5. Disconnect or `/spawn` during the countdown: not rated. Disconnect mid-drop: −20. Rejoin: back at spawn with the lobby hotbar, able to move.
-6. After each match: lobby hotbar back, Adventure mode, no bucket left, water cleared from the lanes, the Queue again button works.
-7. Two matches at once (5+ players), and an admin turning Water Clutch off mid-drop.
-8. Training at every height, the compass, feather and dye items, and the automatic re-drop.
-9. The gates, the Sky Deck lift, all three parkour routes (checkpoints, fall-back, times), the secrets, and that nobody can get out of the annex or onto the tower roofs.
-10. Server performance with several players in the annex (boards, wisps, lift particles).
+### Please test in game
+1. **Every flash** (Cosmetics → preview, then real kills): limbs move, the hits line up, the finale plays and the bodies return to normal. Look for a stuck pose afterwards. If the limbs don't move at all, check that the V2.6 resource pack is active and send the content log (a one-time warning appears if the server refused the animation).
+2. **Flash ending:** a smooth fade, the camera back to normal, no jump visible. A rank-up during a flash still plays its full cinematic.
+3. **Victim leaving:** during someone's flash, the victim joins FFA or a duel. They should stay there.
+4. **Animal kit:** zombie villager pets, two quick eggs, the cap with eggs in the air, pets going for the enemy, hitting your own pet, an egg used on a mob, your own witch, and egg counts after a kill.
+5. **Crystal kit:** a kill made only with crystals, a chain of crystals, and an anchor kill. Check the kill feed and Elo, plus a crystal blast in a Practice pit.
+6. Updating a V2.5 world: everything kept, and `pre_v2_6` listed in `/admin` → Backups.
+
+### Known limits
+- **Flash limbs** use the stable `Entity.playAnimation`. Players get them through the resource pack. A client without the V2.6 resource pack shows no limb movement, and the flash still plays.
+- **Pet targeting:** there is no stable "set target" API, so pets are steered through vanilla retaliation.
+- A pet that **transforms** (zombie → drowned, skeleton → stray) loses its owner and is removed as a stray.
+- **Explosion credit** relies on the engine reporting a crystal as the damaging entity and an anchor as a block explosion. That matches the API typings but hasn't been checked in-game.

@@ -96,8 +96,12 @@ export function applyV22Defaults(p) {
  *      FORMER GOD and ADMIN were added - no stored data needed for those).
  * 26 = V2.5 (+ `secret.eggs` annex secrets; `clutch` Water Clutch stats and
  *      `pk` parkour times are written on first use - absent = never played).
+ * 27 = V2.6 (no new profile fields: the version stamp marks profiles that a
+ *      "before V2.6" backup was taken for. Every V2.5 field is kept as is.)
  */
-export const DATA_VERSION = 26;
+export const DATA_VERSION = 27;
+/** The V2.5 data version (for the "before V2.6" backup). */
+export const DATA_VERSION_V25 = 26;
 /** The V2.4.0 data version (for the "before V2.4.1" backup). */
 export const DATA_VERSION_V240 = 24;
 /** The V2.4.1 data version (for the "before V2.5" backup). */
@@ -184,7 +188,26 @@ export function needsV24(p) {
 
 /** Does this stored profile still need the V2.5 step (written before V2.5)? */
 export function needsV25(p) {
-  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION && isObj(p.secret) && Array.isArray(p.secret.eggs));
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION_V25 && isObj(p.secret) && Array.isArray(p.secret.eggs));
+}
+
+/** Was this stored profile written before V2.6? */
+export function needsV26(p) {
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION);
+}
+
+/**
+ * V2.6 step (run after applyV25Defaults): only the version stamp. Adds and
+ * removes nothing else - stats, kit Elo, Water Clutch Elo, quests, titles,
+ * cosmetics, layouts and Mace / Spear variants are untouched. Idempotent;
+ * never lowers a newer stamp.
+ * @returns {boolean} whether the stamp changed
+ */
+export function applyV26Defaults(p) {
+  if (!isObj(p)) return false;
+  if (typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION) return false;
+  p.dataVersion = DATA_VERSION;
+  return true;
 }
 
 /**
@@ -214,8 +237,8 @@ export function applyV25Defaults(p) {
       changed = true;
     }
   }
-  if (!(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION)) {
-    p.dataVersion = DATA_VERSION;
+  if (!(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION_V25)) {
+    p.dataVersion = DATA_VERSION_V25;
     changed = true;
   }
   return changed;

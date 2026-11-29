@@ -14,7 +14,8 @@ import { onFfaDeath } from "./ffa.js";
 import { duelOf, onDuelDeath, onBoxingHit, onSumoFall } from "./duels.js";
 import { profileOf } from "./data.js";
 import { sendToLobby } from "./lobby.js";
-import { ownerIdOf } from "./kitrules.js";
+import { ownerIdOf, onPetHitRefused, isOwnPet } from "./kitrules.js";
+import { blastOwnerId, onCrystalHurt } from "./blastcredit.js";
 import { fireArenaExit } from "./hooks.js";
 import { AFK_ARENA } from "./arenas.js";
 import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, afterBotHurt, onPracticePlayerDeath } from "./practice.js";
@@ -38,7 +39,13 @@ function mainhandId(player) {
 function attackerOf(source, victim) {
   const e = source?.damagingEntity;
   if (e instanceof Player) return e.id !== victim.id ? e : undefined;
-  const owner = e ? ownerIdOf(e) : undefined;
+  // V2.6: end crystals / respawn anchors credit whoever set them off.
+  let owner = e ? ownerIdOf(e) : undefined;
+  if (!owner) {
+    try {
+      owner = blastOwnerId(source, victim.location);
+    } catch {}
+  }
   if (owner && owner !== victim.id) {
     const p = playerById(owner);
     if (p) return p;
@@ -143,8 +150,29 @@ function applySwap(ev, attacker) {
 }
 
 world.beforeEvents.entityHurt.subscribe((ev) => {
+  beforeHurt(ev);
+  // V2.6 Animals: a pet whose hit was refused (its owner, a spawn-protected
+  // player, a countdown, another arena...) is pointed at a real opponent.
+  if (ev.cancel && ev.hurtEntity instanceof Player) {
+    const src = ev.damageSource.damagingEntity;
+    if (src && !(src instanceof Player) && ownerIdOf(src)) onPetHitRefused(src);
+  }
+});
+
+function beforeHurt(ev) {
   const victim = ev.hurtEntity;
   if (!(victim instanceof Player)) {
+    // V2.6 Animals: you can't hurt your own pet (a hurt hostile mob turns on
+    // whoever hit it - that was the owner).
+    const hitter = ev.damageSource.damagingEntity;
+    if (victim.typeId === "minecraft:end_crystal") {
+      onCrystalHurt(victim, ev.damageSource);
+      return;
+    }
+    if (hitter instanceof Player && isOwnPet(victim, hitter.id)) {
+      ev.cancel = true;
+      return;
+    }
     // Practice opponents: owner-only hits, totems, health scale, swap mirror.
     if (isPracticeBot(victim)) {
       const attacker = attackerOf(ev.damageSource, victim);
@@ -218,11 +246,15 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
     }
   }
 
+  // V2.6: blast credit is remembered now - by the time the after-events run
+  // the crystal is gone, and the kill falls back to this combat tag.
+  if (attacker && !(src instanceof Player)) vs.lastAttacker = { id: attacker.id, name: attacker.name, tick: now() };
+
   // Sumo / Boxing: knockback only — keep the hit, heal right after.
   // (selfDestruct = our own void kill, which must always go through.)
   const kit = getKit(vs.kitId ?? "");
   if (kit?.rules.noDamage && ev.damageSource.cause !== EntityDamageCause.selfDestruct) ev.damage = Math.min(ev.damage, 1);
-});
+}
 
 /** Show the "Attribute swap" action-bar note for a landed swap-hit. */
 function showSwapHint(attacker) {

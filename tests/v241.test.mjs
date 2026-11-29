@@ -550,6 +550,8 @@ test("flash runtime (simulated ticks): prompt expires by itself; a victim leavin
   // New kill; the victim respawns and is held at the scene (watches flashes);
   // start; the victim disconnects mid-flash.
   emitV24({ type: "kill", killer: k, victim: v, mode: "ffa", farm: 1, where: A0 });
+  // (what combat.js entityDie does to a dead player before the respawn hold - V2.6 checks it)
+  Object.assign(session(v), { mode: "lobby", arenaId: undefined });
   assert.equal(victimHeld(v), true, "victim waits at the scene");
   assert.equal(tryStart(k), true);
   assert.equal(flashState().busyPlayers, 2, "the real victim plays the part");
