@@ -151,7 +151,7 @@ export const HELP_TEXT = [
   "§73. Other world: Structure Block, Load mode -> Import the file -> Load. Stand next to the chest (or hold the books) and run /import.",
   "",
   "§6Copy & paste",
-  "§7Copy boxes hold 100 characters (game limit). Paste them into /import -> Paste code, or paste many parts into the pages of a Book & Quill and hold it while running /import. Parts can be pasted in any order and over several sessions.",
+  "§7Copy boxes hold 100 characters (game limit). Paste them into /import -> Paste code, or paste many parts into the pages of a Book & Quill and hold it while running /import. Parts can be pasted in any order and over several sessions. To keep a code outside the game, paste every box into Notepad (one per line) and save it as a .txt file - Minecraft Education cannot create files itself.",
   "",
   "§6Content log",
   "§7With Settings > Creator > Content Log File on, 'Write to content log' puts the code in the log .txt file.",

@@ -1,5 +1,55 @@
 # Changelog
 
+## v2.7.1 "Save-data hotfix"
+
+Emergency fix for player data that did not show up (or was replaced by a fresh 750-Elo profile) after updating to V2.7.0. **No new features; every V2.7.0 feature is unchanged.** Details and evidence: [MIGRATION.md](MIGRATION.md) → "V2.7.1".
+
+### Root cause (what was proven, and how)
+- **The V2.7.0 migration itself does not lose data.** Worlds saved by the *real* V2.3.0, V2.6.0 and V2.7.0 code (complete add-on, simulated engine) load in V2.7.0 and V2.7.1 with every stored value intact.
+- **The data-loss path is in `data.js`, and it has been there since V2.1:**
+  1. `loadAll()` marked the data as *loaded before reading it*.
+  2. `getProfile()` created **and saved** a blank profile for any player id that was not in memory, without checking storage.
+
+  So if the first profile lookup of a session happened while the saved data could not be read, the in-memory list stayed empty for the whole session, and every player who joined got a 750-Elo blank **written over** their real profile. Reproduced with `node tools/reproduce-v270-loss.mjs`: V2.7.0 turns Elo 1234 / 87 kills / 3 kit ratings / 4 titles into 750 / 0 / 0 / 0; V2.6.0 does the same; V2.7.1 keeps everything.
+- **Same pattern in other places:** playtime cached 0 after a failed read and then saved it over the real total. A stored value that was not a profile object was replaced by a blank without a copy. A player whose **player id changed** got a new blank profile, while the real one stayed unused under the old id.
+- **Not provable outside Minecraft:** which of these hit a particular world. Engine read failures and player-id changes cannot be reproduced in Node. Use `/datacheck` in the affected world: it shows whether storage was readable, which profiles were created new, moved or restored, and which saves failed.
+
+### Fixes
+- **Data counts as loaded only after a successful read.** Until then, players get a temporary profile that is **never saved**. The read is retried every few seconds (at most every 2 s), and the admin is told in chat.
+- **`getProfile()` checks storage before creating anything.** A stored profile is always used and migrated, never replaced. A new profile is only created when nothing is stored for that player.
+- **`save()` refuses** temporary profiles, outdated copies (a menu that was open while the profile was replaced) and an empty profile over a stored one with progress. A failed save is kept and retried every 5 s. Every online player is also saved every 60 s and on disconnect.
+- **Unreadable or damaged values** are copied to `bak:unreadable:<id>` (verified) before anything replaces them. Damaged fields (`kits`, `settings`, numbers, `cos` / `quests` / `secret` sub-fields, `mace`) are kept as `legacy_*`. They used to be dropped, or to crash menus.
+- **Player id changed:** if exactly one saved profile has the same name and its owner is not online, it is moved to the new id, along with its playtime. A copy is kept as `bak:idchange:<old id>`, and no duplicate is left. With two or more matches nothing is guessed, and the admin is told.
+- **Repair of earlier losses:** an *empty* saved profile whose player still has progress in one of the automatic backups gets it back on load (newest backup first). Unlocks earned since are kept. Players reset by an admin are skipped (admin log, plus the new `resetAt` marker).
+- **Playtime:** an unreadable value is never overwritten or deleted. It is retried, and a non-number value is copied to a backup first.
+- **The storage key decides ownership.** A damaged `id` field no longer makes saves go to another key (which created duplicates).
+
+### Data
+- **`pre_v2_7_1` backup:** every profile exactly as stored (raw text), plus every playtime value (`pre_v2_7_1_playtime`). It is written once per world, **before** V2.7.1 changes anything, and listed in `/admin` → Backups. If it cannot be written, the bulk migration is skipped: profiles are only written when they change in play. The backup is tried again on the next start.
+- No new data version (still 28) and no profile fields removed. New optional markers: `resetAt`, `recovered`, `prevIds`.
+
+### Admin
+- **`/datacheck [player]`** (admin only, read-only) shows:
+  - storage readable or not, profiles on disk / loaded / updated / new;
+  - which backups exist, and save counts (ok / failed / retrying / blocked);
+  - unreadable profiles, and profiles that were moved or restored;
+  - for one player: profile found, on disk, data version, migrated this start, last save and missing fields.
+  
+  No ids or stats are shown beyond names.
+
+### Export as .txt (investigated)
+- The stable Script API available in Minecraft Education (`@minecraft/server` 2.6.0, `server-ui` 2.0.0) has **no file or download API**; `@minecraft/server-net` / `server-admin` are Bedrock Dedicated Server only. **A real `.txt` download is not possible**, and no unsupported API was used.
+- Instead, the export help now says how to keep a code: paste every copy box into Notepad (one per line) and save it as `.txt`. Codes and books from V2.3 to V2.7.0 still import unchanged.
+
+### Tests (371, all passing)
+- `tests/persistence.test.mjs` (new, 15 tests):
+  - Runs the **complete add-on** with a world that persists between processes, so one process is one game session.
+  - Covers the V2.3.0 / V2.6.0 / V2.7.0 → V2.7.1 upgrades (every stored value compared, backup checked for an exact copy), and 5 repeated reloads (no drift).
+  - Covers create / change Elo / leave / reload, two players in one session, and disconnect + rejoin.
+  - Covers the reproduced read-failure case, write failures, damaged and unreadable values, a changed player id (unique name and ambiguous name), backup recovery, and an admin reset not being undone.
+- `tests/v271.test.mjs` (new, 13 tests): the guards in `data.js` / `playtime.js`, diagnostics, and a fully played profile staying under the 32 767-character property limit.
+- **Not tested in Minecraft Education.** There was no single-player or multiplayer test in the game: see MIGRATION.md for what to check.
+
 ## v2.7.0 "Massive Content Expansion & Gameplay Overhaul"
 
 New kits with passive perks, real killstreaks, 13 quests, 17 titles, lobby trails and win celebrations. Everything from V2.6 is kept, and the Elo maths is unchanged. Full design reference: [KITS_V2.7.md](KITS_V2.7.md).

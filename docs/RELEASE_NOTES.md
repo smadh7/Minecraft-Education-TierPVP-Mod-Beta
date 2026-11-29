@@ -1,50 +1,43 @@
-# Tier PvP v2.7.0 "Massive Content Expansion & Gameplay Overhaul"
+# Tier PvP v2.7.1 "Save-data hotfix"
 
-**Install:** download **`TierPVP-v2.7.0.mcaddon`** and double-click it. Minecraft Education imports both packs. Then open your existing world.
-- Use both packs.
-- The separate `TierPVP_BP` / `TierPVP_RP` `.mcpack` files, `CHANGELOG.md` and `MIGRATION.md` are attached too.
-- No Node, no unzipping, no experiments. Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0).
-- No world rebuild.
+**Install:** download **`TierPVP-v2.7.1.mcaddon`** and double-click it, then open your existing world.
+- Use both packs. It has the same pack UUIDs as before; remove older versions if the world still lists them.
+- After opening the world, type **`/datacheck`** as the admin. It shows whether the saved data was read, which backups exist and whether anything was blocked, moved or restored.
+- Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). No world rebuild. **No new features:** every V2.7.0 feature is unchanged.
 
-**Your data is safe.** The first start writes a **`pre_v2_7` backup** of every profile, then stamps the data version (27 → 28). The new killstreak records and trails / celebrations are only written the first time they are needed. Elo, kit Elo, the Water Clutch rating, tiers, kills, playtime, quests, titles, flashes, companions, variants, layouts and secrets are untouched. This was tested end to end on a V2.6-shaped world. Older releases (v1.0.0 to v2.6.0) are still available unchanged.
+## What was wrong
+Some players' data did not show up after updating to V2.7.0.
 
-## 5 new kits, each with a perk
-| Kit | Perk |
-|---|---|
-| **Assassin**: chainmail, a Sharpness IV blade, invisibility | **Backstab:** a melee hit from behind deals +1 heart (once every 2 s) |
-| **Paladin**: diamond, shield, healing splashes, Resistance + Slowness | **Valor:** a legit kill gives Absorption I for 8 s |
-| **Berserker**: light iron, a brutal axe, no shield | **Bloodlust:** at 40% health or less, getting hit gives Strength I for 5 s |
-| **Tidecaller**: Loyalty tridents, Depth Strider, water | **Undertow:** trident hits slow the target for 1.5 s |
-| **Ranger**: Piercing and Multishot crossbows, tipped arrows | **Fleet Foot:** ranged hits give you Speed I for 3 s |
+**The migration was not the cause:** worlds saved by the real V2.3.0, V2.6.0 and V2.7.0 code keep every value in V2.7.0 and V2.7.1 (simulated engine).
 
-Perks are small on purpose, and they only work in fights. The kit menu marks the new kits **NEW** and shows each perk before you pick.
+**The cause is a flaw in how profiles were loaded** (present since V2.1, and in V2.7.0):
+1. The data was marked as loaded *before* it was read.
+2. Any player not found in memory got a brand-new 750-Elo profile that was **saved over** their real one.
 
-## Killstreaks
-- These are **legit FFA kills in one life**. Farmed, unrated and self kills never count, and the same player counts once every 90 s.
-- **Milestones** at 3, 5, 10, 15, 20, 25 and 30, then every 5. From 5 on, the whole server hears about it. From 10 on you also get a burst and your celebration.
-- Ending somebody's 5+ streak is announced too.
-- Your profile shows your best streak, your milestones and your recent streaks.
+So a single failed read when the world opened was enough to wipe the profiles of everyone who joined in that session. This is reproduced by `tools/reproduce-v270-loss.mjs`. A player whose **player id changed** also got a new empty profile, while their real one stayed unused.
 
-## 13 new quests, now with difficulty
-- **Warpath:** Warm Up, Streak Starter, Comeback, Rampage.
-- **Mastery:** Kit Explorer, Sharpshooter, Flawless Victory (win a duel without taking a single hit).
-- **Wanderer:** Free Runner, Splashdown, Sky Walker.
-- **Legends:** New Blood, Boss Hunter and **Legend of the Arena**, the hardest quest in the game.
+Which of these happened in your world can only be seen in the game: **`/datacheck`** tells you.
 
-## 17 new titles
-- **From quests:** Hot Streak, Versatile, Pioneer, Sharpshooter, Flawless, Rampage, Comeback, Free Runner, Sky Walker, Boss Hunter, Arena Legend.
-- **Achievements:** Warlord (a 20 streak), Godlike (a 30 streak), Kit Master and Streak Hunter.
-- **Secrets:** two hidden ones.
+## What V2.7.1 does
+- **Backup first:** `pre_v2_7_1` is an exact copy of every profile plus every playtime, taken before anything is written.
+- **Never overwrites a profile:**
+  - if the data can't be read, nothing is saved, the read is retried, and the admin is told;
+  - stored profiles are always used, never replaced;
+  - an empty profile can never be saved over one with progress;
+  - outdated copies are refused;
+  - failed saves are retried; online players are saved every 60 s and on disconnect.
+- **Recovers what it can:**
+  - empty profiles get their progress back from the automatic backups (`pre_v2_7`, `pre_v2_6`, …), but admin resets are never undone;
+  - a profile whose player id changed is moved to the new id (unique name only; a copy is kept);
+  - unreadable values are kept as backups.
+- **`/datacheck [player]`** (admin, read-only) shows: storage readable, backups, saves, and for one player: profile found, data version, migrated, last save, missing fields.
+- **Export as `.txt`:** Minecraft Education's scripting has no file API, so a real download is not possible. The export help now explains how to save the copy boxes in Notepad. Old codes still import.
 
-## Trails and celebrations
-- **Trails** follow your steps in the lobby and the AFK garden. **Petal** is free for everyone. Melody, Spark, Splash, Ember and Soul come from quests.
-- **Celebrations** play when you win a duel and on big killstreaks: Confetti, Thunderclap, Tidal Burst, Firestorm and Starfall.
-- Equip them in book → Cosmetics → **Trails & Celebrations**. They are purely cosmetic.
+## Testing: please read
+- **Checked:** typecheck, the validator and **371 automated tests**. 28 of them are new save-data tests that run the complete add-on in a simulated world that persists between sessions:
+  - upgrades from V2.3.0, V2.6.0 and V2.7.0;
+  - reloads, two players, disconnect / rejoin;
+  - failed reads and writes, damaged data, changed ids and backup recovery.
+- **Not checked:** V2.7.1 has **not been run inside Minecraft Education**, in single player or multiplayer. The checklist is in `MIGRATION.md` → "What still needs testing".
 
-## Fixes
-- **Animal kit:** a pet that transforms (a cured zombie villager, a mob struck by lightning) stays yours, and it's cleaned up with your other pets.
-- **Layout editor:** tipped arrows show as arrows.
-- **Streak call-outs** no longer count farmed kills.
-
-## Not tested in game yet
-V2.7 is checked in Node only: typecheck, the validator and 343 automated tests. Perk feel, trident cleanup, tipped arrow colours, the transformed-pet pairing and the particle counts still need an in-game check on Education 26.32. See `docs/KITS_V2.7.md`.
+Full details: `CHANGELOG.md` and `MIGRATION.md` (attached). Older releases (v1.0.0 to v2.7.0) are still available unchanged.

@@ -1,17 +1,17 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Tier PvP (Resources) §7v2.7.0",
+    "name": "Tier PvP (Resources) §7v2.7.1",
     "description": "Client definitions for Tier PvP: holograms, lobby NPCs and practice AI opponents, and a Lowfire overlay (lower fire textures). No PBR / graphics.pbr.",
     "uuid": "cb2280e4-0454-4803-86be-bff206d6ac9d",
-    "version": [2, 7, 0],
+    "version": [2, 7, 1],
     "min_engine_version": [1, 26, 0]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "1f88d037-251f-4179-a5bf-c8364516a670",
-      "version": [2, 7, 0]
+      "version": [2, 7, 1]
     }
   ]
 }

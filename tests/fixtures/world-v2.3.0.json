@@ -1,0 +1,11 @@
+{
+ "tpvp:bak:pre_v2_2:meta": "{\"label\":\"pre_v2_2\",\"count\":0,\"chunks\":0,\"time\":1795987239387}",
+ "tpvp:p:-12884901887": "{\"id\":\"-12884901887\",\"name\":\"OfflineStudent\",\"elo\":1500,\"peak\":1520,\"kills\":300,\"deaths\":120,\"wins\":60,\"losses\":30,\"games\":90,\"streak\":0,\"bestStreak\":0,\"kits\":{\"nethpot\":{\"e\":1500,\"k\":200,\"d\":80,\"w\":60,\"l\":30,\"g\":90}},\"settings\":{\"hints\":true,\"hud\":true},\"placed\":false,\"schema\":2,\"seenV21\":true,\"seenV22\":true,\"seenV23\":true}",
+ "tpvp:t:-12884901887": 90000,
+ "tpvp:p:-4294967295": "{\"id\":\"-4294967295\",\"name\":\"HostStudent\",\"elo\":1234,\"peak\":1300,\"kills\":87,\"deaths\":40,\"wins\":22,\"losses\":9,\"games\":31,\"streak\":3,\"bestStreak\":11,\"kits\":{\"sword\":{\"e\":1100,\"k\":30,\"d\":10,\"w\":8,\"l\":2,\"g\":10},\"mace\":{\"e\":980,\"k\":12,\"d\":9,\"w\":3,\"l\":4,\"g\":7},\"trapper\":{\"e\":1010,\"k\":5,\"d\":2,\"w\":1,\"l\":0,\"g\":3}},\"settings\":{\"hints\":false,\"hud\":true,\"animal\":\"wolf\"},\"placed\":false,\"schema\":2,\"seenV21\":true,\"seenV22\":true,\"seenV23\":true,\"combatLogs\":1,\"bestRank\":6,\"practice\":{\"w\":5,\"l\":2,\"boss\":1,\"best\":{\"sword\":1200}}}",
+ "tpvp:p:-8589934591": "{\"id\":\"-8589934591\",\"name\":\"GuestStudent\",\"elo\":905,\"peak\":750,\"kills\":12,\"deaths\":15,\"wins\":2,\"losses\":4,\"games\":6,\"streak\":0,\"bestStreak\":0,\"kits\":{\"axe\":{\"e\":905,\"k\":12,\"d\":15,\"w\":2,\"l\":4,\"g\":6}},\"settings\":{\"hints\":true,\"hud\":true},\"placed\":false,\"schema\":2,\"seenV21\":true,\"seenV22\":true,\"seenV23\":true}",
+ "tpvp:trapj:n": 0,
+ "tpvp:trapj:zr": "{\"z\":[],\"r\":[],\"l\":[]}",
+ "tpvp:t:-4294967295": 36000,
+ "tpvp:t:-8589934591": 5400
+}

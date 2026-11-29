@@ -15,20 +15,47 @@ const totals = new Map();
 /** id -> last Date.now() we credited */
 const lastSeen = new Map();
 const dirty = new Set();
+/**
+ * V2.7.1: ids whose stored playtime could not be read. They are shown as 0
+ * but NEVER written (the old code cached 0 on a failed read and the next
+ * flush overwrote the real total); the read is retried.
+ */
+const unreadable = new Set();
 
 function load(id) {
   if (totals.has(id)) return totals.get(id);
   let v = 0;
+  let raw;
   try {
-    const raw = world.getDynamicProperty(KEY(id));
-    if (typeof raw === "number" && Number.isFinite(raw)) v = raw;
-  } catch {}
+    raw = world.getDynamicProperty(KEY(id));
+  } catch (e) {
+    if (!unreadable.has(id)) console.warn(`[TierPvP] playtime of ${id} could not be read (${e}); it is left untouched`);
+    unreadable.add(id);
+    return 0;
+  }
+  unreadable.delete(id);
+  if (typeof raw === "number" && Number.isFinite(raw)) v = raw;
+  else if (typeof raw === "string" && Number.isFinite(Number(raw))) v = Number(raw);
+  else if (raw !== undefined) {
+    // Not a number: keep the raw value before anything replaces it.
+    try {
+      const copy = `${CONFIG.ns}:bak:unreadable_t:${id}`;
+      if (world.getDynamicProperty(copy) === undefined) world.setDynamicProperty(copy, String(raw));
+    } catch {
+      unreadable.add(id);
+      return 0;
+    }
+  }
   totals.set(id, v);
   return v;
 }
 
 function flush(id) {
   if (!dirty.has(id)) return;
+  if (unreadable.has(id) || !totals.has(id)) {
+    dirty.delete(id);
+    return;
+  }
   dirty.delete(id);
   try {
     world.setDynamicProperty(KEY(id), Math.floor(totals.get(id) ?? 0));
@@ -48,6 +75,8 @@ function tick() {
       load(p.id);
       continue;
     }
+    load(p.id);
+    if (unreadable.has(p.id)) continue; // never count on top of an unknown total
     const step = Math.min(maxStep, Math.max(0, (t - prev) / 1000));
     totals.set(p.id, load(p.id) + step);
     dirty.add(p.id);
@@ -80,6 +109,7 @@ export function playtimeOfName(name) {
 
 /** Admin: set / clear (never called by stat resets). */
 export function setPlaytime(id, seconds) {
+  unreadable.delete(id); // an explicit admin value
   totals.set(id, Math.max(0, seconds));
   dirty.add(id);
   flush(id);
@@ -108,15 +138,30 @@ export function storedPlaytime(id) {
 // V2.3: an imported profile was linked to the joining player's real id ->
 // carry the imported playtime over (the larger value wins, never lowered).
 onProfileLinked((oldId, newId) => {
+  load(oldId);
+  load(newId);
+  // V2.7.1: never overwrite (or delete) a total we cannot read.
+  if (unreadable.has(newId) || unreadable.has(oldId)) return;
   const moved = storedPlaytime(oldId);
   totals.set(newId, Math.max(load(newId), moved));
   dirty.add(newId);
   flush(newId);
+  try {
+    if (world.getDynamicProperty(KEY(newId)) !== Math.floor(totals.get(newId) ?? 0)) return; // keep the old entry if the new one did not stick
+  } catch {
+    return;
+  }
   totals.delete(oldId);
   try {
     world.setDynamicProperty(KEY(oldId), undefined);
   } catch {}
 });
+
+/** Diagnostics: is this player's stored playtime readable? */
+export function playtimeReadable(id) {
+  load(id);
+  return !unreadable.has(id);
+}
 
 export function flushAll() {
   for (const id of [...dirty]) flush(id);
@@ -130,8 +175,11 @@ world.afterEvents.playerLeave.subscribe((ev) => {
   const prev = lastSeen.get(ev.playerId);
   if (prev !== undefined) {
     const step = Math.min(CONFIG.playtime.maxStepSeconds, Math.max(0, (Date.now() - prev) / 1000));
-    totals.set(ev.playerId, load(ev.playerId) + step);
-    dirty.add(ev.playerId);
+    const base = load(ev.playerId);
+    if (!unreadable.has(ev.playerId)) {
+      totals.set(ev.playerId, base + step);
+      dirty.add(ev.playerId);
+    }
   }
   lastSeen.delete(ev.playerId);
   flush(ev.playerId);

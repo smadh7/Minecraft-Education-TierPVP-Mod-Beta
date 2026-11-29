@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.7.0";
+export const ADDON_VERSION = "2.7.1";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -319,6 +319,33 @@ export const CONFIG = {
       counter: { windowTicks: 60, cooldownTicks: 160, push: 3.5, lift: 0.9 },
       supernova: { flightTicks: 60, holeTicks: 80, radius: 10, pull: 0.7, coreDamage: 2 },
     },
+  },
+
+  // ---------------------------------------------------------------------------
+  //  V2.7.1 save-data safety (data.js)
+  // ---------------------------------------------------------------------------
+  data: {
+    /** Retry reading the player data this often (ticks) while it cannot be read. */
+    retryTicks: 40,
+    /** Save every online player's profile this often (seconds), on top of the saves after every change. */
+    autosaveSeconds: 60,
+    /** Retry failed saves this often (ticks). */
+    pendingRetryTicks: 100,
+    /**
+     * A player joins with a NEW player id but exactly one saved profile has
+     * the same name (and its owner is not online): that profile is moved to
+     * the new id instead of creating an empty one (a copy of the old entry
+     * is kept as backup "idchange:<old id>"). Two or more matches: nothing is
+     * guessed, the admin is told.
+     */
+    recoverByName: true,
+    /**
+     * An EMPTY saved profile (no stats, no unlocks) whose player still has
+     * progress in one of the automatic backups gets that progress back on
+     * load (newest backup first; unlocks earned since are kept). Players
+     * whose stats an admin reset (admin log / reset marker) are skipped.
+     */
+    recoverFromBackups: true,
   },
 
   // ---------------------------------------------------------------------------

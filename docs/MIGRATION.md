@@ -1,3 +1,86 @@
+# Upgrading to V2.7.1 (save-data hotfix): what happens to player data
+
+**Short version:** install `TierPVP-v2.7.1.mcaddon` over v2.7.0 (or any older version). It uses the same pack UUIDs, version 2.7.1; remove older packs if the world still lists them. Install both packs and open the same world. **Nothing is reset.** Then type **`/datacheck`** (as the admin) and read the result.
+
+## 1. What happens on the first start
+1. **Backup first: `pre_v2_7_1`.**
+   - Every profile is copied **exactly as stored** (the raw text, not re-encoded), and every playtime value goes to `pre_v2_7_1_playtime`.
+   - This happens before anything is written, once per world. The backup is listed in `/admin` → Backups.
+   - If it cannot be written, the bulk migration is skipped and the admin is told. Profiles are then only written when they change in play, and the backup is tried again on the next start.
+2. **Load.** The saved data counts as loaded only when it was really read. If reading fails:
+   - nothing is written;
+   - players get a temporary profile that is never saved;
+   - the read is retried every few seconds, and the admin sees a red `[TierPvP data]` message.
+3. **Migration.** The same steps as V2.7.0, and still `dataVersion` 28. A V2.3-era profile goes through every step in one load.
+   - **Damaged values are kept, never dropped:**
+     - a whole profile that cannot be read is kept as `bak:unreadable:<id>`;
+     - a damaged field is kept as `legacy_<field>`, or `legacy_cos_titles`, `legacy_mace` and so on.
+   - Unknown fields are kept as they are.
+   - Idempotent: 5 reloads in a row change nothing (tested).
+4. **Repair of earlier losses** (`CONFIG.data.recoverFromBackups`).
+   - Applies to a saved profile that is **empty** (no stats, no unlocks) while one of the automatic backups (`pre_v2_7`, `pre_v2_6`, …, `pre_v2_2`, `manual`, …) still has progress for that player.
+   - That progress is put back, newest backup first. Unlocks earned since are kept. The profile gets `recovered: {from, at}`, and the admin is told.
+   - Players an admin reset are skipped: those in the admin log, and anyone with the new `resetAt` marker.
+   - **Limit:** progress that never reached any backup cannot be recovered by the add-on.
+5. **Player id changed** (`CONFIG.data.recoverByName`).
+   - Applies when a player joins with an id that has no profile, while exactly **one** saved profile has their name and that profile's owner is not online.
+   - That profile and its playtime are moved to the new id. A copy is kept as `bak:idchange:<old id>`, and no duplicate is left.
+   - With two or more matches, nothing is moved and the admin is told.
+   - **Assumption:** two *different* students with exactly the same display name, where one is genuinely new, would be treated as the same player. Set `recoverByName: false` in `config.js` if that can happen in your class.
+
+## 2. Root cause: what was proven
+**Method:** V2.6.0 and V2.7.0 were compared line by line (`git diff v2.6.0 v2.7.0`), then the complete add-on of each release was run in a simulated engine (`tests/harness`). The simulated world's dynamic properties persist between processes, so closing and reopening the world is real.
+
+- **The V2.6 → V2.7 changes do not lose data.**
+  - The storage keys are unchanged (`tpvp:p:<player id>`, playtime `tpvp:t:<player id>`), and so is the namespace.
+  - The pack UUIDs are unchanged since V2.0.
+  - Nothing reads storage at import time, so there is no early-execution read.
+  - The new `feats` / `fx` blocks are only written on first use.
+  - Worlds saved by the **real** V2.3.0, V2.6.0 and V2.7.0 code load with every value intact (`tests/fixtures`, made by `tools/make-persistence-fixtures.mjs`).
+- **The data-loss path (in every version since V2.1, including V2.7.0):** `loadAll()` set `loaded = true` **before** reading, and `getProfile()` saved a fresh blank for any id that was not in memory, without checking storage.
+
+  So a single failed or incomplete read at the first profile lookup left the in-memory list empty for the whole session, and each player who joined got a **750-Elo blank written over** their real profile.
+  - V2.4+ makes the first lookup within the first ticks after scripts start, for players who are already online. V2.3 made it 5 ticks after a join.
+  - `node tools/reproduce-v270-loss.mjs` shows it on the V2.7.0 world fixture:
+
+    | | V2.7.0 / V2.6.0 code | V2.7.1 |
+    |---|---|---|
+    | HostStudent | Elo 1234 → **750**, kills 87 → **0**, 3 kit ratings → **0**, 4 titles → **0** | unchanged |
+    | GuestStudent | Elo 905 → **750**, kills 12 → **0** | unchanged |
+    | OfflineStudent (did not join) | unchanged | unchanged |
+- **Related paths, also fixed:**
+  - playtime cached `0` after a failed read and saved it over the real total;
+  - a stored value that was not a profile object was replaced by a blank without a copy;
+  - a changed player id gave the player a new blank profile, while their real one stayed under the old id (hidden, not destroyed);
+  - a damaged `id` field made saves go to another key (a duplicate);
+  - a menu holding an old copy of a profile could save it over a newer one.
+- **Not proven:** which of these happened in a particular world. Engine read failures and player-id changes cannot be produced outside Minecraft. **`/datacheck` in the affected world tells you:**
+  - `Storage readable: no` (or earlier data notes) → read failure;
+  - `Moved to a new player id` → id change;
+  - `Restored from a backup` → blanks had been written earlier;
+  - `new players` larger than expected → profiles created new.
+
+## 3. Tested migration paths (simulation, not in the game)
+| From | To | Result |
+|---|---|---|
+| V2.3.0 world (real V2.3.0 code) | V2.7.1 | every value kept, `pre_v2_7_1` = exact copy, playtime unchanged |
+| V2.6.0 world (real V2.6.0 code) | V2.7.1 | same |
+| V2.7.0 world (real V2.7.0 code) | V2.7.1 | same, including killstreak records, trails, cosmetics, quests, layouts, variants and Water Clutch |
+| V2.7.1 | V2.7.1 (×5 reloads) | no drift; backups written once |
+| V2.7.0 world with an empty (overwritten) profile + backup | V2.7.1 | progress restored from the backup |
+| V2.7.0 world, storage unreadable at first lookup | V2.7.1 | nothing overwritten; loads after the retry |
+
+**Going back to v2.7.0** is possible: the data shape is the same. But v2.7.0 still has the data-loss path, so don't.
+
+## 4. What still needs testing inside Minecraft Education
+Nothing in V2.7.1 has run in the game. The checks are typecheck, the validator and 371 automated tests on a simulated engine. Please check:
+
+1. **Single player, existing world:** open the world, then run `/datacheck` → `Storage readable: yes`, `pre_v2_7_1` listed, your profile `found: yes`, `missing fields: none`. Your Elo, kits, titles and playtime should look as before.
+2. **Reload:** play a duel or an FFA kill (your Elo changes), leave the world, open it again, and check that the change is still there.
+3. **Multiplayer (host + at least one guest):** both players keep their own stats. The guest leaves and rejoins and keeps their progress. Run `/datacheck <guest name>`.
+4. **Data notes:** red `[TierPvP data]` messages, or a `Recent data notes` list in `/datacheck`, mean something was blocked, moved or restored. Keep a screenshot.
+5. **Content log** (Settings → Creator → Content log): look for `[TierPvP] DATA:` lines.
+
 # Upgrading to V2.7: what happens to player data
 
 **Short version:** install `TierPVP-v2.7.0.mcaddon` over v2.6.0 (or older). It uses the same pack UUIDs, version 2.7.0; remove older packs if the world still lists them. Install both packs and keep using the same world. **Nothing is reset.**

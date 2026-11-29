@@ -151,20 +151,24 @@ export function applyV24Defaults(p) {
       changed = true;
     }
   }
-  const fill = (obj, defs) => {
+  // V2.7.1: a damaged sub-field is kept under legacy_<field>_<key> before it
+  // is replaced (it used to be dropped), so nothing stored is ever lost.
+  const fill = (obj, defs, field) => {
     for (const [k, v] of Object.entries(defs)) {
       const want = Array.isArray(v) ? "array" : typeof v === "object" ? "object" : typeof v;
       const have = Array.isArray(obj[k]) ? "array" : obj[k] === null ? "null" : typeof obj[k];
       if (have !== want) {
+        if (obj[k] !== undefined && p[`legacy_${field}_${k}`] === undefined) p[`legacy_${field}_${k}`] = obj[k];
         obj[k] = v;
         changed = true;
       }
     }
   };
-  fill(p.cos, d.cos);
-  fill(p.quests, d.quests);
-  fill(p.secret, d.secret);
+  fill(p.cos, d.cos, "cos");
+  fill(p.quests, d.quests, "quests");
+  fill(p.secret, d.secret, "secret");
   if (p.mace !== undefined && typeof p.mace !== "string") {
+    if (p.legacy_mace === undefined) p.legacy_mace = p.mace;
     delete p.mace;
     changed = true;
   }
@@ -310,5 +314,78 @@ export function chunkJson(items, maxLen = 30000) {
     len += it.length + 1;
   }
   if (cur.length) out.push(`[${cur.join(",")}]`);
+  return out;
+}
+
+// =============================================================================
+//  V2.7.1 data safety helpers (pure, unit tested).
+// =============================================================================
+
+/** Fields every loaded profile must have (diagnostics: "missing fields"). */
+export const REQUIRED_FIELDS = ["id", "name", "elo", "peak", "kills", "deaths", "wins", "losses", "games", "streak", "bestStreak", "kits", "settings", "schema", "placed", "cos", "quests", "layouts", "secret", "dataVersion"];
+
+/** Names of required fields that are absent / of the wrong kind. */
+export function missingFields(p) {
+  if (!isObj(p)) return [...REQUIRED_FIELDS];
+  const objs = new Set(["kits", "settings", "cos", "quests", "layouts", "secret"]);
+  return REQUIRED_FIELDS.filter((k) => {
+    const v = p[k];
+    if (v === undefined || v === null) return true;
+    if (objs.has(k)) return !isObj(v);
+    if (k === "id" || k === "name") return typeof v !== "string";
+    if (k === "placed") return typeof v !== "boolean";
+    return typeof v !== "number" || !Number.isFinite(v);
+  });
+}
+
+const pos = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+const len = (v) => (Array.isArray(v) ? v.length : 0);
+
+/**
+ * Does a stored profile hold any progress at all? Used so a profile with
+ * progress can never be replaced by an empty one, and to find empty
+ * profiles that a backup still has the progress for.
+ * @param {any} p
+ * @param {number} startElo CONFIG.elo.start
+ */
+export function hasProgress(p, startElo) {
+  if (!isObj(p)) return false;
+  for (const k of ["games", "kills", "deaths", "wins", "losses", "bestStreak", "combatLogs"]) if (pos(p[k])) return true;
+  if (typeof p.elo === "number" && p.elo !== startElo && p.elo !== V2_START_ELO) return true;
+  if (typeof p.peak === "number" && p.peak > startElo && p.peak !== V2_START_ELO) return true;
+  if (isObj(p.kits) && Object.values(p.kits).some((k) => isObj(k) && (pos(k.g) || pos(k.k) || pos(k.d) || pos(k.w) || pos(k.l)))) return true;
+  if (isObj(p.practice) && (pos(p.practice.w) || pos(p.practice.l) || pos(p.practice.boss))) return true;
+  if (isObj(p.clutch) && (pos(p.clutch.wins) || pos(p.clutch.losses) || pos(p.clutch.games))) return true;
+  if (isObj(p.cos) && (len(p.cos.titles) || len(p.cos.flashes) || len(p.cos.companions))) return true;
+  if (isObj(p.quests) && (len(p.quests.done) || (isObj(p.quests.prog) && Object.keys(p.quests.prog).length))) return true;
+  if (isObj(p.feats) && pos(p.feats.best)) return true;
+  if (isObj(p.fx) && (len(p.fx.trails) || len(p.fx.celebrations))) return true;
+  if (isObj(p.layouts) && Object.keys(p.layouts).length) return true;
+  if (isObj(p.pk) && Object.keys(p.pk).length) return true;
+  return false;
+}
+
+/**
+ * Recovery merge: `found` (a copy that still has the player's progress, e.g.
+ * from a backup) is the base; anything the current profile `cur` has that
+ * the copy lacks is kept, and unlock lists are unioned. Nothing is lowered.
+ * @returns {Record<string, any>} a new object
+ */
+export function mergeRecovered(found, cur) {
+  const out = { ...cur, ...found };
+  const union = (a, b) => [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])];
+  if (isObj(cur?.cos) && isObj(found?.cos)) {
+    out.cos = { ...cur.cos, ...found.cos };
+    for (const k of ["titles", "flashes", "companions"]) out.cos[k] = union(found.cos[k], cur.cos[k]);
+  }
+  if (isObj(cur?.fx) && isObj(found?.fx)) {
+    out.fx = { ...cur.fx, ...found.fx };
+    for (const k of ["trails", "celebrations"]) out.fx[k] = union(found.fx[k], cur.fx[k]);
+  }
+  if (isObj(cur?.quests) && isObj(found?.quests)) {
+    out.quests = { ...cur.quests, ...found.quests, prog: { ...(cur.quests.prog ?? {}), ...(found.quests.prog ?? {}) } };
+    for (const k of ["done", "claimed"]) out.quests[k] = union(found.quests[k], cur.quests[k]);
+  }
+  for (const k of Object.keys(cur ?? {})) if (/^seenV\d+$/.test(k) && cur[k] === true) out[k] = true;
   return out;
 }

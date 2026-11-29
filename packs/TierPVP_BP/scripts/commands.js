@@ -31,6 +31,7 @@ import { QUEST_IDS, questById } from "./questlogic.js";
 import { startQuestFor, cancelQuestFor, progressText, questListText } from "./quests.js";
 import { questMenu, layoutsMenu, toggleQuestHud } from "./v24ui.js";
 import { finishInventoryEdit } from "./layout.js";
+import { dataCheck } from "./datadiag.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -312,6 +313,12 @@ export function registerCommands(reg) {
       if (!canAdmin(player)) return msg(player, "§cOnly the admin (MADHUP) can import TierPvP data.");
       await importMenu(player);
     })
+  );
+
+  // V2.7.1: save-data diagnostics (admin only, read-only).
+  reg.registerCommand(
+    def("datacheck", "[Admin] Check the TierPvP save data: storage, backups, saves, a player's profile. Changes nothing.", { opt: [P("player", CustomCommandParamType.String)] }),
+    playerCmd((player, name) => dataCheck(player, name))
   );
 
   reg.registerCommand(
