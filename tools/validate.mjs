@@ -43,7 +43,7 @@ for (const p of packs) {
 }
 
 // ---- kits ---------------------------------------------------------------------
-if (KITS.length !== 20) err(`expected 20 normal kits, found ${KITS.length}`);
+if (KITS.length !== 25) err(`expected 25 normal kits (20 + 5 from V2.7), found ${KITS.length}`);
 const kitIds = new Set();
 for (const k of ALL_KITS) {
   if (kitIds.has(k.id)) err(`duplicate kit id ${k.id}`);
@@ -179,6 +179,17 @@ ok(`${files.length} script files, imports resolve, only stable modules used`);
     for (const id of [...fs.RGBA_PARTICLES, ...fs.DIRECTED_PARTICLES, ...fs.COLOR_PARTICLES]) if (!fs.FLASH_PARTICLES.has(id)) err(`flashscript: ${id} is not in FLASH_PARTICLES`);
   } catch (e) {
     err(`flashscript.js could not be loaded for validation: ${e}`);
+  }
+  // V2.7 trails + celebrations (ids live in data tables, not literal calls).
+  try {
+    const cos = await import("../packs/TierPVP_BP/scripts/cosmetics.js");
+    for (const t of Object.values(cos.TRAILS)) P(`trail ${t.id}`, t.particle);
+    for (const c of Object.values(cos.CELEBRATIONS)) {
+      P(`celebration ${c.id}`, c.particle);
+      S(`celebration ${c.id}`, c.sound);
+    }
+  } catch (e) {
+    err(`cosmetics.js could not be loaded for validation: ${e}`);
   }
   // Literal ids passed straight to the helpers in every script.
   for (const f of files) {

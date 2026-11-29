@@ -16,6 +16,8 @@ import { KITS, getKit } from "./kits.js";
 import { QUESTS, LINES, questStatus, questName, questDesc, objectiveLine, questFraction, questsOf, questById } from "./questlogic.js";
 import { startQuestFor, cancelQuestFor, questHudOn, setQuestHud } from "./quests.js";
 import { TITLES, TITLE_IDS, FLASHES, FLASH_IDS, COMPANIONS, COMPANION_IDS, hasTitle, hasFlash, hasCompanion, cosOf, equipTitle, equipFlash, equipCompanion, shownTitle, equippedFlash, equippedCompanion } from "./cosmetics.js";
+import { TRAILS, TRAIL_IDS, CELEBRATIONS, CELEBRATION_IDS, hasTrail, hasCelebration, equipTrail, equipCelebration, equippedTrail, equippedCelebration } from "./cosmetics.js";
+import { DIFFICULTY } from "./questlogic.js";
 import { isAdminName } from "./titles.js";
 import { refreshCompanion } from "./companion.js";
 import { dynHolders } from "./titlefx.js";
@@ -35,6 +37,8 @@ const ICON = {
   cosmetics: "textures/items/dye_powder_pink",
   variants: "textures/items/elytra",
   companion: "textures/items/slimeball",
+  trail: "textures/items/blaze_powder",
+  celebration: "textures/items/fireworks",
   layout: "textures/blocks/chest_front",
   help: "textures/items/book_written",
   done: "textures/items/emerald",
@@ -77,7 +81,7 @@ export async function v24Menu(player, helpMenu = undefined) {
         ].join("\n"),
       )
       .button(`§0Quests\n§8${q.done.length}/${QUESTS.length} done`, ICON.quests)
-      .button("§0Cosmetics\n§8Titles, flashes, companions", ICON.cosmetics)
+      .button("§0Cosmetics\n§8Titles, flashes, trails & more", ICON.cosmetics)
       .button("§0Kit Variants\n§8Mace + Spear elytra", ICON.variants)
       .button("§0Kit Layouts\n§8Move your kit items", ICON.layout)
       .button("§0Help & Settings", ICON.help);
@@ -121,13 +125,15 @@ export async function cosmeticsMenu(player) {
       .button(`§0Titles\n§8${nTitles} available`, ICON.titles)
       .button(`§0Victory Flashes\n§8${nFlashes}/${FLASH_IDS.length} unlocked`, ICON.flashes)
       .button(`§0Companions\n§8${nComp}/${COMPANION_IDS.length} unlocked${c.companion ? " - 1 out" : ""}`, ICON.companion)
+      .button(`§0Trails & Celebrations\n§8${TRAIL_IDS.filter((id) => hasTrail(p, id)).length + CELEBRATION_IDS.filter((id) => hasCelebration(p, id)).length}/${TRAIL_IDS.length + CELEBRATION_IDS.length} unlocked`, ICON.trail)
       .button(BACK);
     const res = await showForm(player, form);
-    if (!res || res.canceled || res.selection === undefined || res.selection > 2) return "";
+    if (!res || res.canceled || res.selection === undefined || res.selection > 3) return "";
     if (res.selection === 0) await titlesMenu(player);
     else if (res.selection === 1) {
       if ((await flashesMenu(player)) === "preview") return "preview";
     } else if (res.selection === 2) await companionsMenu(player);
+    else if (res.selection === 3) await fxMenu(player);
   }
 }
 
@@ -144,7 +150,8 @@ export async function questMenu(player) {
     for (const d of list) {
       const st = questStatus(p, d);
       const line = LINES[d.line];
-      form.button(`§0${questName(p, d)} ${STATUS_TXT[st]}\n§8${d.secret && st !== "done" ? "REDACTED" : `${line.name.slice(0, 26)} ${bar(questFraction(p, d), 8)}`}`, ICON[st]);
+      const diff = d.diff && DIFFICULTY[d.diff] ? ` ${DIFFICULTY[d.diff].color}${DIFFICULTY[d.diff].name}§r§8` : "";
+      form.button(`§0${questName(p, d)} ${STATUS_TXT[st]}\n§8${d.secret && st !== "done" ? "REDACTED" : `${line.name.slice(0, 22)}${diff} ${bar(questFraction(p, d), 8)}`}`, ICON[st]);
     }
     form.button(BACK);
     const res = await showForm(player, form);
@@ -158,12 +165,19 @@ async function questDetail(player, def) {
   const st = questStatus(p, def);
   const line = LINES[def.line];
   const secret = def.secret && st !== "done";
-  const rewards = [...(def.rewards.titles ?? []).map((t) => `§7Title: ${TITLES[t].color}${TITLES[t].name}`), ...(def.rewards.flashes ?? []).map((f) => `§7Flash: §d${FLASHES[f].name}`)];
+  const rewards = [
+    ...(def.rewards.titles ?? []).map((t) => `§7Title: ${TITLES[t].color}${TITLES[t].name}`),
+    ...(def.rewards.flashes ?? []).map((f) => `§7Flash: §d${FLASHES[f].name}`),
+    ...(def.rewards.companions ?? []).map((c) => `§7Companion: §6${COMPANIONS[c].name}`),
+    ...(def.rewards.trails ?? []).map((t) => `§7Trail: §b${TRAILS[t].name}`),
+    ...(def.rewards.celebrations ?? []).map((c) => `§7Celebration: §e${CELEBRATIONS[c].name}`),
+  ];
+  const diff = def.diff && DIFFICULTY[def.diff] ? `${DIFFICULTY[def.diff].color}${DIFFICULTY[def.diff].name}§r` : "";
   const body = [
     `${line.color}§l${line.name}`,
     line.blurb && !secret ? `§8${line.blurb}` : "",
     "",
-    `§f${questName(p, def)} ${STATUS_TXT[st]}`,
+    `§f${questName(p, def)} ${STATUS_TXT[st]}${diff && !secret ? ` §8- ${diff}` : ""}`,
     `§7${questDesc(p, def)}`,
     "",
     "§6Objectives",
@@ -297,6 +311,66 @@ export async function companionsMenu(player) {
       msg(player, now2 ? `§7Companion: §6${COMPANIONS[now2].name}§7 is following you.` : "§7Companion put away.");
       sound(player, "random.orb", 1.2);
     } else msg(player, `§cLocked. §7${COMPANIONS[id].how}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+//  Trails & Celebrations (V2.7)
+// -----------------------------------------------------------------------------
+export async function fxMenu(player) {
+  for (;;) {
+    const p = profileOf(player);
+    const t = equippedTrail(p);
+    const c = equippedCelebration(p);
+    const form = new ActionFormData()
+      .title("§l§bTrails & Celebrations")
+      .body(
+        [
+          `§7Trail: ${t ? `§b${t.name}` : "§8none"}§r  §7Celebration: ${c ? `§e${c.name}` : "§8none"}`,
+          "§7A §ftrail§7 follows your steps in the §flobby§7 and AFK garden only (never in a fight).",
+          "§7A §fcelebration§7 plays when you win a duel by finishing the fight, and on 10+ killstreaks.",
+          "§8Both are purely cosmetic: no stats, no advantage.",
+        ].join("\n"),
+      );
+    const rows = [];
+    form.button(`§0No trail${!t ? " §2(equipped)" : ""}`);
+    rows.push({ kind: "trail", id: "" });
+    for (const id of TRAIL_IDS) {
+      const d = TRAILS[id];
+      const have = hasTrail(p, id);
+      form.button(`${have ? "§3" : "§8"}${d.name}§r${t?.id === id ? " §2(equipped)" : ""}\n§8${(have ? d.desc : `LOCKED - ${d.how}`).slice(0, 48)}`, have ? ICON.trail : ICON.locked);
+      rows.push({ kind: "trail", id });
+    }
+    form.button(`§0No celebration${!c ? " §2(equipped)" : ""}`);
+    rows.push({ kind: "celebration", id: "" });
+    for (const id of CELEBRATION_IDS) {
+      const d = CELEBRATIONS[id];
+      const have = hasCelebration(p, id);
+      form.button(`${have ? "§6" : "§8"}${d.name}§r${c?.id === id ? " §2(equipped)" : ""}\n§8${(have ? d.desc : `LOCKED - ${d.how}`).slice(0, 48)}`, have ? ICON.celebration : ICON.locked);
+      rows.push({ kind: "celebration", id });
+    }
+    form.button(BACK);
+    const res = await showForm(player, form);
+    if (!res || res.canceled || res.selection === undefined || res.selection >= rows.length) return;
+    const row = rows[res.selection];
+    if (row.kind === "trail") {
+      const id = row.id && t?.id === row.id ? "" : row.id;
+      if (!equipTrail(p, id)) {
+        msg(player, `§cLocked. §7${TRAILS[row.id].how}`);
+        continue;
+      }
+      save(p);
+      msg(player, id ? `§7Trail equipped: §b${TRAILS[id].name}` : "§7Trail removed.");
+    } else {
+      const id = row.id && c?.id === row.id ? "" : row.id;
+      if (!equipCelebration(p, id)) {
+        msg(player, `§cLocked. §7${CELEBRATIONS[row.id].how}`);
+        continue;
+      }
+      save(p);
+      msg(player, id ? `§7Celebration equipped: §e${CELEBRATIONS[id].name}` : "§7Celebration removed.");
+    }
+    sound(player, "random.orb", 1.2);
   }
 }
 

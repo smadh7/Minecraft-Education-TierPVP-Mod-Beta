@@ -12,7 +12,7 @@ import { grantUnlocks } from "./cosmetics.js";
 /**
  * @typedef {object} Objective
  * @property {string} key
- * @property {"kill"|"duelWin"|"practiceWin"|"lifeKills"|"chain"|"buttons"} type
+ * @property {"kill"|"duelWin"|"practiceWin"|"lifeKills"|"chain"|"buttons"|"streak"|"kitVariety"|"flawlessWin"|"clutch"|"parkour"} type
  * @property {number} n
  * @property {string} desc
  * @property {string} [mode]          kill: only in this mode ("ffa" | "duel")
@@ -20,6 +20,10 @@ import { grantUnlocks } from "./cosmetics.js";
  * @property {RegExp} [weapon]        kill: held item must match
  * @property {number} [within]        kill: only kills within this many ticks of the previous kill in the same life
  * @property {number} [window]        chain: max ticks between kills of the chain
+ * @property {number} [maxHealth]     V2.7 kill: killer health fraction at most this (0..1)
+ * @property {string[]} [kits]        V2.7 kill: only with one of these kits
+ * @property {boolean} [boss]         V2.7 practiceWin: only the Netherite Boss
+ * @property {string} [route]         V2.7 parkour: only this route id ("e" | "m" | "h")
  *
  * @typedef {object} QuestDef
  * @property {string} id
@@ -28,16 +32,33 @@ import { grantUnlocks } from "./cosmetics.js";
  * @property {string} desc
  * @property {boolean} [secret]   hidden ("REDACTED") until completed; tracks itself
  * @property {string[]} [requires]
+ * @property {"easy"|"medium"|"hard"|"legendary"} [diff] V2.7 difficulty
  * @property {Objective[]} objectives
- * @property {{titles?:string[], flashes?:string[], companions?:string[]}} rewards
+ * @property {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[]}} rewards
  */
+
+/** V2.7 difficulty labels (menus / tracker). */
+export const DIFFICULTY = {
+  easy: { id: "easy", name: "Easy", color: "§a" },
+  medium: { id: "medium", name: "Medium", color: "§e" },
+  hard: { id: "hard", name: "Hard", color: "§c" },
+  legendary: { id: "legendary", name: "Legendary", color: "§6§l" },
+};
 
 export const LINES = {
   starter: { id: "starter", name: "First Steps", color: "§a" },
   toji: { id: "toji", name: "THE ONE WHO LEFT IT ALL BEHIND", color: "§4", blurb: "Speed and precision. No wasted motion." },
   nanami: { id: "nanami", name: "CLOCKED OUT", color: "§e", blurb: "Do the job right, on time, then go home." },
   secret: { id: "secret", name: "REDACTED", color: "§8" },
+  // V2.7
+  warpath: { id: "warpath", name: "WARPATH", color: "§c", blurb: "Combat: streaks, comebacks and clean kills." },
+  mastery: { id: "mastery", name: "MASTERY", color: "§b", blurb: "Skill: every kit, every range, no damage taken." },
+  wanderer: { id: "wanderer", name: "WANDERER", color: "§2", blurb: "Exploration: the annex, the towers and the routes." },
+  legends: { id: "legends", name: "LEGENDS", color: "§6", blurb: "Special: new kits, the boss and the hardest feat of all." },
 };
+
+/** V2.7: the kits added in V2.7 (kills with them count for New Blood). */
+const V27_KITS = ["assassin", "paladin", "berserker", "tidecaller", "ranger"];
 
 const S = 20; // ticks per second
 
@@ -99,6 +120,80 @@ export const QUESTS = [
       { key: "l", type: "lifeKills", n: 7, mode: "ffa", desc: "Kills in one FFA life" },
     ],
     rewards: { titles: ["overtime"], flashes: ["four_black"] },
+  },
+  // ---- V2.7: WARPATH (combat) ----
+  { id: "warm_up", name: "Warm Up", line: "warpath", diff: "easy", desc: "Three legit kills in Free For All.", objectives: [{ key: "k", type: "kill", n: 3, mode: "ffa", desc: "Legit FFA kills" }], rewards: { celebrations: ["confetti"] } },
+  { id: "streak_starter", name: "Streak Starter", line: "warpath", diff: "easy", desc: "Reach a 3 killstreak: three legit FFA kills without dying.", objectives: [{ key: "s", type: "streak", n: 3, desc: "Best killstreak" }], rewards: { titles: ["hot_streak"] } },
+  {
+    id: "comeback",
+    name: "Comeback",
+    line: "warpath",
+    diff: "hard",
+    requires: ["streak_starter"],
+    desc: "Win when it looks lost: legit kills while you are at a quarter of your health or less.",
+    objectives: [{ key: "k", type: "kill", n: 3, maxHealth: 0.25, desc: "Kills at 25% health or less" }],
+    rewards: { titles: ["comeback"], celebrations: ["thunder"] },
+  },
+  {
+    id: "rampage",
+    name: "Rampage",
+    line: "warpath",
+    diff: "hard",
+    requires: ["streak_starter"],
+    desc: "Reach a 10 killstreak in Free For All.",
+    objectives: [{ key: "s", type: "streak", n: 10, desc: "Best killstreak" }],
+    rewards: { titles: ["rampage"], trails: ["ember"], celebrations: ["firestorm"] },
+  },
+  // ---- V2.7: MASTERY (skill) ----
+  { id: "kit_explorer", name: "Kit Explorer", line: "mastery", diff: "medium", desc: "Legit kills with five different kits.", objectives: [{ key: "v", type: "kitVariety", n: 5, desc: "Kits with a legit kill" }], rewards: { titles: ["versatile"] } },
+  {
+    id: "sharpshooter",
+    name: "Sharpshooter",
+    line: "mastery",
+    diff: "medium",
+    desc: "Legit kills while holding a bow, crossbow or trident.",
+    objectives: [{ key: "r", type: "kill", n: 5, weapon: /:(bow|crossbow|trident)$/, desc: "Ranged-weapon kills" }],
+    rewards: { titles: ["sharpshooter"], trails: ["spark"] },
+  },
+  {
+    id: "flawless",
+    name: "Flawless Victory",
+    line: "mastery",
+    diff: "hard",
+    requires: ["kit_explorer"],
+    desc: "Win duels by finishing the fight (kill, knock-off or boxing hits) without taking a single point of damage.",
+    objectives: [{ key: "f", type: "flawlessWin", n: 2, desc: "Flawless duel wins" }],
+    rewards: { titles: ["flawless"], celebrations: ["tidal"] },
+  },
+  // ---- V2.7: WANDERER (exploration) ----
+  { id: "free_runner", name: "Free Runner", line: "wanderer", diff: "easy", desc: "Finish any parkour route in the lobby annex (every jump, no shortcuts).", objectives: [{ key: "p", type: "parkour", n: 1, desc: "Parkour routes finished" }], rewards: { titles: ["free_runner"], trails: ["melody"] } },
+  { id: "splashdown", name: "Splashdown", line: "wanderer", diff: "medium", desc: "Land rated Water Clutch drops (training never counts).", objectives: [{ key: "c", type: "clutch", n: 3, desc: "Rated clutch landings" }], rewards: { trails: ["splash"] } },
+  {
+    id: "sky_walker",
+    name: "Sky Walker",
+    line: "wanderer",
+    diff: "hard",
+    requires: ["free_runner"],
+    desc: "Finish the Hard parkour route.",
+    objectives: [{ key: "h", type: "parkour", n: 1, route: "h", desc: "Hard route finished" }],
+    rewards: { titles: ["sky_walker"] },
+  },
+  // ---- V2.7: LEGENDS (special) ----
+  { id: "new_blood", name: "New Blood", line: "legends", diff: "easy", desc: "Legit kills with the V2.7 kits: Assassin, Paladin, Berserker, Tidecaller or Ranger.", objectives: [{ key: "k", type: "kill", n: 3, kits: V27_KITS, desc: "Kills with a V2.7 kit" }], rewards: { titles: ["pioneer"] } },
+  { id: "boss_hunter", name: "Boss Hunter", line: "legends", diff: "medium", desc: "Defeat the Netherite Boss in Practice (any difficulty).", objectives: [{ key: "b", type: "practiceWin", n: 3, boss: true, desc: "Netherite Boss defeated" }], rewards: { titles: ["boss_hunter"] } },
+  {
+    id: "arena_legend",
+    name: "Legend of the Arena",
+    line: "legends",
+    diff: "legendary",
+    requires: ["rampage", "flawless"],
+    desc: "The hardest feat: a 15 killstreak, 10 duels won by kill and legit kills with 8 different kits.",
+    objectives: [
+      { key: "s", type: "streak", n: 15, desc: "Best killstreak" },
+      { key: "d", type: "duelWin", n: 10, desc: "Duels won by kill" },
+      { key: "v", type: "kitVariety", n: 8, desc: "Kits with a legit kill" },
+    ],
+    rewards: { titles: ["arena_legend"], trails: ["soul"], celebrations: ["starfall"] },
   },
   // ---- secret ----
   { id: "button_lover", name: "BUTTON LOVER", line: "secret", secret: true, desc: "Find and press the red, green and blue buttons hidden around the lobby.", objectives: [{ key: "b", type: "buttons", n: 3, desc: "Buttons pressed" }], rewards: { titles: ["button_man"], flashes: ["button"] } },
@@ -190,7 +285,7 @@ export function chainLength(killTicks, window) {
 
 /**
  * @typedef {object} QuestEvent
- * @property {"kill"|"duelWin"|"practiceWin"|"buttons"} type
+ * @property {"kill"|"duelWin"|"practiceWin"|"buttons"|"streak"|"clutch"|"parkour"} type
  * @property {string} [mode]
  * @property {number} [health]      killer health fraction 0..1
  * @property {string} [weapon]      held item type id
@@ -198,6 +293,12 @@ export function chainLength(killTicks, window) {
  * @property {number} [lifeKills]   kills in this life including this one
  * @property {number[]} [killTicks] this life's kill ticks (including this one)
  * @property {number} [buttons]     distinct secret buttons pressed
+ * @property {string} [kitId]       V2.7 kill: the killer's kit
+ * @property {number} [n]           V2.7 streak: the live killstreak
+ * @property {number} [kits]        V2.7 kill: distinct kits with a legit kill (incl. this one)
+ * @property {boolean} [flawless]   V2.7 duelWin: the winner took no damage
+ * @property {boolean} [boss]       V2.7 practiceWin: the opponent was the Netherite Boss
+ * @property {string} [route]       V2.7 parkour: route id
  */
 
 /** How much one event advances one objective: {add} or {max}. */
@@ -209,6 +310,8 @@ export function objectiveDelta(o, ev) {
       if (o.minHealth !== undefined && !((ev.health ?? 0) > o.minHealth)) return undefined;
       if (o.weapon && !o.weapon.test(ev.weapon ?? "")) return undefined;
       if (o.within !== undefined && !(ev.sinceLast !== undefined && ev.sinceLast <= o.within)) return undefined;
+      if (o.maxHealth !== undefined && !(typeof ev.health === "number" && ev.health > 0 && ev.health <= o.maxHealth)) return undefined;
+      if (o.kits && !o.kits.includes(ev.kitId ?? "")) return undefined;
       return { add: 1 };
     case "lifeKills":
       if (ev.type !== "kill" || (o.mode && ev.mode !== o.mode)) return undefined;
@@ -219,7 +322,20 @@ export function objectiveDelta(o, ev) {
     case "duelWin":
       return ev.type === "duelWin" ? { add: 1 } : undefined;
     case "practiceWin":
-      return ev.type === "practiceWin" ? { add: 1 } : undefined;
+      if (ev.type !== "practiceWin" || (o.boss && !ev.boss)) return undefined;
+      return { add: 1 };
+    // V2.7
+    case "streak":
+      return ev.type === "streak" && Number.isInteger(ev.n) ? { max: ev.n } : undefined;
+    case "kitVariety":
+      return ev.type === "kill" && Number.isInteger(ev.kits) ? { max: ev.kits } : undefined;
+    case "flawlessWin":
+      return ev.type === "duelWin" && ev.flawless === true ? { add: 1 } : undefined;
+    case "clutch":
+      return ev.type === "clutch" ? { add: 1 } : undefined;
+    case "parkour":
+      if (ev.type !== "parkour" || (o.route && ev.route !== o.route)) return undefined;
+      return { add: 1 };
     case "buttons":
       return ev.type === "buttons" ? { max: ev.buttons ?? 0 } : undefined;
   }
@@ -256,6 +372,7 @@ export function applyQuestEvent(p, ev) {
       res.unlocked.titles.push(...r.titles);
       res.unlocked.flashes.push(...r.flashes);
       res.unlocked.companions.push(...r.companions);
+      addExtras(res.unlocked, r);
     }
   }
   return res;
@@ -285,9 +402,21 @@ export function repairRewards(p) {
     out.titles.push(...r.titles);
     out.flashes.push(...r.flashes);
     out.companions.push(...r.companions);
+    addExtras(out, r);
     if (!q.claimed.includes(id)) q.claimed.push(id);
   }
   return out;
+}
+
+/**
+ * V2.7: copy NEW trails / celebrations into an aggregated unlock result.
+ * The keys only appear when something was unlocked (older results keep
+ * their exact V2.4 shape).
+ */
+function addExtras(out, r) {
+  for (const k of ["trails", "celebrations"]) {
+    if (r?.[k]?.length) (out[k] ??= []).push(...r[k]);
+  }
 }
 
 /** One-line objective text, e.g. "Legit kills 3/15". */

@@ -18,6 +18,7 @@ import { profileOf } from "./data.js";
 import { tierOf } from "./tiers.js";
 import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
+import { celebrate } from "./fx.js";
 
 const D = CONFIG.duels;
 
@@ -38,6 +39,7 @@ const D = CONFIG.duels;
  * @property {number} [round]       sumo: current round number
  * @property {boolean} [roundLock]  sumo: a fall was already registered this round
  * @property {boolean} [rewarded]   Elo already paid out (guards double rewards)
+ * @property {Record<string,boolean>} [hurt] V2.7: players who took damage during the fight (Flawless Victory)
  */
 
 let nextId = 1;
@@ -321,12 +323,15 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
     // boxing hits - never forfeits / disconnects / time limits); the Victory
     // Flash needs a real kill (the loser died).
     const finished = reason === "kill" || reason === "knocked off" || / hits$/.test(String(reason));
-    if (w && finished) emitV24({ type: "duelWin", killer: w, mode: "duel", kitId: duel.kitId, farm: r.farm });
+    // V2.7: flawless = the winner took no damage at all in this match (combat.js marks duel.hurt).
+    if (w && finished) emitV24({ type: "duelWin", killer: w, mode: "duel", kitId: duel.kitId, farm: r.farm, flawless: !duel.hurt?.[winnerId] });
     if (w && l && reason === "kill") emitV24({ type: "kill", killer: w, victim: l, mode: "duel", kitId: duel.kitId, farm: r.farm, health: healthFraction(w), weapon: heldItemId(w), where: l.location });
     if (w) {
       msg(w, `§aVictory! ${fmtDelta(r.gain)} Elo${r.farm < 1 ? " §8(reduced: repeat opponent)" : ""}`);
       title(w, "§a§lVICTORY", `${fmtDelta(r.gain)} Elo`, 0, 50, 10);
       sound(w, "random.levelup");
+      // V2.7: the winner's equipped celebration (cosmetic; skipped during a Victory Flash).
+      if (finished) system.runTimeout(() => celebrate(w), 20);
     }
     if (l) {
       msg(l, `§cDefeat. ${fmtDelta(-r.loss)} Elo`);

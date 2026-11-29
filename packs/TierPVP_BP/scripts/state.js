@@ -47,6 +47,7 @@
  * @property {{route:string, start:number, cp:number, lastCp?:{x:number,y:number,z:number}}} [pk] V2.5: parkour run in progress
  * @property {number} [liftTicks]    V2.5: ticks standing on an annex lift pad
  * @property {boolean} [annexHint]   V2.5: saw the annex orientation line this session
+ * @property {{n:number, victims:Record<string,number>, lastKill?:{victim:string,tick:number}, kit?:string}} [ks] V2.7: live killstreak (session only: ends with the life / a restart)
  */
 
 /** @type {Map<string, Session>} */

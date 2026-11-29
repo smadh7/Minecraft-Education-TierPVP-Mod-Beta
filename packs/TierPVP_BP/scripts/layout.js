@@ -77,7 +77,9 @@ export function slotLabel(s) {
 
 /** Item id the editor puts in the inventory for an editor item (potions show as plain potions). */
 export function editorStackId(it) {
-  return it.data !== undefined ? "minecraft:potion" : it.id;
+  // V2.7: only potions are shown as plain potions; other aux-data items
+  // (the Ranger's tipped arrows) keep their own item id.
+  return it.data !== undefined && /potion$/.test(it.id) ? "minecraft:potion" : it.id;
 }
 
 /**
@@ -139,7 +141,7 @@ export function startInventoryEdit(player, kitId, variant) {
   for (const it of items) {
     const label = it.data !== undefined ? `§d${it.name}` : it.src.name ?? undefined;
     try {
-      const stack = makeItem(it.data !== undefined ? "minecraft:potion" : it.id, it.count, undefined, label, { lore: [...(it.src.lore ?? []), `${MARK}${it.from}`] });
+      const stack = makeItem(editorStackId(it), it.count, undefined, label, { lore: [...(it.src.lore ?? []), `${MARK}${it.from}`] });
       stack.lockMode = ItemLockMode.inventory;
       inv.setItem(slots.get(it.from) ?? it.from, stack);
     } catch (e) {

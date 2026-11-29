@@ -1,5 +1,57 @@
 # Changelog
 
+## v2.7.0 "Massive Content Expansion & Gameplay Overhaul"
+
+New kits with passive perks, real killstreaks, 13 quests, 17 titles, lobby trails and win celebrations. Everything from V2.6 is kept, and the Elo maths is unchanged. Full design reference: [KITS_V2.7.md](KITS_V2.7.md).
+
+### Data
+- Migration step `dataVersion` 27 → **28**. A **`pre_v2_7`** backup of every profile is written first (once per world, listed in `/admin` → Backups).
+- New profile blocks, both written on first use (absent = nothing yet):
+  - `feats`: killstreak records, kits with a legit kill, flawless duel wins, ended 10+ streaks;
+  - `fx`: unlocked and equipped trails and celebrations.
+  
+  A value with a damaged type is kept as `legacy_feats` / `legacy_fx`.
+- Elo, per-kit Elo, the Water Clutch rating, tiers, kills, playtime, quests, titles, flashes, companions, variants, layouts and secrets are unchanged (tested end to end through `data.js`).
+- `/admin` reset keeps trails and celebrations (they are unlocks). Killstreak records are stats and are reset.
+- **Export / import:**
+  - `feats` and `fx` are carried. Imported killstreak records are capped by the imported kills and duel wins.
+  - Merges keep the best of both and union the unlocks. The destination's equipped trail and celebration win.
+  - The 17 V2.7 titles are never copied: they are re-earned from quests and achievements in the destination world.
+  - V2.6 and older exports still import, and importing again writes nothing.
+
+### Kits (20 → 25)
+- **Assassin** (Backstab), **Paladin** (Valor), **Berserker** (Bloodlust), **Tidecaller** (Undertow), **Ranger** (Fleet Foot). Each has one small passive perk that only works in FFA, duels and Practice.
+- The kit menu marks them **NEW** and shows the perk before you pick.
+- Old kit ids are unchanged.
+- Tidecaller tridents are cleaned up on refill, arena exit and by a 15 s sweep, so there are no duplicate Loyalty tridents and none left lying around.
+- Perks never shorten an effect the target already has, and never overwrite an effect owned by an FFA event.
+
+### Killstreaks
+- These are legit FFA kills in one life. Farmed, unrated and self kills, combat logs, bots and duels never count, and the same victim counts once per 90 s.
+- Milestones at 3 / 5 / 10 / 15 / 20 / 25 / 30, then every 5. They are announced from 5 and get a capped burst plus your celebration from 10.
+- "X ended Y's n killstreak" is announced from 5.
+- Records are kept on the profile and shown on the profile page.
+- The old `ranking.js` streak call-outs, which counted farmed kills, are replaced. The Elo `streak` / `bestStreak` counters are unchanged.
+
+### Quests and titles
+- 13 quests in 4 new lines: Warpath, Mastery, Wanderer and Legends. Every quest now shows a difficulty, up to **Legend of the Arena** (Legendary).
+- New objective types: killstreak, kit variety, flawless duel win, rated Water Clutch landing, parkour route, Netherite Boss win, and kills at low health.
+- Quest details now list companion, trail and celebration rewards.
+- 17 titles: 11 from quests, 4 achievements (Warlord, Godlike, Kit Master, Streak Hunter) and 2 secrets.
+
+### Cosmetics
+- **Trails:** Petal (free), Melody, Spark, Splash, Ember and Soul. They show in the lobby and AFK garden only.
+- **Celebrations:** Confetti, Thunderclap, Tidal Burst, Firestorm and Starfall. They play on duel wins by kill and 10+ killstreaks, and are skipped during a Victory Flash.
+- New menu: book → Cosmetics → **Trails & Celebrations**.
+
+### Fixes
+- **Transformed pets keep their owner.** A cured zombie villager or a mob struck by lightning is adopted by the same owner, or removed if that owner left. V2.6 swept it as a stray or left it in the arena.
+- **Tipped arrows** show as arrows in the layout editor.
+
+### Other
+- **Tests:** 343 automated tests (V2.6: 318). New: `v27`.
+- The validator checks the trail and celebration particle and sound ids, and expects 25 kits.
+
 ## v2.6.0 "Ultimate Full Polish Update"
 
 Polish and bug fixes. No new modes and no balance changes. Everything from V2.5 is kept. Full details are in [KIT_AUDIT_V2.6.md](KIT_AUDIT_V2.6.md).

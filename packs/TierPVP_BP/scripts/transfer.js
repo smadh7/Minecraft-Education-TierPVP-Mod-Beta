@@ -22,7 +22,9 @@
 //  Nothing in here touches the world: transferui.js does the I/O.
 // =============================================================================
 
-import { TITLES, FLASHES, COMPANIONS } from "./cosmetics.js";
+import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS } from "./cosmetics.js";
+import { cleanFeats, mergeFeats } from "./streaklogic.js";
+import { getKit } from "./kits.js";
 import { isAdminName } from "./titles.js";
 import { QUESTS } from "./questlogic.js";
 import { MACE_VARIANTS, MAX_SLOT } from "./loadout.js";
@@ -562,9 +564,10 @@ export function validateProfile(raw, eloCfg) {
   if (Number.isInteger(raw.bestRank) && raw.bestRank >= 0 && raw.bestRank <= 20) p.bestRank = raw.bestRank;
   p.schema = Number.isInteger(raw.schema) ? raw.schema : 2;
   p.placed = typeof raw.placed === "boolean" ? raw.placed : true;
-  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25"]) if (raw[k] === true) p[k] = true;
+  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25", "seenV27"]) if (raw[k] === true) p[k] = true;
   Object.assign(p, cleanV24Fields(raw, name, notes));
   Object.assign(p, cleanV25Fields(raw, name, notes));
+  Object.assign(p, cleanV27Fields(raw, name, notes, { kills: p.kills, wins: p.wins }));
   if (typeof raw.legacyStartElo === "number") p.legacyStartElo = raw.legacyStartElo;
   if (typeof raw.migratedFrom === "string") p.migratedFrom = raw.migratedFrom.slice(0, 16);
   return { ok: true, profile: p, notes };
@@ -594,10 +597,14 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
   }
   if (raw.cos && typeof raw.cos === "object" && !Array.isArray(raw.cos)) {
     const c = raw.cos;
-    const titles = uniqStr(c.titles, (t) => !!TITLES[t] && !TITLES[t].dynamic && !TITLES[t].role);
+    // V2.7 "earned" titles are never copied: they come back from this world's
+    // achievements / completed quests (repairRewards) on the next join.
+    const titles = uniqStr(c.titles, (t) => !!TITLES[t] && !TITLES[t].dynamic && !TITLES[t].role && !TITLES[t].earned);
+    const dropped = Array.isArray(c.titles) ? c.titles.filter((t) => typeof t === "string" && TITLES[t]?.earned).length : 0;
+    if (dropped) notes.push(`${name}: ${dropped} V2.7 title(s) not copied (re-earned from quests / achievements here)`);
     const flashes = uniqStr(c.flashes, (f) => !!FLASHES[f] && !FLASHES[f].free);
     const companions = uniqStr(c.companions, (x) => !!COMPANIONS[x]);
-    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || isAdminName(raw.name ?? name));
+    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || isAdminName(raw.name ?? name)) && !TITLES[t].earned;
     out.cos = {
       title: okTitle(c.title) ? c.title : "",
       flash: typeof c.flash === "string" && FLASHES[c.flash] ? c.flash : "",
@@ -681,6 +688,34 @@ export function cleanV25Fields(raw, name = "?", notes = []) {
 }
 
 /**
+ * V2.7 fields of an imported profile (optional; older exports have none):
+ * killstreak / feat records (capped by the imported kills and wins, so a
+ * hand-edited export cannot claim a 30-streak with 5 kills) and trails +
+ * celebrations (known ids only; free ones are never stored).
+ * @param {{kills?:number, wins?:number}} ctx
+ * @returns {Record<string, any>}
+ */
+export function cleanV27Fields(raw, name = "?", notes = [], ctx = {}) {
+  const out = {};
+  if (raw.feats !== undefined) {
+    const f = cleanFeats(raw.feats, { kills: ctx.kills, wins: ctx.wins, knownKit: (id) => !!getKit(id) });
+    if (f) out.feats = f;
+    else notes.push(`${name}: damaged killstreak records dropped`);
+  }
+  if (raw.fx !== undefined) {
+    const x = raw.fx;
+    if (x && typeof x === "object" && !Array.isArray(x)) {
+      const trails = uniqStr(x.trails, (t) => !!TRAILS[t] && !TRAILS[t].free);
+      const celebrations = uniqStr(x.celebrations, (c) => !!CELEBRATIONS[c] && !CELEBRATIONS[c].free);
+      const okT = (t) => typeof t === "string" && !!TRAILS[t] && (TRAILS[t].free || trails.includes(t));
+      const okC = (c) => typeof c === "string" && !!CELEBRATIONS[c] && (CELEBRATIONS[c].free || celebrations.includes(c));
+      out.fx = { trail: okT(x.trail) ? x.trail : "", trails, celebration: okC(x.celebration) ? x.celebration : "", celebrations };
+    } else notes.push(`${name}: damaged trails / celebrations dropped`);
+  }
+  return out;
+}
+
+/**
  * Import merge for V2.4 data (destination player already exists): unlocks,
  * completed quests, claimed rewards and secret progress are UNIONED (nothing
  * a player earned in either world is lost, nothing is granted twice);
@@ -734,6 +769,18 @@ export function mergeV24(incoming, existing, policy = "skip") {
     if (pk) p.pk = pk;
     else delete p.pk;
   }
+  // V2.7: killstreak records keep the best of both; trails / celebrations are
+  // unioned (the destination's equipped choice wins). Only written when either
+  // side has them, so V2.4-V2.6 data compares unchanged. Repeat-safe.
+  if (e.feats || p.feats) {
+    const f = mergeFeats(e.feats, p.feats);
+    if (f) p.feats = f;
+  }
+  if (e.fx || p.fx) {
+    const ef = e.fx ?? {};
+    const pf = p.fx ?? {};
+    p.fx = { trail: ef.trail || pf.trail || "", trails: union(ef.trails, pf.trails), celebration: ef.celebration || pf.celebration || "", celebrations: union(ef.celebrations, pf.celebrations) };
+  }
   if (e.settings && p.settings) {
     for (const k of ["questHud", "watchFlashes"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
   }
@@ -741,7 +788,7 @@ export function mergeV24(incoming, existing, policy = "skip") {
   return p;
 }
 
-const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear", "clutch", "pk"];
+const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear", "clutch", "pk", "feats", "fx"];
 
 /** JSON with sorted object keys and sorted string arrays (order-insensitive compare). */
 function canon(v) {
@@ -767,6 +814,10 @@ export function v24Additions(existing, incoming, policy = "skip") {
     merged.cos.title = existing.cos.title ?? "";
     merged.cos.flash = existing.cos.flash ?? "";
     if (merged.cos.companion !== undefined) merged.cos.companion = existing.cos.companion ?? "";
+  }
+  if (merged.fx && existing.fx) {
+    merged.fx.trail = existing.fx.trail ?? "";
+    merged.fx.celebration = existing.fx.celebration ?? "";
   }
   if (merged.quests && existing.quests) {
     const act = existing.quests.active ?? "";
@@ -1009,7 +1060,7 @@ export function profileToWrite(item, exportId, at) {
   if (item.existing) {
     if (item.existing.name && item.existing.name !== "?") p.name = item.existing.name;
     // Destination keeps its own once-only flags (welcome notes, celebrated titles).
-    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25"]) if (item.existing[k]) p[k] = true;
+    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25", "seenV27"]) if (item.existing[k]) p[k] = true;
     mergeV24(p, item.existing, item.policy ?? "skip"); // V2.4: unlocks / quests unioned, the destination's own choices kept (V2.5: + Water Clutch / parkour)
     if (typeof item.existing.bestRank === "number") p.bestRank = Math.max(item.existing.bestRank, p.bestRank ?? 0);
     p.imp = { x: exportId, t: at };

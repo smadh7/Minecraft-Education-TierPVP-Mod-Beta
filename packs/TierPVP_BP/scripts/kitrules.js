@@ -20,7 +20,7 @@
 //     traps are left alone.
 //  Stable @minecraft/server APIs only (Education 26.32, no experiments).
 // =============================================================================
-import { world, system, Player, BlockPermutation, BlockVolume, EquipmentSlot, GameMode, EntityDamageCause } from "@minecraft/server";
+import { world, system, Player, BlockPermutation, BlockVolume, EquipmentSlot, GameMode, EntityDamageCause, EntityInitializationCause } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit, animalById, ANIMALS } from "./kits.js";
@@ -31,7 +31,7 @@ import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
 import { key, now, dim, isValid, playerById } from "./util.js";
 import { elytraDurabilityLeft, setEggBudget } from "./kitapply.js";
 import { flashBusy } from "./v24hooks.js";
-import { eggEntityTypes, animalIdOfEntity, arenaMobTypes, prunePending, matchPending, capReached, eggRefill, pickTarget, isPetOpponent, ownWitchSplash, WITCH_EFFECTS, TARGET_RANGE, RETARGET_COOLDOWN } from "./animallogic.js";
+import { eggEntityTypes, animalIdOfEntity, arenaMobTypes, prunePending, matchPending, capReached, eggRefill, pickTarget, isPetOpponent, ownWitchSplash, WITCH_EFFECTS, TARGET_RANGE, RETARGET_COOLDOWN, matchTransform, pruneTransform } from "./animallogic.js";
 
 const K = CONFIG.kits;
 const COMBAT_MODES = new Set(["ffa", "duel", "practice"]);
@@ -210,6 +210,47 @@ export function noteEggUse(player, itemTypeId, loc) {
   lastEggTick = now();
 }
 
+// V2.7 fix: transformed pets keep their owner (animallogic.js matchTransform).
+/** Pets that just left the world: [{ownerId, arenaId, tick, loc}] */
+let goneP = [];
+/** Transformed spawns nobody claimed yet: [{entity, tick, loc}] */
+let freshT = [];
+world.beforeEvents.entityRemove.subscribe((ev) => {
+  const e = ev.removedEntity;
+  try {
+    if (!e.hasTag(PET_TAG)) return;
+    const ownerId = ownerIdOf(e);
+    if (!ownerId) return;
+    const l = e.location;
+    const rec = { ownerId, arenaId: String(e.getDynamicProperty(ARENA_PROP) ?? ""), tick: now(), loc: { x: l.x, y: l.y, z: l.z } };
+    // Read-only here (before event): pair / adopt a tick later.
+    system.run(() => {
+      freshT = pruneTransform(freshT, now()).filter((t) => isValid(t.entity));
+      const i = matchTransform(freshT, rec.loc, rec.tick);
+      if (i >= 0) {
+        const [t] = freshT.splice(i, 1);
+        adoptTransformed(t.entity, rec);
+      } else {
+        goneP = pruneTransform(goneP, now());
+        goneP.push(rec);
+      }
+    });
+  } catch {}
+});
+
+function adoptTransformed(e, rec) {
+  const owner = playerById(rec.ownerId);
+  const s = owner ? session(owner) : undefined;
+  // Owner gone or out of that arena: nobody to give it back to, remove it.
+  if (!owner || !s || !COMBAT_MODES.has(s.mode) || s.arenaId !== rec.arenaId) {
+    try {
+      e.remove();
+    } catch {}
+    return;
+  }
+  adoptPet(e, rec.ownerId, rec.arenaId);
+}
+
 world.afterEvents.entitySpawn.subscribe((ev) => {
   const e = ev.entity;
   let typeId;
@@ -220,6 +261,22 @@ world.afterEvents.entitySpawn.subscribe((ev) => {
   }
   if (typeId === "minecraft:splash_potion" || typeId === "minecraft:lingering_potion") {
     noteWitchPotion(e);
+    return;
+  }
+  if (ev.cause === EntityInitializationCause.Transformed) {
+    try {
+      const l = e.location;
+      const t = now();
+      goneP = pruneTransform(goneP, t);
+      const i = matchTransform(goneP, l, t);
+      if (i >= 0) {
+        const [rec] = goneP.splice(i, 1);
+        adoptTransformed(e, rec);
+      } else if (arenaAt(l)) {
+        freshT = pruneTransform(freshT, t);
+        freshT.push({ entity: e, tick: t, loc: { x: l.x, y: l.y, z: l.z } });
+      }
+    } catch {}
     return;
   }
   if (pendingEggs.size === 0) return;

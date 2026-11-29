@@ -15,7 +15,8 @@ import { onV24, flashBusy } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
 import { msg, title, sound, now, trackerTitle, isValid } from "./util.js";
 import { applyQuestEvent, questsOf, questById, startQuest, cancelQuest, objectiveLine, questName, QUESTS, questStatus, repairRewards } from "./questlogic.js";
-import { grantAchievements, TITLES, FLASHES, COMPANIONS } from "./cosmetics.js";
+import { grantAchievements, TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS } from "./cosmetics.js";
+import { featsOf, noteKitKill } from "./streaklogic.js";
 import { playtimeSeconds } from "./playtime.js";
 
 /** Achievement context (Veteran needs the total playtime). */
@@ -47,6 +48,9 @@ function announce(player, res) {
   for (const t of res.unlocked.titles) msg(player, `§7Title unlocked: ${TITLES[t].color}${TITLES[t].name}§r §8(equip it: book > Cosmetics > Titles)`);
   for (const f of res.unlocked.flashes) msg(player, `§7Victory Flash unlocked: §d${FLASHES[f].name}§r §8(equip it: book > Cosmetics > Victory Flashes)`);
   for (const c of res.unlocked.companions ?? []) msg(player, `§7Companion unlocked: §6${COMPANIONS[c].name}§r §8(equip it: book > Cosmetics > Companions)`);
+  // V2.7
+  for (const t of res.unlocked.trails ?? []) msg(player, `§7Trail unlocked: §b${TRAILS[t].name}§r §8(equip it: book > Cosmetics > Trails & Celebrations)`);
+  for (const c of res.unlocked.celebrations ?? []) msg(player, `§7Celebration unlocked: §e${CELEBRATIONS[c].name}§r §8(equip it: book > Cosmetics > Trails & Celebrations)`);
   if (res.completed.length || res.unlocked.titles.length || res.unlocked.flashes.length) session(player).questHud = undefined; // redraw
 }
 
@@ -65,12 +69,15 @@ onV24((e) => {
   const player = e.killer;
   if (!player || !isValid(player)) return;
   if (e.type === "practiceWin") {
-    feed(player, { type: "practiceWin" });
+    feed(player, { type: "practiceWin", boss: e.boss === true });
     return;
   }
   if (!(typeof e.farm === "number" && e.farm > 0)) return; // farmed / unrated: never counts
   if (e.type === "duelWin") {
-    feed(player, { type: "duelWin" });
+    // V2.7: a duel won without taking any damage (duels.js tracks it per match).
+    const flawless = e.flawless === true;
+    if (flawless) featsOf(profileOf(player)).flawless++;
+    feed(player, { type: "duelWin", flawless });
     return;
   }
   if (e.type !== "kill" || !e.victim) return;
@@ -85,8 +92,28 @@ onV24((e) => {
     // but nothing is counted for quests.
     return;
   }
-  feed(player, { type: "kill", mode: e.mode, health: e.health, weapon: e.weapon, sinceLast, lifeKills: ticks.length, killTicks: [...ticks] });
+  // V2.7: kits with a legit kill (Kit Explorer, Legend of the Arena, Full Arsenal).
+  const kits = typeof e.kitId === "string" ? noteKitKill(profileOf(player), e.kitId) : featsOf(profileOf(player)).kits.length;
+  feed(player, { type: "kill", mode: e.mode, health: e.health, weapon: e.weapon, sinceLast, lifeKills: ticks.length, killTicks: [...ticks], kitId: e.kitId, kits });
 });
+
+/** V2.7: the live killstreak grew (streaks.js; already validated there). */
+export function feedStreak(player, n) {
+  if (!isValid(player) || !Number.isInteger(n) || n <= 0) return undefined;
+  return feed(player, { type: "streak", n });
+}
+
+/** V2.7: a RATED successful Water Clutch landing (clutch.js; training never calls this). */
+export function feedClutch(player) {
+  if (!isValid(player)) return undefined;
+  return feed(player, { type: "clutch" });
+}
+
+/** V2.7: a complete parkour run (annex.js; only real finishes with a time). */
+export function feedParkour(player, routeId) {
+  if (!isValid(player) || typeof routeId !== "string") return undefined;
+  return feed(player, { type: "parkour", route: routeId });
+}
 
 // A new arena life starts from zero (chains / "kills in one life").
 onArenaExit((e) => {
@@ -123,9 +150,9 @@ export function questJoinCheck(player) {
   const p = profileOf(player);
   const r = repairRewards(p);
   const ach = grantAchievements(p, achCtx(p.id));
-  if (r.titles.length || r.flashes.length || (r.companions ?? []).length || ach.length) {
+  if (r.titles.length || r.flashes.length || (r.companions ?? []).length || ach.length || r.trails?.length || r.celebrations?.length) {
     save(p);
-    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: r.flashes, companions: r.companions ?? [] } });
+    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: r.flashes, companions: r.companions ?? [], trails: r.trails ?? [], celebrations: r.celebrations ?? [] } });
   }
   session(player).questHud = undefined;
 }

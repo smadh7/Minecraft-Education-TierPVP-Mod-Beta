@@ -150,3 +150,41 @@ export function ownWitchSplash(potions, ownerId, ownerLoc, tick, radius = 5, max
 
 /** Effects a witch throws (the owner keeps everything else). */
 export const WITCH_EFFECTS = new Set(["poison", "slowness", "weakness", "instant_damage", "minecraft:poison", "minecraft:slowness", "minecraft:weakness", "minecraft:instant_damage"]);
+
+// -----------------------------------------------------------------------------
+//  V2.7 fix: transformed pets keep their owner.
+//  A pet that transforms (zombie villager cured into a villager, villager or
+//  pig struck by lightning, ...) is a brand-new entity in Bedrock: no tag, no
+//  owner. It used to be swept as a stray (or, for types outside the kit,
+//  left in the arena forever). The removed pet and the "Transformed" spawn
+//  are paired by time and place (either may come first).
+// -----------------------------------------------------------------------------
+/** Max ticks between a pet's removal and the transformed mob's spawn. */
+export const TRANSFORM_TICKS = 5;
+/** Max squared distance between the old pet and the new mob. */
+export const TRANSFORM_DIST2 = 9;
+
+/**
+ * Closest fresh record to `loc` (records: removed pets, or transformed spawns).
+ * @template {{tick:number, loc:{x:number,y:number,z:number}}} T
+ * @param {T[]} records
+ * @returns {number} index, or -1
+ */
+export function matchTransform(records, loc, tick) {
+  let best = -1;
+  let bestD = Infinity;
+  records.forEach((r, i) => {
+    if (Math.abs(tick - r.tick) > TRANSFORM_TICKS) return;
+    const d = (r.loc.x - loc.x) ** 2 + (r.loc.y - loc.y) ** 2 + (r.loc.z - loc.z) ** 2;
+    if (d <= TRANSFORM_DIST2 && d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** Drop records older than TRANSFORM_TICKS. */
+export function pruneTransform(records, tick) {
+  return records.filter((r) => tick - r.tick <= TRANSFORM_TICKS);
+}

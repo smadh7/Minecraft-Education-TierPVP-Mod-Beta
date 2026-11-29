@@ -1,5 +1,6 @@
 // =============================================================================
 //  V2.4 cosmetics catalogue: titles + Victory Flashes (pure, unit tested).
+//  V2.7: + trails and celebrations (profile.fx), 17 new titles.
 //  Unlocks live in profile.cos = {title, flash, titles[], flashes[]}.
 //  All names / effects are ORIGINAL; the questline themes are inspired by
 //  popular anime archetypes but use no copyrighted scenes, dialogue, models
@@ -25,6 +26,8 @@ import { isAdminName } from "./titles.js";
  * @property {"role"|"live"|"achievement"|"quest"|"secret"} cat
  * @property {"elo1"|"elo2"|"elo3"} [dynamic]  held only while the player holds that position
  * @property {"admin"} [role]  only players with that role can use it
+ * @property {boolean} [earned] V2.7: never copied from an import - only earned in
+ *   this world (quests / achievements re-derive it from validated data)
  */
 /** @type {Record<string, TitleDef>} */
 export const TITLES = {
@@ -42,6 +45,24 @@ export const TITLES = {
   clutch_master: { id: "clutch_master", name: "Clutch Master", color: "§3", how: `Achievement: ${CONFIG.clutch.titleSuccesses} rated Water Clutch landings`, cat: "achievement" },
   explorer: { id: "explorer", name: "Explorer", color: "§2", how: "REDACTED", cat: "secret" },
   former_god: { id: "former_god", name: "FORMER GOD", color: "§5§l", how: "Reach the Top 3 of the Elo leaderboard once - kept forever", cat: "achievement" },
+  // ---- V2.7 (all "earned": never copied from an import) ----
+  hot_streak: { id: "hot_streak", name: "Hot Streak", color: "§6", how: "Quest: Streak Starter", cat: "quest", earned: true },
+  versatile: { id: "versatile", name: "Versatile", color: "§a", how: "Quest: Kit Explorer", cat: "quest", earned: true },
+  pioneer: { id: "pioneer", name: "Pioneer", color: "§b", how: "Quest: New Blood", cat: "quest", earned: true },
+  sharpshooter: { id: "sharpshooter", name: "Sharpshooter", color: "§e", how: "Quest: Sharpshooter", cat: "quest", earned: true },
+  flawless: { id: "flawless", name: "Flawless", color: "§f§l", how: "Quest: Flawless Victory", cat: "quest", earned: true },
+  rampage: { id: "rampage", name: "Rampage", color: "§c", how: "Quest: Rampage", cat: "quest", earned: true },
+  comeback: { id: "comeback", name: "Comeback Kid", color: "§d", how: "Quest: Comeback", cat: "quest", earned: true },
+  free_runner: { id: "free_runner", name: "Free Runner", color: "§a", how: "Quest: Free Runner", cat: "quest", earned: true },
+  sky_walker: { id: "sky_walker", name: "Sky Walker", color: "§b§l", how: "Quest: Sky Walker", cat: "quest", earned: true },
+  boss_hunter: { id: "boss_hunter", name: "Boss Hunter", color: "§4", how: "Quest: Boss Hunter", cat: "quest", earned: true },
+  arena_legend: { id: "arena_legend", name: "Legend of the Arena", color: "§6§l", how: "Legendary quest: Legend of the Arena", cat: "quest", earned: true },
+  warlord: { id: "warlord", name: "Warlord", color: "§4§l", how: "Achievement: a 20 killstreak (legit FFA kills)", cat: "achievement", earned: true },
+  godlike: { id: "godlike", name: "Godlike", color: "§e§l", how: "Achievement: a 30 killstreak (legit FFA kills)", cat: "achievement", earned: true },
+  kit_master: { id: "kit_master", name: "Kit Master", color: "§3", how: `Achievement: ${CONFIG.v27.titles.kitMasterGames}+ rated games in ${CONFIG.v27.titles.kitMasterKits} different kits`, cat: "achievement", earned: true },
+  streak_hunter: { id: "streak_hunter", name: "Streak Hunter", color: "§6", how: `Achievement: ${CONFIG.v27.titles.streakHunterMilestones} killstreak milestones`, cat: "achievement", earned: true },
+  giant_slayer: { id: "giant_slayer", name: "Giant Slayer", color: "§2§l", how: "REDACTED", cat: "secret", earned: true },
+  arsenal: { id: "arsenal", name: "Full Arsenal", color: "§9", how: "REDACTED", cat: "secret", earned: true },
   // Live titles: nobody keeps them after losing the position.
   champion: { id: "champion", name: "#1 Champion", color: "§6§l", how: "Be #1 on the Elo leaderboard (live)", cat: "live", dynamic: "elo1" },
   contender: { id: "contender", name: "#2 Contender", color: "§f§l", how: "Be #2 on the Elo leaderboard (live)", cat: "live", dynamic: "elo2" },
@@ -60,7 +81,30 @@ export const ACHIEVEMENTS = [
   // V2.5: rated Water Clutch landings (training never counts) / all annex secrets found.
   { title: "clutch_master", test: (p) => (p?.clutch?.wins ?? 0) >= CONFIG.clutch.titleSuccesses },
   { title: "explorer", test: (p) => Array.isArray(p?.secret?.eggs) && SECRET_EGG_IDS.every((e) => p.secret.eggs.includes(e)) },
+  // V2.7: from profile.feats (validated legit FFA killstreaks) and per-kit games.
+  { title: "warlord", test: (p) => featNum(p, "best") >= 20 },
+  { title: "godlike", test: (p) => featNum(p, "best") >= 30 },
+  { title: "streak_hunter", test: (p) => milestoneTotal(p) >= CONFIG.v27.titles.streakHunterMilestones },
+  { title: "kit_master", test: (p) => kitsPlayed(p, CONFIG.v27.titles.kitMasterGames) >= CONFIG.v27.titles.kitMasterKits },
+  // secret
+  { title: "giant_slayer", test: (p) => featNum(p, "slain") >= 1 },
+  { title: "arsenal", test: (p) => Array.isArray(p?.feats?.kits) && V27_KITS.every((k) => p.feats.kits.includes(k)) },
 ];
+
+/** V2.7 kits (kits.js V27_KIT_IDS; listed here so this file stays import-light). */
+export const V27_KITS = ["assassin", "paladin", "berserker", "tidecaller", "ranger"];
+const featNum = (p, k) => (Number.isInteger(p?.feats?.[k]) && p.feats[k] > 0 ? p.feats[k] : 0);
+function milestoneTotal(p) {
+  const ms = p?.feats?.ms;
+  if (!ms || typeof ms !== "object") return 0;
+  return Object.values(ms).reduce((a, v) => a + (Number.isInteger(v) && v > 0 ? v : 0), 0);
+}
+/** Kits with at least `games` rated games. */
+function kitsPlayed(p, games) {
+  const kits = p?.kits;
+  if (!kits || typeof kits !== "object") return 0;
+  return Object.values(kits).filter((k) => Number.isInteger(k?.g) && k.g >= games).length;
+}
 
 /** V2.5 lobby annex secrets (see annexmap.js ANNEX_EGGS). */
 export const SECRET_EGG_IDS = ["vault", "nest", "library"];
@@ -97,7 +141,83 @@ export const FLASHES = {
 };
 export const FLASH_IDS = Object.keys(FLASHES);
 
+/**
+ * V2.7 trails: one small particle behind a moving player, LOBBY + AFK garden
+ * only (never in a fight: no visual noise, no tracking advantage).
+ * @typedef {{id:string, name:string, desc:string, particle:string, how:string, free?:boolean}} TrailDef
+ */
+/** @type {Record<string, TrailDef>} */
+export const TRAILS = {
+  petals: { id: "petals", name: "Petal Trail", desc: "Cherry petals drift behind you.", particle: "minecraft:cherry_leaves_particle", free: true, how: "Free for everyone" },
+  melody: { id: "melody", name: "Melody Trail", desc: "Little music notes follow your steps.", particle: "minecraft:note_particle", how: "Quest: Free Runner" },
+  spark: { id: "spark", name: "Spark Trail", desc: "Crackling sparks at your heels.", particle: "minecraft:electric_spark_particle", how: "Quest: Sharpshooter" },
+  splash: { id: "splash", name: "Splash Trail", desc: "Raindrop splashes wherever you walk.", particle: "minecraft:rain_splash_particle", how: "Quest: Splashdown" },
+  ember: { id: "ember", name: "Ember Trail", desc: "A flicker of flame behind you.", particle: "minecraft:basic_flame_particle", how: "Quest: Rampage" },
+  soul: { id: "soul", name: "Soul Trail", desc: "Pale souls rise from your footsteps.", particle: "minecraft:soul_particle", how: "Legendary quest: Legend of the Arena" },
+};
+export const TRAIL_IDS = Object.keys(TRAILS);
+
+/**
+ * V2.7 celebrations: a short particle burst + sound around the WINNER of a
+ * duel and on big killstreak milestones (10+). Capped particle count; no
+ * effect on anybody else.
+ * @typedef {{id:string, name:string, desc:string, particle:string, sound:string, how:string, free?:boolean}} CelebrationDef
+ */
+/** @type {Record<string, CelebrationDef>} */
+export const CELEBRATIONS = {
+  confetti: { id: "confetti", name: "Confetti", desc: "A pop of totem confetti.", particle: "minecraft:totem_particle", sound: "firework.twinkle", how: "Quest: Warm Up" },
+  thunder: { id: "thunder", name: "Thunderclap", desc: "Sparks and a rumble of thunder.", particle: "minecraft:electric_spark_particle", sound: "item.trident.thunder", how: "Quest: Comeback" },
+  tidal: { id: "tidal", name: "Tidal Burst", desc: "A fountain of bubbles.", particle: "minecraft:bubble_column_up_particle", sound: "random.splash", how: "Quest: Flawless Victory" },
+  firestorm: { id: "firestorm", name: "Firestorm", desc: "A ring of flame flares up.", particle: "minecraft:basic_flame_particle", sound: "firework.blast", how: "Quest: Rampage" },
+  starfall: { id: "starfall", name: "Starfall", desc: "Stars rain down around you.", particle: "minecraft:endrod", sound: "beacon.power", how: "Legendary quest: Legend of the Arena" },
+};
+export const CELEBRATION_IDS = Object.keys(CELEBRATIONS);
+
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * V2.7 profile.fx = {trail, trails[], celebration, celebrations[]} (created
+ * on demand; absent = nothing unlocked yet). Separate from `cos` so V2.4-V2.6
+ * data and exports compare unchanged.
+ */
+export function fxOf(p) {
+  if (!isObj(p.fx)) p.fx = { trail: "", trails: [], celebration: "", celebrations: [] };
+  const f = p.fx;
+  if (typeof f.trail !== "string") f.trail = "";
+  if (typeof f.celebration !== "string") f.celebration = "";
+  if (!Array.isArray(f.trails)) f.trails = [];
+  if (!Array.isArray(f.celebrations)) f.celebrations = [];
+  return f;
+}
+
+export function hasTrail(p, id) {
+  const t = TRAILS[id];
+  return !!t && (!!t.free || (isObj(p?.fx) && Array.isArray(p.fx.trails) && p.fx.trails.includes(id)));
+}
+export function hasCelebration(p, id) {
+  const c = CELEBRATIONS[id];
+  return !!c && (!!c.free || (isObj(p?.fx) && Array.isArray(p.fx.celebrations) && p.fx.celebrations.includes(id)));
+}
+/** Equipped trail (undefined = none / not held). Read-only: never creates p.fx. */
+export function equippedTrail(p) {
+  const id = isObj(p?.fx) ? p.fx.trail : "";
+  return id && hasTrail(p, id) ? TRAILS[id] : undefined;
+}
+export function equippedCelebration(p) {
+  const id = isObj(p?.fx) ? p.fx.celebration : "";
+  return id && hasCelebration(p, id) ? CELEBRATIONS[id] : undefined;
+}
+/** Equip a trail ("" = none). @returns {boolean} */
+export function equipTrail(p, id) {
+  if (id && !hasTrail(p, id)) return false;
+  fxOf(p).trail = id || "";
+  return true;
+}
+export function equipCelebration(p, id) {
+  if (id && !hasCelebration(p, id)) return false;
+  fxOf(p).celebration = id || "";
+  return true;
+}
 
 /** profile.cos, created / repaired on demand. */
 export function cosOf(p) {
@@ -195,12 +315,26 @@ export function equipFlash(p, id) {
 /**
  * Add unlocks (idempotent: something already unlocked is never added twice).
  * Live and role titles can never be granted.
- * @param {{titles?:string[], flashes?:string[], companions?:string[]}} reward
- * @returns {{titles:string[], flashes:string[], companions:string[]}} what was NEW
+ * @param {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[]}} reward
+ * @returns {{titles:string[], flashes:string[], companions:string[], trails?:string[], celebrations?:string[]}} what was NEW
  */
 export function grantUnlocks(p, reward) {
   const c = cosOf(p);
+  /** @type {{titles:string[], flashes:string[], companions:string[], trails?:string[], celebrations?:string[]}} */
   const out = { titles: [], flashes: [], companions: [] };
+  // V2.7 trails / celebrations (profile.fx is only created when one is granted;
+  // the result only carries these keys when something NEW was unlocked, so
+  // every older result keeps its exact V2.4 shape).
+  for (const id of reward.trails ?? []) {
+    if (!TRAILS[id] || TRAILS[id].free || (isObj(p.fx) && p.fx.trails?.includes(id))) continue;
+    fxOf(p).trails.push(id);
+    (out.trails ??= []).push(id);
+  }
+  for (const id of reward.celebrations ?? []) {
+    if (!CELEBRATIONS[id] || CELEBRATIONS[id].free || (isObj(p.fx) && p.fx.celebrations?.includes(id))) continue;
+    fxOf(p).celebrations.push(id);
+    (out.celebrations ??= []).push(id);
+  }
   for (const id of reward.companions ?? []) {
     if (!COMPANIONS[id] || c.companions.includes(id)) continue;
     c.companions.push(id);

@@ -50,7 +50,7 @@ test("V2.5 -> V2.6: a 'before V2.6' backup holds the profiles exactly as V2.5 st
   const bak = data.readBackup("pre_v2_6");
   assert.equal(bak.length, 2);
   assert.deepEqual(bak.find((b) => b.id === "-501"), V25);
-  assert.equal(main.dataVersion, 27);
+  assert.equal(main.dataVersion, M.DATA_VERSION, "V2.6 = 27, then straight on to the current version (V2.7 = 28)");
 });
 
 test("V2.5 -> V2.6: every stat, kit Elo, Water Clutch Elo, quest, title, cosmetic, layout and variant is kept", () => {
@@ -60,7 +60,7 @@ test("V2.5 -> V2.6: every stat, kit Elo, Water Clutch Elo, quest, title, cosmeti
     assert.deepEqual(p[k], v, k);
   }
   const stored = JSON.parse(store.get("tpvp:p:-501"));
-  assert.equal(stored.dataVersion, 27, "stamp saved");
+  assert.equal(stored.dataVersion, M.DATA_VERSION, "stamp saved");
   assert.equal(stored.clutch.rating, 1088);
   assert.equal(stored.kits.crystal.e, 1720);
 });

@@ -5,7 +5,7 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - Elo-based tiers from **HT1 to LT5**, plus **Unranked**. Your tier is shown above your head and in chat.
 - A live **leaderboard at spawn** that updates on every kill.
 - **FFA** and **Duels**. Duels use private arenas with random matchmaking, or you can challenge someone with `/duel <player>`.
-- **20 popular Java/practice kits**, **3 maps** (plus a sumo platform), and a Java-faithful **attribute swapping** emulation.
+- **25 kits** (20 popular Java/practice kits + 5 V2.7 kits with passive perks), **3 maps** (plus a sumo platform), and a Java-faithful **attribute swapping** emulation.
 - **V2:**
   - a network-style **hub lobby** with separate FFA, Duels and Practice wings, clickable NPCs, a leaderboard hall and info boards;
   - **Practice vs AI**, including a Netherite Boss with totems (never affects Elo);
@@ -18,6 +18,7 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
 - **V2.5:** the **Annex**, a new park behind two gates in the lobby's south wall: **WATER CLUTCH** (one water bucket, one drop, its own rating: **+5** clean landing / **−20** miss), a never-rated **training tower** with 5 heights, **3 parkour routes** (Easy / Medium / Hard) with records, spectator **stands** and an elevated **Sky Deck**, a **cosmetic showcase**, a Hall of Fame and three secrets.
 - **V2.6 (polish):** Victory Flashes with real **limb animations** (strikes land on the victim's reaction, a finale per flash) and a cleaner camera hand-back; the **Animal kit** fully fixed (adoption, the cap, targeting, cleanup, own witch, refill eggs); **crystal and anchor kills** now credit the player who set them off; a full [kit audit](docs/KIT_AUDIT_V2.6.md).
+- **V2.7 (content):** **5 new kits with passive perks** (Assassin, Paladin, Berserker, Tidecaller, Ranger); real **killstreaks** (legit FFA kills only) with milestones and records; **13 quests** in 4 new lines with difficulty levels; **17 titles**; lobby **trails** and win **celebrations**; transformed Animal-kit pets keep their owner. See [docs/KITS_V2.7.md](docs/KITS_V2.7.md).
 - Uses **only stable Script APIs**: `@minecraft/server` 2.6.0 and `@minecraft/server-ui` 2.0.0. It needs **no experiments**, no Beta APIs and no `graphics.pbr`.
 
 ![Colosseum](docs/maps/colosseum.png) ![Forest Ruins](docs/maps/forest.png) ![Nether Citadel](docs/maps/citadel.png)
@@ -32,12 +33,12 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.6.0.mcaddon`](releases/v2.6.0/TierPVP-v2.6.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.6.0.mcpack`](releases/v2.6.0/TierPVP_BP-v2.6.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.6.0.mcpack`](releases/v2.6.0/TierPVP_RP-v2.6.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right, and since V2.6 holds the flash animations) |
-| [`releases/v2.5.0/`](releases/v2.5.0/), [`releases/v2.4.1/`](releases/v2.4.1/), [`releases/v2.4.0/`](releases/v2.4.0/), [`releases/v2.3.0/`](releases/v2.3.0/), [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
+| [`TierPVP-v2.7.0.mcaddon`](releases/v2.7.0/TierPVP-v2.7.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.7.0.mcpack`](releases/v2.7.0/TierPVP_BP-v2.7.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.7.0.mcpack`](releases/v2.7.0/TierPVP_RP-v2.7.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right, and since V2.6 holds the flash animations) |
+| [`releases/v2.6.0/`](releases/v2.6.0/), [`releases/v2.5.0/`](releases/v2.5.0/), [`releases/v2.4.1/`](releases/v2.4.1/), [`releases/v2.4.0/`](releases/v2.4.0/), [`releases/v2.3.0/`](releases/v2.3.0/), [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
-**Updating from v2.5.0?** Install the v2.6.0 `.mcaddon` (both packs: the resource pack has the new flash animations) and open the same world. A `pre_v2_6` backup is written first; V2.6 adds **no** profile fields, it only stamps the data version, so every stat, Elo and Water Clutch rating is untouched. **Updating from v2.4.x?** Install the `.mcaddon` and open the same world. A `pre_v2_5` backup is written first; V2.5 only *adds* annex secrets (and Water Clutch / parkour data the first time someone plays). Elo and every other stat are untouched. The annex is built next to the lobby on the first start (about a minute). **Updating from v2.3.0 or v2.2.x?** Install the `.mcaddon` and open the same world. A `pre_v2_4` backup is written first, then the new V2.4 fields (quests, titles, flashes, layouts, Mace variant) are only *added*; nothing is reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
+**Updating from v2.6.0?** Install the v2.7.0 `.mcaddon` and open the same world. A `pre_v2_7` backup is written first; V2.7 only stamps the data version and writes the new killstreak records / trails the first time they are needed, so every stat, Elo and Water Clutch rating is untouched. **Updating from v2.5.0?** Install the v2.7.0 `.mcaddon` (both packs: the resource pack has the new flash animations) and open the same world. A `pre_v2_6` backup is written first; V2.6 adds **no** profile fields, it only stamps the data version, so every stat, Elo and Water Clutch rating is untouched. **Updating from v2.4.x?** Install the `.mcaddon` and open the same world. A `pre_v2_5` backup is written first; V2.5 only *adds* annex secrets (and Water Clutch / parkour data the first time someone plays). Elo and every other stat are untouched. The annex is built next to the lobby on the first start (about a minute). **Updating from v2.3.0 or v2.2.x?** Install the `.mcaddon` and open the same world. A `pre_v2_4` backup is written first, then the new V2.4 fields (quests, titles, flashes, layouts, Mace variant) are only *added*; nothing is reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 1. Open the file on GitHub and click **Download raw file** (the ⤓ button).
    - The file is already a proper `.mcaddon` / `.mcpack`. Don't unzip or rename it.
@@ -193,6 +194,11 @@ The kit menu has three pages: **Normal kits**, **Animal Kits** and **Trapper**. 
 | Diamond SMP | FFA, Duel | Diamond Survivor | SMP with enchanted diamond, 3 stacks of wind charges |
 | Spear | FFA, Duel | Lancer | Lunge spears, sword, shield, 3 stacks of wind charges |
 | Classic | FFA, Duel | Old-School | Iron gear, rod, bow, flint and steel |
+| Assassin **(V2.7)** | FFA, Duel | Shadow Striker | Chainmail P2, Sharpness IV sword, invisibility. Perk **Backstab**: +1 heart from behind |
+| Paladin **(V2.7)** | FFA, Duel | Holy Guardian | Diamond P2, shield, healing splashes, Resistance + Slowness. Perk **Valor**: Absorption after a kill |
+| Berserker **(V2.7)** | FFA, Duel | Bloodrager | Iron P1, Sharpness III diamond axe, no shield. Perk **Bloodlust**: Strength at low health |
+| Tidecaller **(V2.7)** | FFA, Duel | Storm Thrower | Loyalty tridents, Depth Strider, water. Perk **Undertow**: trident hits slow |
+| Ranger **(V2.7)** | FFA, Duel | Crossbow Skirmisher | Piercing / Multishot crossbows, tipped arrows. Perk **Fleet Foot**: Speed after a ranged hit |
 | **Trapper** | FFA, Duel, Practice | Trap Engineer | Blocks, pickaxe, redstone, repeaters, comparators, buttons, levers, target blocks, redstone blocks, **pistons, sticky pistons and observers** (every mode since V2.2), tripwires, pressure plates, dispensers, webs, lava, water, powder snow. |
 | **Animal Kits** | FFA, Duel, Practice | Beast Tamer | Plain diamond armour, diamond sword, and spawn eggs of one mob you pick |
 
@@ -489,8 +495,14 @@ The lobby and maps are protected from breaking.
   - **Parkour timing** is sampled every 4 ticks (±0.2 s).
 - **V2.6 limits:**
   - **Flash limb animations** use the stable `Entity.playAnimation` with a resource-pack animation file. They have **not been seen in-game yet** on Education 26.32. If the server refuses the call, the flash still plays as in V2.5 (teleport staging) and logs one warning. A client without the V2.6 resource pack simply shows no limb movement.
-  - **Pet targeting:** the stable API can't set a mob's target, so pets are steered by vanilla retaliation. A pet that transforms (zombie → drowned, skeleton → stray) loses its owner and is swept as a stray.
+  - **Pet targeting:** the stable API can't set a mob's target, so pets are steered by vanilla retaliation. (V2.6: a pet that transformed lost its owner; fixed in V2.7.)
   - **Explosion credit** assumes the engine reports a crystal as the damaging entity and an anchor as a block explosion (checked against the typings, not in-game).
+- **V2.7 limits:**
+  - **Backstab** changes the damage in `beforeEvents.entityHurt` (stable `damage` field). "Behind" uses the victim's view direction at the moment of the hit; a fast turn can make a borderline hit count either way.
+  - **Transformed pets** are paired with the removed pet by time (5 ticks) and place (3 blocks). This relies on `entityRemove` firing for the transforming mob; if it doesn't, the new mob is swept as a stray like in V2.6.
+  - **Killstreaks** are session memory: a server restart ends every live streak (the records on the profile are kept).
+  - **Trails** sample positions every 8 ticks, so they are a dotted line, not a continuous one.
+- **V2.7 is not tested in-game.** It is checked only in Node: typecheck, the validator (including every trail / celebration particle and sound id) and 343 automated tests. See [docs/KITS_V2.7.md](docs/KITS_V2.7.md) for what still needs an in-game check.
 - **V2.6 is not tested in-game.** It is checked only in Node: typecheck, the validator and 318 automated tests, including the Animal kit, crystal / anchor credit and every flash run on a simulated engine. See [docs/KIT_AUDIT_V2.6.md](docs/KIT_AUDIT_V2.6.md) for what still needs an in-game check.
 - **V2.5 is not tested in-game.** It is checked only in Node: typecheck, the validator (every block, item, particle and texture id) and 276 automated tests. The geometry tests simulate the whole annex: walkability, sealed lanes, parkour jump distances and no escapes. The runtime tests run full Water Clutch matches, disconnects, cancels, training, lifts, secrets and a parkour run on a simulated engine. **Multiplayer testing is still needed:** see the list in the release notes.
 - **V2.4.0 was played in real Education multiplayer by the owner.** The Mace kit and bucket placement and reset were confirmed working there, and the issues reported are what V2.4.1 fixes. **V2.4.1 itself has not been tested in-game.** It is checked only in Node: typecheck, the validator (including every particle and sound id) and 237 automated tests with simulated APIs. These include flashes that run on a simulated tick queue (killer moves, victim reactions, coloured particles, the prompt, cleanup and putting the killer back), title permissions, per-variant layouts, Spear variants and the 24 → 25 migration.

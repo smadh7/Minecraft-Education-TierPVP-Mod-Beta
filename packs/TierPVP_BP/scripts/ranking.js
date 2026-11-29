@@ -123,9 +123,12 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
     wp.sendMessage(`§8» §7Placement: §f${W.kills}§7/${CONFIG.elo.placementKills} kills §8(Elo starts counting after placement)`);
   }
 
-  // Streak call-outs, like Java FFA servers.
-  if (mode === "ffa" && !combatLog && W.streak > 0 && W.streak % 5 === 0) broadcast(`§f${W.name} §6is on a §e${W.streak} kill streak§6!`);
-  if (mode === "ffa" && endedStreak >= 5) broadcast(`§f${W.name} §7ended §f${L.name}§7's §e${endedStreak} kill streak§7!`);
+  // Streak call-outs: V2.7 moved them to streaks.js (legit FFA killstreaks:
+  // farmed / combat-log / unrated kills never count there, so no more
+  // call-outs for farmed streaks and no duplicate broadcasts). The stored
+  // `streak` / `bestStreak` counters above are unchanged and the Elo maths
+  // is untouched.
+  void endedStreak;
 
   requestLeaderboardRefresh();
   return { gain: res.gain, loss: res.loss, farm };

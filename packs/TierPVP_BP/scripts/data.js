@@ -8,7 +8,7 @@ import { CONFIG } from "./config.js";
 import { KITS } from "./kits.js";
 import { tierOf, tierBadge } from "./tiers.js";
 import { clutchDefaults } from "./clutchlogic.js";
-import { migrateProfile, applyV22Defaults, applyV24Defaults, applyV25Defaults, applyV26Defaults, needsV24, needsV25, needsV26, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
+import { migrateProfile, applyV22Defaults, applyV24Defaults, applyV25Defaults, applyV26Defaults, applyV27Defaults, needsV24, needsV25, needsV26, needsV27, isPreV24, v24Defaults, chunkJson, PROFILE_SCHEMA, DATA_VERSION } from "./migrate.js";
 
 const KEY_PREFIX = `${CONFIG.ns}:p:`;
 
@@ -43,10 +43,13 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {{active:string, prog:Record<string, Record<string, number>>, done:string[], claimed:string[], started:Record<string, number>}} [quests]  V2.4 quests
  * @property {Record<string, Record<string, number>>} [layouts]  V2.4 kit layouts (default slot -> chosen slot)
  * @property {{buttons:string[], eggs?:string[]}} [secret]  V2.4 secret quest progress (V2.5: + annex secrets `eggs`)
- * @property {number} [dataVersion]  additive data version (V2.4 = 24, V2.4.1 = 25, V2.5 = 26)
+ * @property {number} [dataVersion]  additive data version (V2.4 = 24, V2.4.1 = 25, V2.5 = 26, V2.6 = 27, V2.7 = 28)
  * @property {import("./clutchlogic.js").ClutchStats} [clutch]  V2.5 Water Clutch (separate rating; written on first use)
  * @property {{e?:number, m?:number, h?:number}} [pk]  V2.5 best parkour times per route (ticks; written on first finish)
  * @property {boolean} [seenV25]    saw the V2.5 welcome note
+ * @property {boolean} [seenV27]    saw the V2.7 welcome note
+ * @property {Record<string, any>} [feats] V2.7 killstreak / feat records (streaklogic.js)
+ * @property {Record<string, any>} [fx]    V2.7 trails + celebrations (cosmetics.js)
  * @property {{x:string,t:string,created?:boolean,link?:boolean}} [imp]  V2.3: written by /import (x = export id; link = waiting to be linked to the player by name)
  */
 
@@ -128,6 +131,10 @@ function loadAll() {
     // V2.6 safety copy (V2.5 worlds; older worlds got an identical copy above).
     const n = writeBackup("pre_v2_6", raws.map(([, r]) => JSON.stringify(r)));
     if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.6 update`);
+  } else if (raws.some(([, r]) => needsV27(r)) && !backupExists("pre_v2_7")) {
+    // V2.7 safety copy (V2.6 worlds; older worlds got an identical copy above).
+    const n = writeBackup("pre_v2_7", raws.map(([, r]) => JSON.stringify(r)));
+    if (n) console.log(`[TierPvP] backed up ${n} player profiles before the V2.7 update`);
   }
   let migrated = 0;
   for (const [k, r] of raws) {
@@ -141,7 +148,8 @@ function loadAll() {
     const a24 = applyV24Defaults(p);
     const a25 = applyV25Defaults(p);
     const a26 = applyV26Defaults(p);
-    const added = a22 || a24 || a25 || a26;
+    const a27 = applyV27Defaults(p);
+    const added = a22 || a24 || a25 || a26 || a27;
     cache.set(p.id, p);
     if (res.changed || added) {
       migrated++;
@@ -226,6 +234,7 @@ export function restoreBackup(label) {
     applyV24Defaults(p); // a pre_v2_4 backup holds V2.3-shaped profiles
     applyV25Defaults(p);
     applyV26Defaults(p);
+    applyV27Defaults(p);
     cache.set(p.id, p);
     save(p);
   }
@@ -359,7 +368,8 @@ export function resetProfile(p) {
   // earned / chosen by the player, not stats: also kept.
   // V2.5: parkour times and the Water Clutch TRAINING record are kept too
   // (the rated Water Clutch block is a stat and is reset with the rest).
-  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace", "spear", "pk"]) if (p[k] !== undefined) fresh[k] = p[k];
+  // V2.7: trails / celebrations (fx) are unlocks and are kept; killstreak records (feats) are stats and reset.
+  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace", "spear", "pk", "fx"]) if (p[k] !== undefined) fresh[k] = p[k];
   if (p.clutch?.train && typeof p.clutch.train === "object") fresh.clutch = { ...clutchDefaults(CONFIG.clutch), train: { ...p.clutch.train } };
   cache.set(p.id, fresh);
   save(fresh);
@@ -378,6 +388,7 @@ export function importProfile(data) {
   applyV24Defaults(p); // V2.3 exports carry no V2.4 fields
   applyV25Defaults(p);
   applyV26Defaults(p);
+  applyV27Defaults(p);
   cache.set(p.id, p);
   save(p);
   return p;

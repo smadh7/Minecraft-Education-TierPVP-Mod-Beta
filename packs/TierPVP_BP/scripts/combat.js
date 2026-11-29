@@ -20,6 +20,7 @@ import { fireArenaExit } from "./hooks.js";
 import { AFK_ARENA } from "./arenas.js";
 import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, afterBotHurt, onPracticePlayerDeath } from "./practice.js";
 import { onClutchHurt, onClutchDeath } from "./clutch.js";
+import { perkBeforeHurt, perkAfterHurt } from "./perks.js";
 
 const MELEE = new Set([EntityDamageCause.entityAttack, EntityDamageCause.maceSmash]);
 
@@ -138,6 +139,11 @@ function swapDelta(attacker) {
 /** @type {Map<string, {delta:number, from?:string, to?:string}>} */
 const pendingHints = new Map();
 
+/** A direct melee hit by `attacker` (no projectile, no pet). */
+function isMeleeBy(ev, attacker) {
+  return !!attacker && MELEE.has(ev.damageSource.cause) && !ev.damageSource.damagingProjectile && ev.damageSource.damagingEntity?.id === attacker.id;
+}
+
 /** Apply the attribute-swap mirror to a melee hit (players and practice bots). */
 function applySwap(ev, attacker) {
   if (attacker && MELEE.has(ev.damageSource.cause) && !ev.damageSource.damagingProjectile) {
@@ -181,6 +187,8 @@ function beforeHurt(ev) {
         return;
       }
       applySwap(ev, attacker);
+      // V2.7 kit perks (Assassin backstab) work on practice opponents too.
+      perkBeforeHurt(ev, victim, attacker, isMeleeBy(ev, attacker));
     }
     return;
   }
@@ -236,6 +244,8 @@ function beforeHurt(ev) {
 
   // Attribute swap (melee only).
   applySwap(ev, attacker);
+  // V2.7 kit perks that change damage (Assassin backstab).
+  perkBeforeHurt(ev, victim, attacker, isMeleeBy(ev, attacker));
 
   // Hit by a practice opponent: exact, difficulty-based damage.
   const src = ev.damageSource.damagingEntity;
@@ -278,6 +288,7 @@ world.afterEvents.entityHurt.subscribe((ev) => {
       if (attacker) {
         session(attacker).swap.lastAttack = now();
         showSwapHint(attacker);
+        perkAfterHurt(victim, attacker, ev.damageSource);
       }
     }
     return;
@@ -293,6 +304,13 @@ world.afterEvents.entityHurt.subscribe((ev) => {
     as.lastAttacker = as.lastAttacker && now() - as.lastAttacker.tick < CONFIG.combat.tagTicks ? as.lastAttacker : { id: victim.id, name: victim.name, tick: now() };
     showSwapHint(attacker);
   }
+  // V2.7 Flawless Victory: remember who took damage in this duel (any damage counts).
+  if (vs.mode === "duel" && ev.damage > 0) {
+    const duel = duelOf(victim);
+    if (duel && duel.state === "fighting") (duel.hurt ??= {})[victim.id] = true;
+  }
+  // V2.7 kit perks (Bloodlust, Fleet Foot, Undertow).
+  if (vs.mode !== "lobby" && vs.mode !== "afk" && vs.mode !== "clutch") perkAfterHurt(victim, attacker, ev.damageSource);
   const kit = getKit(vs.kitId ?? "");
   if (kit?.rules.noDamage) {
     system.run(() => {

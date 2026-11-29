@@ -136,6 +136,6 @@ test("explosions: FFA keeps map blocks; duel and practice pits take the blast (r
 
 test("kit audit: the report covers every kit, the Animal kit and Trapper; kit ids unchanged", () => {
   const doc = readFileSync(new URL("../docs/KIT_AUDIT_V2.6.md", import.meta.url), "utf8");
-  for (const k of [...KITS, ...SPECIAL_KITS]) assert.ok(doc.includes(`\`${k.id}\``), `report covers ${k.id}`);
-  assert.deepEqual(KITS.map((k) => k.id), ["sword", "axe", "uhc", "pot", "nethop", "smp", "crystal", "mace", "nodebuff", "debuff", "builduhc", "gapple", "combo", "sumo", "boxing", "archer", "soup", "diasmp", "spear", "classic"]);
+  for (const k of [...KITS, ...SPECIAL_KITS]) if (!k.since) assert.ok(doc.includes(`\`${k.id}\``), `report covers ${k.id}`); // V2.7 kits: docs/KITS_V2.7.md
+  assert.deepEqual(KITS.slice(0, 20).map((k) => k.id), ["sword", "axe", "uhc", "pot", "nethop", "smp", "crystal", "mace", "nodebuff", "debuff", "builduhc", "gapple", "combo", "sumo", "boxing", "archer", "soup", "diasmp", "spear", "classic"]);
 });

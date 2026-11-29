@@ -36,7 +36,7 @@ import { leaveQueue } from "./duels.js";
 import { isAnnexBuilt, annexBuildRunning, inAnnex } from "./arenas.js";
 import { onAnnexReady } from "./setup.js";
 import { WC_TOWERS, TRAIN_TOWER, ALL_TOWERS, towerLanes, laneStart, laneLook, MAX_DROP, TOWER_ROOF, PLATFORM_BLOCK, ANNEX_SPOTS } from "./annexmap.js";
-import { checkAchievements } from "./quests.js";
+import { checkAchievements, feedClutch } from "./quests.js";
 import * as WC from "./clutchlogic.js";
 
 const cfg = () => CONFIG.clutch;
@@ -581,6 +581,8 @@ function finishMatch(rt, t) {
     msg(p, `§7Your Water Clutch rating: §b${c.rating}${delta} §8| §7W/L §f${c.wins}/${c.losses} §8| §7success §f${WC.successRate(c)}% §8| §7streak §f${c.streak}`);
     sound(p, "random.orb", 1);
     checkAchievements(p);
+    // V2.7 Splashdown quest: rated successful landings only.
+    if (pl.outcome === "success" && pl.change) feedClutch(p);
   }
   // Everybody else: one compact line.
   const short = m.order

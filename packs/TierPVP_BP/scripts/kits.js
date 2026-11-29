@@ -7,6 +7,10 @@
 //  Diamond SMP, Spear, Classic). Kit ids never change (per-kit ratings are
 //  stored under them).
 //  SPECIAL KITS: Trapper (own page) and Animal kits (own page, one rating).
+//  V2.7 KITS (5, appended after the 20 so no stored id / index moves):
+//  Assassin, Paladin, Berserker, Tidecaller, Ranger - each with its own
+//  archetype, loadout and one small passive perk (kitperks.js), rated per
+//  kit like every other kit. See docs/KITS_V2.7.md.
 //
 //  V2.1 design rules (enforced by tests/kits.test.mjs + tools/validate.mjs):
 //   * every kit has a clear archetype and its own loadout (no two alike);
@@ -73,7 +77,16 @@ export const POTION = {
   STRENGTH_II: 33,
   WEAKNESS: 34,
   SLOW_FALLING: 40,
+  // V2.7
+  INVISIBILITY: 7,
+  HEALING: 21,
 };
+
+/**
+ * V2.7 tipped arrows (Bedrock arrow aux = potion aux + 1). Given through
+ * /replaceitem like potions; `name` is only used by the kit menus.
+ */
+const tipped = (slot, potionData, count, name) => ({ slot, id: "minecraft:arrow", count, data: potionData + 1, name });
 
 const INF = 20000000; // ticks — "infinite" effect
 const SAT = { id: "saturation", amp: 0, dur: INF };
@@ -92,6 +105,8 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {{id:string,count?:number,ench?:Record<string,number>}} [offhand]
  * @property {KitItem[]} items
  * @property {{id:string,amp:number,dur:number}[]} [effects]
+ * @property {string} [perk]   V2.7: passive perk id (kitperks.js)
+ * @property {string} [since]  V2.7: version the kit was added in (menus show NEW)
  * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean}} rules
  */
 
@@ -633,6 +648,185 @@ export const KITS = [
     ],
     rules: { ffa: true, preferMap: "forest" },
   },
+  // ============================ V2.7 kits ===================================
+  // Appended after the 20 V2 kits (ids and order of those never change).
+  // Balance rule: every V2.7 kit trades something real for its perk - none
+  // gets enchanted netherite, Strength potions or more than diamond P2.
+  {
+    id: "assassin",
+    name: "Assassin",
+    icon: "textures/items/potion_bottle_splash_invisibility",
+    category: "practice",
+    role: "Shadow Striker",
+    perk: "backstab",
+    since: "2.7.0",
+    desc: "Light chainmail, a keen iron blade and invisibility. Hits from behind deal extra damage.",
+    armor: armor("chainmail", { protection: 2, unbreaking: 3 }),
+    items: [
+      it(0, "iron_sword", 1, { sharpness: 4, unbreaking: 3 }),
+      it(1, "ender_pearl", 8),
+      it(2, "wind_charge", 8),
+      pot(3, POTION.INVISIBILITY, false),
+      it(4, "golden_apple", 6),
+      pot(5, POTION.SPEED_II),
+      it(6, "snowball", 16),
+      it(7, "cooked_beef", 32),
+      it(8, "golden_carrot", 32),
+      pot(9, POTION.INVISIBILITY, false),
+      pot(10, POTION.SPEED_II),
+      it(11, "ender_pearl", 4),
+      it(12, "wind_charge", 8),
+      it(13, "golden_apple", 4),
+      pot(14, POTION.REGEN, false),
+      it(15, "web", 2),
+      it(16, "chainmail_chestplate", 1, { protection: 2, unbreaking: 3 }),
+      it(17, "chainmail_leggings", 1, { protection: 2, unbreaking: 3 }),
+      it(18, "snowball", 16),
+    ],
+    effects: [SAT, { id: "speed", amp: 0, dur: INF }],
+    rules: { ffa: true, preferMap: "forest" },
+  },
+  {
+    id: "paladin",
+    name: "Paladin",
+    icon: "textures/items/totem",
+    category: "practice",
+    role: "Holy Guardian",
+    perk: "valor",
+    since: "2.7.0",
+    desc: "Slow but sturdy: Resistance I, Slowness I, shield and healing splashes. Kills grant a short Absorption shield.",
+    armor: armor("diamond", P(2)),
+    offhand: { id: "minecraft:shield", ench: { unbreaking: 3 } },
+    items: [
+      it(0, "iron_sword", 1, { sharpness: 2, unbreaking: 3 }),
+      it(1, "iron_axe", 1, { sharpness: 1, unbreaking: 3 }),
+      it(2, "golden_apple", 6),
+      pot(3, POTION.HEALING),
+      pot(4, POTION.HEALING),
+      it(5, "wind_charge", 6),
+      it(6, "ender_pearl", 2),
+      it(7, "cooked_beef", 32),
+      pot(8, POTION.REGEN, false),
+      pot(9, POTION.HEALING),
+      pot(10, POTION.HEALING),
+      pot(11, POTION.HEALING),
+      pot(12, POTION.HEALING),
+      it(13, "golden_apple", 4),
+      it(14, "shield", 1, { unbreaking: 3 }),
+      it(15, "wind_charge", 6),
+      it(16, "bread", 16),
+      pot(17, POTION.FIRE_RES_LONG, false),
+    ],
+    effects: [SAT, { id: "resistance", amp: 0, dur: INF }, { id: "slowness", amp: 0, dur: INF }],
+    rules: { ffa: true, preferMap: "citadel" },
+  },
+  {
+    id: "berserker",
+    name: "Berserker",
+    icon: "textures/items/diamond_axe",
+    category: "practice",
+    role: "Bloodrager",
+    perk: "bloodlust",
+    since: "2.7.0",
+    desc: "No shield, light iron armour and a brutal axe. Below 40% health you fly into a rage (Strength I).",
+    armor: armor("iron", { protection: 1, unbreaking: 3 }),
+    items: [
+      it(0, "diamond_axe", 1, { sharpness: 3, unbreaking: 3 }),
+      it(1, "iron_sword", 1, { sharpness: 1, unbreaking: 3 }),
+      it(2, "golden_apple", 8),
+      it(3, "wind_charge", 8),
+      it(4, "ender_pearl", 4),
+      pot(5, POTION.SPEED_LONG, false),
+      it(6, "cooked_porkchop", 32),
+      pot(7, POTION.REGEN, false),
+      it(8, "golden_carrot", 32),
+      it(9, "iron_helmet", 1, { protection: 1, unbreaking: 3 }),
+      it(10, "iron_chestplate", 1, { protection: 1, unbreaking: 3 }),
+      it(11, "iron_leggings", 1, { protection: 1, unbreaking: 3 }),
+      it(12, "iron_boots", 1, { protection: 1, unbreaking: 3 }),
+      it(13, "golden_apple", 4),
+      it(14, "wind_charge", 8),
+      pot(15, POTION.SPEED_LONG, false),
+      pot(16, POTION.REGEN, false),
+      it(17, "ender_pearl", 4),
+      it(18, "web", 2),
+    ],
+    effects: [SAT],
+    rules: { ffa: true, preferMap: "colosseum" },
+  },
+  {
+    id: "tidecaller",
+    name: "Tidecaller",
+    icon: "textures/items/trident",
+    category: "practice",
+    role: "Storm Thrower",
+    perk: "undertow",
+    since: "2.7.0",
+    desc: "Loyalty tridents that fly back, Depth Strider boots and water to fight in. Trident hits briefly slow.",
+    armor: {
+      head: { id: "minecraft:diamond_helmet", ench: { protection: 2, respiration: 2, unbreaking: 3 } },
+      chest: { id: "minecraft:diamond_chestplate", ench: { protection: 2, unbreaking: 3 } },
+      legs: { id: "minecraft:diamond_leggings", ench: { protection: 2, unbreaking: 3 } },
+      feet: { id: "minecraft:diamond_boots", ench: { protection: 2, depth_strider: 3, unbreaking: 3 } },
+    },
+    items: [
+      it(0, "trident", 1, { loyalty: 3, impaling: 2, unbreaking: 3 }),
+      it(1, "trident", 1, { loyalty: 2, unbreaking: 3 }),
+      it(2, "iron_sword", 1, { sharpness: 2, unbreaking: 3 }),
+      it(3, "water_bucket"),
+      it(4, "golden_apple", 6),
+      it(5, "wind_charge", 8),
+      it(6, "ender_pearl", 4),
+      it(7, "cooked_salmon", 32),
+      it(8, "water_bucket"),
+      pot(9, POTION.SPEED_LONG, false),
+      pot(10, POTION.REGEN, false),
+      it(11, "golden_apple", 4),
+      it(12, "wind_charge", 8),
+      it(13, "ender_pearl", 2),
+      it(14, "turtle_helmet"),
+      it(15, "dried_kelp", 32),
+      pot(16, POTION.SPEED_LONG, false),
+      pot(17, POTION.REGEN, false),
+      it(18, "snowball", 16),
+    ],
+    effects: [SAT],
+    rules: { ffa: true, water: true, preferMap: "colosseum" },
+  },
+  {
+    id: "ranger",
+    name: "Ranger",
+    icon: "textures/items/crossbow_standby",
+    category: "practice",
+    role: "Crossbow Skirmisher",
+    perk: "fleetfoot",
+    since: "2.7.0",
+    desc: "Piercing + multishot crossbows, tipped arrows (Slowness, Weakness), iron armour. Ranged hits give a burst of Speed.",
+    armor: armor("iron", { projectile_protection: 2, unbreaking: 3 }),
+    items: [
+      it(0, "crossbow", 1, { quick_charge: 3, piercing: 3, unbreaking: 3 }),
+      it(1, "crossbow", 1, { multishot: 1, quick_charge: 1, unbreaking: 3 }),
+      it(2, "iron_axe", 1, { unbreaking: 3 }),
+      it(3, "wind_charge", 8),
+      it(4, "golden_apple", 5),
+      it(5, "ender_pearl", 3),
+      it(6, "spyglass"),
+      it(7, "cooked_chicken", 32),
+      it(8, "arrow", 64),
+      it(9, "arrow", 64),
+      tipped(10, POTION.SLOWNESS, 16, "Arrow of Slowness"),
+      tipped(11, POTION.WEAKNESS, 16, "Arrow of Weakness"),
+      pot(12, POTION.SPEED_LONG, false),
+      pot(13, POTION.REGEN, false),
+      it(14, "golden_apple", 3),
+      it(15, "wind_charge", 8),
+      it(16, "ender_pearl", 2),
+      it(17, "web", 2),
+      it(18, "snowball", 16),
+    ],
+    effects: [SAT],
+    rules: { ffa: true, preferMap: "forest" },
+  },
 ];
 
 // =============================================================================
@@ -751,6 +945,8 @@ export function getKit(id) {
 }
 
 export const KIT_IDS = ALL_KITS.map((k) => k.id);
+/** V2.7: the kits added in V2.7 (Assassin, Paladin, Berserker, Tidecaller, Ranger). */
+export const V27_KIT_IDS = ALL_KITS.filter((k) => k.since === "2.7.0").map((k) => k.id);
 export const FFA_KITS = ALL_KITS.filter((k) => k.rules.ffa !== false);
 
 /** Which kit-menu page a kit belongs to. */
@@ -767,10 +963,13 @@ export function kitPreview(k) {
     const prot = chest.ench?.protection;
     parts.push(`${mat[0].toUpperCase()}${mat.slice(1)}${prot ? ` P${prot}` : ""}`);
   } else parts.push("No armour");
-  const weapon = k.items.find((i) => i.id === "minecraft:mace") ?? k.items.find((i) => /_spear$/.test(i.id)) ?? k.items.find((i) => /_(sword|axe)$|:bow$/.test(i.id));
+  // V2.7: tridents / crossbows lead when they are the kit's main weapon (slot 0).
+  const lead = k.items.find((i) => i.slot === 0 && /:(trident|crossbow)$/.test(i.id));
+  const weapon = k.items.find((i) => i.id === "minecraft:mace") ?? k.items.find((i) => /_spear$/.test(i.id)) ?? lead ?? k.items.find((i) => /_(sword|axe)$|:bow$/.test(i.id));
   if (weapon) parts.push(weapon.id.replace("minecraft:", "").replace(/_/g, " "));
   const wind = k.items.filter((i) => i.id === "minecraft:wind_charge").reduce((n, i) => n + i.count, 0);
   if (wind) parts.push(`${wind} wind`);
+  if (k.perk) parts.push("perk");
   if (k.rules.maceVariants || k.rules.spearVariants) parts.push("elytra variants");
   else if (k.rules.elytra) parts.push("elytra");
   return parts.join(" · ");

@@ -98,8 +98,13 @@ export function applyV22Defaults(p) {
  *      `pk` parkour times are written on first use - absent = never played).
  * 27 = V2.6 (no new profile fields: the version stamp marks profiles that a
  *      "before V2.6" backup was taken for. Every V2.5 field is kept as is.)
+ * 28 = V2.7 (+ `feats` killstreak / feat records and `fx` trails +
+ *      celebrations - both written on first use, absent = nothing yet; the
+ *      stamp marks profiles that a "before V2.7" backup was taken for).
  */
-export const DATA_VERSION = 27;
+export const DATA_VERSION = 28;
+/** The V2.6 data version (for the "before V2.7" backup). */
+export const DATA_VERSION_V26 = 27;
 /** The V2.5 data version (for the "before V2.6" backup). */
 export const DATA_VERSION_V25 = 26;
 /** The V2.4.0 data version (for the "before V2.4.1" backup). */
@@ -193,7 +198,39 @@ export function needsV25(p) {
 
 /** Was this stored profile written before V2.6? */
 export function needsV26(p) {
+  return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION_V26);
+}
+
+/** Was this stored profile written before V2.7? */
+export function needsV27(p) {
   return isObj(p) && !(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION);
+}
+
+/**
+ * V2.7 step (run after applyV26Defaults). `feats` (killstreaks) and `fx`
+ * (trails + celebrations) are NOT created here - they appear on first use -
+ * but a value with a damaged type is kept under `legacy_<name>` and removed,
+ * so nothing reads garbage. Stats, kit Elo, Water Clutch Elo, quests,
+ * titles, cosmetics, layouts and variants are untouched. Idempotent; never
+ * lowers a newer stamp. (applyV24Defaults stamps the current version on
+ * very old profiles, so the repair runs regardless of the stamp.)
+ * @returns {boolean} whether anything changed
+ */
+export function applyV27Defaults(p) {
+  if (!isObj(p)) return false;
+  let changed = false;
+  for (const k of ["feats", "fx"]) {
+    if (p[k] !== undefined && !isObj(p[k])) {
+      if (p[`legacy_${k}`] === undefined) p[`legacy_${k}`] = p[k];
+      delete p[k];
+      changed = true;
+    }
+  }
+  if (!(typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION)) {
+    p.dataVersion = DATA_VERSION;
+    changed = true;
+  }
+  return changed;
 }
 
 /**
@@ -205,8 +242,8 @@ export function needsV26(p) {
  */
 export function applyV26Defaults(p) {
   if (!isObj(p)) return false;
-  if (typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION) return false;
-  p.dataVersion = DATA_VERSION;
+  if (typeof p.dataVersion === "number" && p.dataVersion >= DATA_VERSION_V26) return false;
+  p.dataVersion = DATA_VERSION_V26;
   return true;
 }
 

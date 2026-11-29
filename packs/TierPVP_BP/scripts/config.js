@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.6.0";
+export const ADDON_VERSION = "2.7.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -414,6 +414,72 @@ export const CONFIG = {
     companion: {
       /** TOJI WORM follows its owner in the lobby / AFK garden only (never in fights). */
       followEveryTicks: 2,
+    },
+  },
+
+  // ---------------------------------------------------------------------------
+  //  V2.7: killstreaks, kit perks, trails + celebrations
+  // ---------------------------------------------------------------------------
+  v27: {
+    streaks: {
+      /**
+       * Killstreak milestones (legit FFA kills in one life). Past the last
+       * one, every `repeatEvery` kills is a milestone too (35, 40, ...),
+       * counted under the last milestone ("30+").
+       */
+      milestones: [3, 5, 10, 15, 20, 25, 30],
+      repeatEvery: 5,
+      /** Milestones from this size on are announced to the whole server (smaller ones only to the killer). */
+      broadcastFrom: 5,
+      /** Milestones from this size on also get the particle burst + the equipped celebration. */
+      burstFrom: 10,
+      /** Ending somebody's streak of at least this size is announced to everybody. */
+      announceEndFrom: 5,
+      /** The same victim adds to your streak at most once per this many seconds (no farming one player). */
+      sameVictimSeconds: 90,
+      /** Ended streaks of at least this size are kept in the "recent streaks" list ... */
+      recordFrom: 3,
+      /** ... which keeps this many entries. */
+      recentMax: 5,
+      /** Hard cap on particles spawned for one milestone burst. */
+      maxParticles: 12,
+      /** Delay (ticks) before the small "Streak xN" note, so it never covers the Elo toast. */
+      noteDelayTicks: 30,
+    },
+    perks: {
+      /** Assassin BACKSTAB: extra damage for a melee hit from behind ... */
+      backstabBonus: 2,
+      /** ... when the attacker stands at least this many degrees off the victim's facing (180 = straight behind) ... */
+      backstabAngle: 110,
+      /** ... at most once per this many ticks per attacker. */
+      backstabCooldownTicks: 40,
+      /** Berserker BLOODLUST: at or below this health fraction, Strength I ... */
+      bloodlustHealth: 0.4,
+      /** ... for this many ticks (refreshed by further hits while low, at most every 40 ticks). */
+      bloodlustTicks: 100,
+      bloodlustRefreshTicks: 40,
+      /** Paladin VALOR: Absorption I for this many ticks after a legit kill. */
+      valorTicks: 160,
+      /** Tidecaller UNDERTOW: a trident hit gives Slowness I for this many ticks. */
+      undertowTicks: 30,
+      /** Ranger FLEET FOOT: a ranged hit gives Speed I for this many ticks. */
+      fleetFootTicks: 60,
+    },
+    fx: {
+      /** Lobby trails: one particle per moving player every this many ticks (lobby + AFK garden only). */
+      trailEveryTicks: 8,
+      /** A player must have moved at least this far (blocks) since the last check to leave a trail particle. */
+      trailMinMove: 0.15,
+      /** Celebrations (duel wins, big killstreaks): particles per burst (hard cap). */
+      celebrationParticles: 10,
+    },
+    titles: {
+      /** KIT MASTER: rated games in at least this many different kits ... */
+      kitMasterKits: 12,
+      /** ... with at least this many games each. */
+      kitMasterGames: 5,
+      /** STREAK HUNTER: killstreak milestones reached in total. */
+      streakHunterMilestones: 25,
     },
   },
 

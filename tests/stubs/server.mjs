@@ -23,3 +23,4 @@ export const InputButton = { Jump: "Jump", Sneak: "Sneak" };
 export const ButtonState = { Pressed: "Pressed", Released: "Released" };
 export const StructureSaveMode = { World: "World", Memory: "Memory" };
 export class MolangVariableMap { constructor() { this.v = {}; } setColorRGB(n, c) { this.v[n] = c; } setColorRGBA(n, c) { this.v[n] = c; } setFloat(n, f) { this.v[n] = f; } setVector3(n, x) { this.v[n] = x; } }
+export const EntityInitializationCause = { Born: "Born", Event: "Event", Loaded: "Loaded", Spawned: "Spawned", Transformed: "Transformed" };

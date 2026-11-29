@@ -14,6 +14,8 @@
  * @property {number} [health]  killer health fraction BEFORE the refill
  * @property {string} [weapon]  item the killer held
  * @property {{x:number,y:number,z:number}} [where] victim position at death
+ * @property {boolean} [flawless] V2.7 duelWin: the winner took no damage in the match
+ * @property {boolean} [boss]     V2.7 practiceWin: the opponent was the Netherite Boss
  */
 
 /** @type {((e: V24Event) => void)[]} */

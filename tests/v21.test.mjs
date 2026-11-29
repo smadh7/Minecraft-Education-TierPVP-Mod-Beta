@@ -29,9 +29,10 @@ const ARMOR_PIECE = /_(helmet|chestplate|leggings|boots)$/;
 /** Every armour item a kit hands out (worn + spare pieces in the inventory). */
 const armorItems = (k) => [...Object.values(k.armor ?? {}), ...k.items.filter((i) => ARMOR_PIECE.test(i.id))];
 
-test("20 normal kits keep their V2 ids (per-kit ratings are stored under them)", () => {
-  assert.equal(KITS.length, 20);
-  assert.deepEqual(KITS.map((k) => k.id), V2_KIT_IDS);
+test("the V2 kits keep their ids (per-kit ratings are stored under them); V2.7 adds 5 after them", () => {
+  assert.equal(KITS.length, 25);
+  assert.deepEqual(KITS.slice(0, 20).map((k) => k.id), V2_KIT_IDS);
+  assert.deepEqual(KITS.slice(20).map((k) => k.id), ["assassin", "paladin", "berserker", "tidecaller", "ranger"]);
   assert.deepEqual(SPECIAL_KITS.map((k) => k.id), ["trapper", "animal"]);
   assert.equal(new Set(ALL_KITS.map((k) => k.id)).size, ALL_KITS.length);
   for (const k of ALL_KITS) assert.equal(getKit(k.id), k);

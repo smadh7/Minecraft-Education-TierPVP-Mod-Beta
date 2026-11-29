@@ -464,7 +464,7 @@ function onBotDeath(bot) {
       particleAt(p.location, "minecraft:totem_particle", 3);
     }
     msg(p, `§aYou beat §f${type.name} ${difficultyLabel(run.diffId)} §ain §f${secs}s§a! §8(${run.wins}W/${run.losses}L this session, no Elo change)`);
-    emitV24({ type: "practiceWin", killer: p, mode: "practice", kitId: run.kitId });
+    emitV24({ type: "practiceWin", killer: p, mode: "practice", kitId: run.kitId, boss: type.style === "boss" });
   }
   run.state = "respawning";
   run.keepEffects = true;

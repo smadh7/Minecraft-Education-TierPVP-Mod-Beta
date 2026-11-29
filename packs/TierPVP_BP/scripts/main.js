@@ -38,6 +38,10 @@ import { refreshDynamicTitles } from "./titlefx.js";
 import "./companion.js";
 import { clutchPlayerGone } from "./clutch.js";
 import "./annex.js";
+// V2.7: killstreaks, kit perks, trails + celebrations.
+import "./streaks.js";
+import "./perks.js";
+import "./fx.js";
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));
@@ -128,6 +132,11 @@ function onJoin(player, reload = false) {
       p.seenV25 = true;
       save(p);
       msg(player, "§6TierPvP V2.5: §7the §bAnnex§7 is open - walk through the two §bnew gates§7 in the south wall. §bWATER CLUTCH§7 (one bucket, one drop, own rating: §a+5§7 / §c-20§7), a never-rated training tower, 3 parkour routes, the Sky Deck, a cosmetic showcase and a few secrets. §e/wc§7, §e/wctrain§7, §e/parkour");
+    }
+    if (!p.seenV27) {
+      p.seenV27 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.7: §75 new kits with §2passive perks§7 (Assassin, Paladin, Berserker, Tidecaller, Ranger), §6killstreaks§7 with milestones, 13 new §equests§7, new titles, lobby §btrails§7 and win §ecelebrations§7 (book > Cosmetics).");
     }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");

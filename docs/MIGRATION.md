@@ -1,3 +1,28 @@
+# Upgrading to V2.7: what happens to player data
+
+**Short version:** install `TierPVP-v2.7.0.mcaddon` over v2.6.0 (or older). It uses the same pack UUIDs, version 2.7.0; remove older packs if the world still lists them. Install both packs and keep using the same world. **Nothing is reset.**
+
+1. **Backup first.** On the first start, before any profile is touched, every profile is written to the backup **`pre_v2_7`** (`/admin` → Backups). It is written once, only if some profile still has pre-V2.7 data. Worlds coming from older versions get their earlier backup (`pre_v2_6` / `pre_v2_5` / …) with the same contents instead.
+2. **Migration** (`dataVersion` 27 → **28**). **Nothing is invented.** The two new blocks are written the first time they are needed:
+
+   | Field | Default | What it is |
+   |---|---|---|
+   | `feats` | *(not written until the first legit FFA kill / flawless duel)* | `{best, ms, recent, kits, flawless, slain}`: killstreak records and feats |
+   | `fx` | *(not written until the first trail / celebration is unlocked or equipped)* | `{trail, trails, celebration, celebrations}` |
+
+   - A damaged `feats` / `fx` value is kept as `legacy_feats` / `legacy_fx`, never silently dropped.
+   - Elo, per-kit Elo, the Water Clutch rating and record, parkour times, tiers, kills, deaths, wins, streaks, playtime, quests, titles, flashes, companions, Mace / Spear variants, layouts, secrets and settings are **not changed** (tested end to end on a V2.6-shaped world).
+   - **Idempotent:** running it again changes nothing. A V2.3-era profile goes through every step in one load (tested).
+3. **World:** no rebuild. The lobby, the annex and the arenas are untouched. The old 20 kit ids are unchanged; the 5 new kits start at the normal starting kit Elo.
+4. **Killstreaks start from zero.** There is no history of legit streaks to rebuild. The old Elo `bestStreak` is kept as it was, and it still drives the *Unstoppable* title.
+5. **Going back to v2.6.0 is safe:** it ignores the higher `dataVersion` and the unknown `feats` / `fx` blocks. A profile's rating in the 5 new kits is kept but not shown.
+
+**Export / import:**
+- V2.7 exports carry `feats` and `fx`.
+- Imported killstreak records are capped by the imported kills and duel wins.
+- The 17 V2.7 titles are never copied; they are re-earned from quests and achievements on the next join.
+- V2.6, V2.5, V2.4.x and V2.3 exports still import.
+
 # Upgrading to V2.6: what happens to player data
 
 **Short version:** install `TierPVP-v2.6.0.mcaddon` over v2.5.0 (or older). It uses the same pack UUIDs, version 2.6.0; remove older packs if the world still lists them. **Install both packs:** the resource pack holds the new flash animations. Keep using the same world. **Nothing is reset.**

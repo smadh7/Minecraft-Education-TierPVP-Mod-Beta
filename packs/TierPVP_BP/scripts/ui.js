@@ -5,6 +5,8 @@ import { world } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
 import { KITS, FFA_KITS, getKit, ANIMALS, SPECIAL_KITS, kitPreview, kitPage } from "./kits.js";
+import { PERKS } from "./kitperks.js";
+import { recentText, totalMilestones } from "./streaklogic.js";
 import { toggleAfk } from "./afk.js";
 import { MAPS, MAP_IDS } from "./maps.js";
 import { session } from "./state.js";
@@ -110,7 +112,7 @@ export async function pickAnimal(player) {
 async function kitDetail(player, k) {
   const form = new MessageFormData()
     .title(`§l${k.name}`)
-    .body(`§e${k.role ?? ""}\n§7${k.desc}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}`)
+    .body(`§e${k.role ?? ""}\n§7${k.desc}${k.perk && PERKS[k.perk] ? `\n\n§2Perk: §a${PERKS[k.perk].name} §7- ${PERKS[k.perk].desc}` : ""}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}`)
     .button1(`§aPick ${k.name}`)
     .button2("§8« Back");
   const r = await showForm(player, form);
@@ -126,8 +128,8 @@ export async function pickKit(player, titleText, kits = KITS, extra = (k) => "")
   const normal = kits.filter((k) => kitPage(k) === "normal");
   const pages = kits.filter((k) => kitPage(k) !== "normal");
   for (;;) {
-    const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode." + (pages.length ? " §7Special kits are at the bottom." : ""));
-    for (const k of normal) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${k.role ? ` §8- ${k.role}` : ""}${extra(k)}\n§8${kitPreview(k).slice(0, 44)}`, k.icon);
+    const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode. §2NEW§7 = V2.7 kit with a passive perk." + (pages.length ? " §7Special kits are at the bottom." : ""));
+    for (const k of normal) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${k.since === "2.7.0" ? " §2NEW" : ""}${k.role ? ` §8- ${k.role}` : ""}${extra(k)}\n§8${(k.perk && PERKS[k.perk] ? `Perk: ${PERKS[k.perk].name} · ${kitPreview(k)}` : kitPreview(k)).slice(0, 44)}`, k.icon);
     for (const k of pages) {
       const info = PAGE_INFO[kitPage(k)];
       form.button(`${info.label}${extra(k)}\n${info.sub}`, info.icon);
@@ -139,6 +141,8 @@ export async function pickKit(player, titleText, kits = KITS, extra = (k) => "")
       // V2.4: the Mace kit asks for its variant (saved; Back = choose again).
       // V2.4.1: the Spear kit too (same picker, its own saved choice).
       if (hasVariants(k) && !(await pickKitVariant(player, k.id))) continue;
+      // V2.7: kits with a perk show what the perk does first (Back = choose again).
+      if (k.perk && !(await kitDetail(player, k))) continue;
       return k.id;
     }
     const k = pages[res.selection - normal.length];
@@ -245,6 +249,14 @@ export async function ffaMenu(player) {
 // ---------------------------------------------------------------------------
 //  Profile & leaderboards
 // ---------------------------------------------------------------------------
+/** V2.7 profile line: best legit killstreak, milestones, recent streaks. */
+export function killstreakLine(p) {
+  const f = p?.feats;
+  if (!f || typeof f !== "object" || !(f.best > 0)) return "§fKillstreaks §8none yet §7(legit FFA kills in one life)";
+  const rec = recentText(p, 3);
+  return `§fKillstreak best §6${f.best} §8| §fMilestones §e${totalMilestones(p)}${rec ? ` §8| §7recent ${rec}` : ""}`;
+}
+
 export function profileText(p) {
   const t = tierOf(p);
   const nt = nextTier(p.elo);
@@ -259,6 +271,8 @@ export function profileText(p) {
     "",
     `§fKills §a${p.kills} §8| §fDeaths §c${p.deaths} §8| §fK/D §e${kd(p.kills, p.deaths)}`,
     `§fDuels §a${p.wins}W §c${p.losses}L §8| §fStreak §e${p.streak} §7(best ${p.bestStreak})`,
+    // V2.7: legit FFA killstreaks (validated: no farmed / unrated / combat-log kills)
+    killstreakLine(p),
     `§fPlaytime §b${playtimeText(p.id)}${p.combatLogs ? ` §8| §cCombat logs ${p.combatLogs}` : ""}`,
     `§fPractice §a${p.practice?.w ?? 0}W §c${p.practice?.l ?? 0}L §8| §fBoss kills §4${p.practice?.boss ?? 0}`,
     // V2.4: title, quests, flash

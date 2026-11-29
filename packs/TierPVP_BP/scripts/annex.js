@@ -21,7 +21,7 @@ import { PARKOUR_ROUTES, FLASH_PEDESTALS, SHOWCASE_COMPANION, routeCheckpoints }
 import { parkourStep, recordRun, pkOf, pkOrder, fmtTicks, eggAt, markEgg, liftAt, routeById } from "./annexlogic.js";
 import { TITLES, FLASHES, FLASH_IDS, COMPANIONS, SECRET_EGG_IDS } from "./cosmetics.js";
 import { WORM_TYPE, SHOWCASE_TAG } from "./companion.js";
-import { checkAchievements } from "./quests.js";
+import { checkAchievements, feedParkour } from "./quests.js";
 import { attemptsOf } from "./clutchlogic.js";
 
 const LC = () => CONFIG.world.lobby;
@@ -60,6 +60,7 @@ function onFinish(player, route, ticks) {
   } catch {}
   const pb = r.first ? "§a(first finish!)" : r.improved ? "§a(new personal best!)" : `§7(best ${fmtTicks(r.best)})`;
   msg(player, `${route.color}§l${route.name.toUpperCase()} PARKOUR §r§fcompleted in §e${fmtTicks(ticks)} ${pb}`);
+  feedParkour(player, route.id); // V2.7 quests (Free Runner, Sky Walker)
   if (r.improved && (!before || r.best < before.ticks)) {
     for (const pl of world.getAllPlayers()) msg(pl, `§e[Parkour] §f${player.name} §7set the §6server record §7on ${route.color}${route.name}§7: §e${fmtTicks(r.best)}`);
     requestLeaderboardRefresh();
