@@ -44,6 +44,8 @@ import "./annex.js";
 import "./streaks.js";
 import "./perks.js";
 import "./fx.js";
+// V2.8: BUILD / DEV roles (build mode loop).
+import "./roles.js";
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));

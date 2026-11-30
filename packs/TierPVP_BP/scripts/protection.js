@@ -28,6 +28,10 @@ import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
 import { clutchBucketVerdict, clutchBucketUsed } from "./clutch.js";
+import { buildVerdict } from "./roles.js";
+
+/** Direction enum value -> the neighbouring cell (blockFace of an interaction). */
+const FACE_OFFSET = { Up: { x: 0, y: 1, z: 0 }, Down: { x: 0, y: -1, z: 0 }, North: { x: 0, y: 0, z: -1 }, South: { x: 0, y: 0, z: 1 }, West: { x: -1, y: 0, z: 0 }, East: { x: 1, y: 0, z: 0 } };
 
 /** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?, owner?, trapper?} */
 const placed = new Map();
@@ -59,8 +63,25 @@ function canBuildHere(player) {
   }
 }
 
+/** V2.8 BUILD: tell a builder why once in a while (not on every held-button event). */
+const buildNoteTick = new Map();
+function buildDeny(player, why) {
+  const t = now();
+  if (t - (buildNoteTick.get(player.id) ?? -100) < 20) return;
+  buildNoteTick.set(player.id, t);
+  system.run(() => msg(player, `§c${why}`));
+}
+
 world.beforeEvents.playerBreakBlock.subscribe((ev) => {
   if (canBuildHere(ev.player)) return;
+  // V2.8 BUILD role: in build mode, ONLY inside a construction zone.
+  const bv = buildVerdict(ev.player, [ev.block.location]);
+  if (bv === "allow") return;
+  if (bv) {
+    ev.cancel = true;
+    buildDeny(ev.player, bv);
+    return;
+  }
   const b = ev.block;
   const k = key(b.x, b.y, b.z);
   if (inLobby(b.location) || inAfk(b.location)) {
@@ -92,6 +113,14 @@ world.afterEvents.playerBreakBlock.subscribe((ev) => {
 
 world.afterEvents.playerPlaceBlock.subscribe((ev) => {
   const b = ev.block;
+  // V2.8 BUILD safety net (the interact check below already refuses it): a
+  // build-mode block outside every construction zone is removed at once.
+  const bv = buildVerdict(ev.player, [b.location]);
+  if (bv && bv !== "allow") {
+    const at = b.location;
+    system.run(() => dim().setBlockType(at, "minecraft:air"));
+    return;
+  }
   const arena = arenaAt(b.location);
   if (!arena) return;
   const k = key(b.x, b.y, b.z);
@@ -118,6 +147,18 @@ world.afterEvents.playerPlaceBlock.subscribe((ev) => {
 world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
   const item = ev.itemStack;
   if (!item || canBuildHere(ev.player)) return;
+  // V2.8 BUILD: the clicked block AND the cell in front of the clicked face
+  // (where a block / liquid would go) must both be inside a construction zone.
+  if (session(ev.player).mode === "build") {
+    const f = FACE_OFFSET[String(ev.blockFace)] ?? { x: 0, y: 0, z: 0 };
+    const c = ev.block.location;
+    const bv = buildVerdict(ev.player, [c, { x: c.x + f.x, y: c.y + f.y, z: c.z + f.z }], item.typeId);
+    if (bv && bv !== "allow") {
+      ev.cancel = true;
+      buildDeny(ev.player, bv);
+    }
+    return;
+  }
   const id = item.typeId;
   const player = ev.player;
   const loc = ev.block.location;
@@ -314,6 +355,15 @@ world.beforeEvents.itemUse.subscribe((ev) => {
   const player = ev.source;
   const item = ev.itemStack;
   const s = session(player);
+  if (s.mode === "build") {
+    // V2.8 BUILD: projectiles / explosives / spawn eggs are disabled in build mode.
+    const bv = buildVerdict(player, [player.location], item?.typeId);
+    if (bv && bv !== "allow") {
+      ev.cancel = true;
+      buildDeny(player, bv);
+    }
+    return;
+  }
   if (s.mode === "afk") {
     ev.cancel = true;
     if (isAfkLeaveItem(item) && now() - s.lastMenuTick >= 10) {

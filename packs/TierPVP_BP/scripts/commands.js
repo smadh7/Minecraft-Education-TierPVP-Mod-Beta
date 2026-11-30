@@ -33,6 +33,7 @@ import { questMenu, layoutsMenu, toggleQuestHud } from "./v24ui.js";
 import { finishInventoryEdit } from "./layout.js";
 import { dataCheck } from "./datadiag.js";
 import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
+import { buildPanel, devCommand, exitBuild } from "./roles.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -131,6 +132,10 @@ export function registerCommands(reg) {
     }
     if (s.mode === "clutch") {
       leaveClutch(player, "spawn");
+      return;
+    }
+    if (s.mode === "build") {
+      exitBuild(player);
       return;
     }
     leaveQueue(player, true);
@@ -333,6 +338,17 @@ export function registerCommands(reg) {
       if (t) await playerRecoveryMenu(player, t.id, () => canAdmin(player));
       else await softlockMenu(player, () => canAdmin(player));
     })
+  );
+
+  // ---- V2.8 roles ----------------------------------------------------------
+  reg.registerCommand(
+    def("build", "BUILD role: open the Build Panel (build mode, construction zones)."),
+    playerCmd((player) => buildPanel(player))
+  );
+  reg.registerEnum("tpvp:devaction", ["add", "remove", "list"]);
+  reg.registerCommand(
+    def("dev", "DEV panel. Admins: /dev add|remove|list <player> manages developers.", { opt: [P("tpvp:devaction", CustomCommandParamType.Enum), P("player", CustomCommandParamType.String)] }),
+    playerCmd((player, action, name) => devCommand(player, action, name))
   );
 
   reg.registerCommand(

@@ -8,6 +8,7 @@
 // =============================================================================
 import { CONFIG } from "./config.js";
 import { isAdminName } from "./titles.js";
+import { holdsRole, liveRoles } from "./roleslogic.js";
 
 /**
  * V2.4.1: three separate things, never mixed up:
@@ -25,13 +26,15 @@ import { isAdminName } from "./titles.js";
  * @property {string} how      how to get it (shown when locked)
  * @property {"role"|"live"|"achievement"|"quest"|"secret"} cat
  * @property {"elo1"|"elo2"|"elo3"} [dynamic]  held only while the player holds that position
- * @property {"admin"} [role]  only players with that role can use it
+ * @property {"admin"|"dev"} [role]  only players with that role can use it
  * @property {boolean} [earned] V2.7: never copied from an import - only earned in
  *   this world (quests / achievements re-derive it from validated data)
  */
 /** @type {Record<string, TitleDef>} */
 export const TITLES = {
   admin: { id: "admin", name: "ADMIN", color: "§c§l", how: "Server administrators only", cat: "role", role: "admin" },
+  // V2.8: exclusive DEV title - only while the player has the DEV role.
+  dev: { id: "dev", name: "DEV", color: "§b§l", how: "Developers only (given by an admin)", cat: "role", role: "dev" },
   rookie: { id: "rookie", name: "Rookie", color: "§a", how: "Quest: First Blood", cat: "quest" },
   duelist: { id: "duelist", name: "Duelist", color: "§b", how: "Quest: Duelist", cat: "quest" },
   sparring: { id: "sparring", name: "Sparring Partner", color: "§d", how: "Quest: Sparring Partner", cat: "quest" },
@@ -241,7 +244,7 @@ export function cosOf(p) {
 export function hasTitle(p, id, dyn = {}) {
   const t = TITLES[id];
   if (!t) return false;
-  if (t.role === "admin") return isAdminName(p?.name);
+  if (t.role) return roleTitleHeld(t.role, p?.name);
   if (t.dynamic) return dyn[t.dynamic] === p.id;
   return cosOf(p).titles.includes(id);
 }
@@ -251,10 +254,19 @@ export function adminTitleShown(p) {
   return !!p && cosOf(p).title === "admin" && isAdminName(p.name);
 }
 
-/** The equipped COSMETIC title (never ADMIN; undefined = none / not held). */
+/** V2.8: may this player name use the role title `role` right now? */
+export function roleTitleHeld(role, name) {
+  if (role === "admin") return isAdminName(name);
+  return holdsRole(liveRoles(), CONFIG, role, name);
+}
+
+/**
+ * The equipped title shown as a TEXT title (never ADMIN, which is the rainbow
+ * badge; V2.8: DEV is shown as text). undefined = none / not held.
+ */
 export function cosmeticTitle(p, dyn = {}) {
   const t = shownTitle(p, dyn);
-  return t && !t.role ? t : undefined;
+  return t && t.role !== "admin" ? t : undefined;
 }
 
 export function hasCompanion(p, id) {

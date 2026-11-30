@@ -22,10 +22,9 @@
 //  Nothing in here touches the world: transferui.js does the I/O.
 // =============================================================================
 
-import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS } from "./cosmetics.js";
+import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS, roleTitleHeld } from "./cosmetics.js";
 import { cleanFeats, mergeFeats } from "./streaklogic.js";
 import { getKit } from "./kits.js";
-import { isAdminName } from "./titles.js";
 import { QUESTS } from "./questlogic.js";
 import { MACE_VARIANTS, LAYOUT_SLOT_MAX } from "./loadout.js";
 import { cleanClutch, clutchChoice, mergeClutch, sameClutch } from "./clutchlogic.js";
@@ -604,7 +603,7 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
     if (dropped) notes.push(`${name}: ${dropped} V2.7 title(s) not copied (re-earned from quests / achievements here)`);
     const flashes = uniqStr(c.flashes, (f) => !!FLASHES[f] && !FLASHES[f].free);
     const companions = uniqStr(c.companions, (x) => !!COMPANIONS[x]);
-    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || isAdminName(raw.name ?? name)) && !TITLES[t].earned;
+    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || roleTitleHeld(TITLES[t].role, raw.name ?? name)) && !TITLES[t].earned;
     out.cos = {
       title: okTitle(c.title) ? c.title : "",
       flash: typeof c.flash === "string" && FLASHES[c.flash] ? c.flash : "",

@@ -218,6 +218,11 @@ function beforeHurt(ev) {
     ev.cancel = true;
     return;
   }
+  // V2.8 BUILD mode: builders are never hurt and never hurt anybody.
+  if (vs.mode === "build" || (attacker && session(attacker).mode === "build")) {
+    ev.cancel = true;
+    return;
+  }
   // Lobby + AFK garden: nobody gets hurt (void handled separately).
   if (vs.mode === "lobby" || vs.mode === "afk") {
     ev.cancel = true;
@@ -411,6 +416,7 @@ system.runInterval(() => {
       continue;
     }
     if (s.mode === "clutch") continue; // clutch.js watches its own players (lanes are sealed)
+    if (s.mode === "build") continue; // V2.8: roles.js keeps builders inside their construction zone
     if (s.mode === "afk") {
       if (loc.y < AFK_ARENA.floorY - 4) teleport(p, AFK_ARENA.ffaSpawns[0].pos, AFK_ARENA.ffaSpawns[0].look);
       continue;

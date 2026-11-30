@@ -15,10 +15,9 @@ import { showForm, msg, sound } from "./util.js";
 import { KITS, getKit } from "./kits.js";
 import { QUESTS, LINES, questStatus, questName, questDesc, objectiveLine, questFraction, questsOf, questById } from "./questlogic.js";
 import { startQuestFor, cancelQuestFor, questHudOn, setQuestHud } from "./quests.js";
-import { TITLES, TITLE_IDS, FLASHES, FLASH_IDS, COMPANIONS, COMPANION_IDS, hasTitle, hasFlash, hasCompanion, cosOf, equipTitle, equipFlash, equipCompanion, shownTitle, equippedFlash, equippedCompanion } from "./cosmetics.js";
+import { TITLES, TITLE_IDS, FLASHES, FLASH_IDS, COMPANIONS, COMPANION_IDS, roleTitleHeld, hasTitle, hasFlash, hasCompanion, cosOf, equipTitle, equipFlash, equipCompanion, shownTitle, equippedFlash, equippedCompanion } from "./cosmetics.js";
 import { TRAILS, TRAIL_IDS, CELEBRATIONS, CELEBRATION_IDS, hasTrail, hasCelebration, equipTrail, equipCelebration, equippedTrail, equippedCelebration } from "./cosmetics.js";
 import { DIFFICULTY } from "./questlogic.js";
-import { isAdminName } from "./titles.js";
 import { refreshCompanion } from "./companion.js";
 import { dynHolders } from "./titlefx.js";
 import { previewFlash, watchesFlashes } from "./flash.js";
@@ -254,11 +253,11 @@ export async function titlesMenu(player) {
 }
 
 /**
- * Titles in menu order: role (admins only - never listed for anyone else),
+ * Titles in menu order: role (ADMIN / DEV: only listed for holders of that role),
  * live, unlocked permanent, then locked.
  */
 export function titleOrder(p, dyn = {}) {
-  const ids = TITLE_IDS.filter((id) => !TITLES[id].role || isAdminName(p?.name));
+  const ids = TITLE_IDS.filter((id) => !TITLES[id].role || roleTitleHeld(TITLES[id].role, p?.name));
   const rank = (id) => {
     const t = TITLES[id];
     if (t.role) return 0;

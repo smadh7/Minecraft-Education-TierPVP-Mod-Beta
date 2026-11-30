@@ -33,6 +33,7 @@ import { exportMenu, importMenu } from "./transferui.js";
 import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.js";
 import { EVENT_KINDS, EVENT_NAMES } from "./eventlogic.js";
 import { softlockMenu, issuesOf } from "./softlock.js";
+import { rolesMenu } from "./roles.js";
 
 const startedMs = Date.now();
 
@@ -75,7 +76,8 @@ export async function adminPanel(player) {
     .button("§0Data & barriers\n§8Backups, restore, verify arena walls", "textures/items/book_writable")
     .button("§0Edit Elo\n§8Any player, online or offline", "textures/items/emerald")
     .button(`§0Events ${onOff(st.eventsEnabled)}\n§8FFA minigame events: start / stop`, "textures/items/fireworks")
-    .button(`§0Softlock check ${stuck ? `§4(${stuck})` : "§2(ok)"}\n§8Stuck players: diagnose + recover`, "textures/items/compass_item");
+    .button(`§0Softlock check ${stuck ? `§4(${stuck})` : "§2(ok)"}\n§8Stuck players: diagnose + recover`, "textures/items/compass_item")
+    .button("§0Roles & construction\n§8DEV, BUILD, construction zones", "textures/items/diamond");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -104,6 +106,12 @@ export async function adminPanel(player) {
     case 11: {
       // V2.8: per-player diagnostics + recovery (never touches Elo / progress).
       const r = await softlockMenu(player, () => guard(player));
+      if (r === "back") return adminPanel(player);
+      return;
+    }
+    case 12: {
+      // V2.8: DEV / BUILD roles + construction zones (ADMIN stays config-only).
+      const r = await rolesMenu(player, () => guard(player));
       if (r === "back") return adminPanel(player);
       return;
     }

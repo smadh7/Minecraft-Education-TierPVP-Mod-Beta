@@ -15,7 +15,9 @@
  * @property {number} [lastAttack]    tick of the last landed melee/ranged hit (optional Java charge reset)
  *
  * @typedef {object} Session
- * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"|"clutch"} mode  V2.5: "clutch" = on a Water Clutch tower (match or training)
+ * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"|"clutch"|"build"} mode  V2.5: "clutch" = on a Water Clutch tower (match or training); V2.8: "build" = BUILD role in a construction zone
+ * @property {string} [buildZone]    V2.8: construction zone the builder is in
+ * @property {{x:number,y:number,z:number}} [buildSafe] V2.8: last position inside a zone
  * @property {string} [arenaId]
  * @property {string} [kitId]
  * @property {string} [eventKitId]   V2.8: kit an FFA event lends for its duration (OG NETHERITE); refills / perks / kit rules use it, ratings and stats keep kitId

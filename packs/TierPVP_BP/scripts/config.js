@@ -289,6 +289,27 @@ export const CONFIG = {
   },
 
   // ---------------------------------------------------------------------------
+  //  V2.8 roles (see roleslogic.js). ADMIN stays config-only (admin.names).
+  // ---------------------------------------------------------------------------
+  roles: {
+    /** Always BUILD (can't be removed in game). Admins can add / remove more. */
+    build: ["JIA_E"],
+    /** Always DEV (can't be removed in game). Admins add more with /dev add. */
+    dev: [],
+  },
+  build: {
+    /**
+     * Designated construction zones (fixed). Far away from the lobby (0,150,0),
+     * the AFK garden (-300,150,0) and every arena (x >= 1000): builders can
+     * never touch the game areas. Admins can add more zones in game
+     * (Admin Panel > Roles > Construction zones), never overlapping these.
+     */
+    zones: [{ id: "plot", name: "Construction plot", min: { x: -700, y: 100, z: -100 }, max: { x: -501, y: 220, z: 99 }, spawn: { x: -599.5, y: 141, z: 0.5 } }],
+    /** How often build mode is checked (zone fence, Creative, role still held). */
+    checkTicks: 10,
+  },
+
+  // ---------------------------------------------------------------------------
   //  Timed minigame events (V2.3) - FFA arenas only, never in duels/practice
   // ---------------------------------------------------------------------------
   events: {
