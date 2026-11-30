@@ -345,8 +345,22 @@ export const CONFIG = {
       topScale: 0.6,
       /** the Cosmic player's own loss when killed */
       loserScale: 0.3,
+      /**
+       * V2.8 Cosmic Garou rework. 30 hearts (Health Boost X while
+       * transformed; on the way out the health is scaled back down so a
+       * badly hurt Cosmic player does NOT come back at full health).
+       * Netherite gear instead of the old dyed leather; the old Resistance II
+       * is gone (30 hearts + netherite is tanky enough - powerful, not
+       * invincible: a group still takes them down within the 20 s).
+       */
+      hearts: 30,
+      /** Resistance amplifier while transformed (-1 = none). */
+      resistanceAmp: -1,
+      gear: { armorEnchants: { unbreaking: 3 }, swordEnchants: { sharpness: 2, unbreaking: 3 } },
       massSink: { cooldownTicks: 60, damage: 6, radius: 2.5, push: 4.5, lift: 1.0 },
-      orbital: { range: 24, damage: 12, lift: 2.2 },
+      /** fallTicks: the blade is visible falling first; a target that got more than hitRadius blocks away dodges it. */
+      orbital: { range: 24, damage: 12, lift: 2.2, fallTicks: 8, hitRadius: 2.5 },
+      /** cooldownTicks counts from the END of the 3 s window (3 s on, 8 s off). */
       counter: { windowTicks: 60, cooldownTicks: 160, push: 3.5, lift: 0.9 },
       supernova: { flightTicks: 60, holeTicks: 80, radius: 10, pull: 0.7, coreDamage: 2 },
     },

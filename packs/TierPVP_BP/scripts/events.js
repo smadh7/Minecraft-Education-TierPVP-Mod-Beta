@@ -23,7 +23,7 @@ import { session } from "./state.js";
 import { FFA_ARENAS, arenaById, innerBounds } from "./arenas.js";
 import { ffaPlayers } from "./ffa.js";
 import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
-import { makeItem, applyKit, heal } from "./kitapply.js";
+import { makeItem, applyKit, heal, onBeforeInventoryReset } from "./kitapply.js";
 import { OG_NETHERITE_KIT_ID } from "./kits.js";
 import { profileOf } from "./data.js";
 import { adjustElo, bonusWin } from "./ranking.js";
@@ -1206,8 +1206,11 @@ const COSMIC = {
   orbital: "§d§lORBITAL SWORD",
   counter: "§b§lGOD COUNTER",
   nova: "§0§l§kX§r §5§lSUPERNOVA §0§l§kX",
+  /** V2.8: the Orbital Sword after its one strike - still a real sword. */
+  blade: "§5§lSTARFALL BLADE",
 };
-const COSMIC_EFFECTS = ["resistance", "speed", "slow_falling"];
+// V2.8: health_boost = the 30 hearts. Everything here is removed on the way out.
+const COSMIC_EFFECTS = ["resistance", "speed", "slow_falling", "health_boost"];
 /** projectile id -> kind */
 const projectiles = new Map();
 
@@ -1268,36 +1271,77 @@ function restoreSnapshot(p, snap) {
   }
 }
 
-function cosmicArmor(id, color, label) {
-  const it = eventItem(id, 1, `§5${label}`, ["§dWoven from collapsed starlight."], { protection: 4, unbreaking: 3 });
-  try {
-    const dye = it.getComponent("minecraft:dyeable");
-    if (dye) dye.color = color;
-  } catch {}
-  return it;
+/** V2.8: netherite gear (the old dyed leather looked wrong and protected too little). */
+function cosmicGear(id, label, line, ench) {
+  return eventItem(id, 1, `§5${label}`, [line], ench);
 }
 
 function giveCosmicKit(p) {
+  const c = E.cosmic;
+  const ae = c.gear?.armorEnchants ?? { unbreaking: 3 };
   const eq = p.getComponent("minecraft:equippable");
   try {
-    eq?.setEquipment(EquipmentSlot.Head, cosmicArmor("minecraft:leather_helmet", L.COSMIC_COLORS.helmet, "Starborn Crown"));
-    eq?.setEquipment(EquipmentSlot.Chest, cosmicArmor("minecraft:leather_chestplate", L.COSMIC_COLORS.chest, "Nebula Mantle"));
-    eq?.setEquipment(EquipmentSlot.Legs, cosmicArmor("minecraft:leather_leggings", L.COSMIC_COLORS.legs, "Void Greaves"));
-    eq?.setEquipment(EquipmentSlot.Feet, cosmicArmor("minecraft:leather_boots", L.COSMIC_COLORS.boots, "Comet Treads"));
+    eq?.setEquipment(EquipmentSlot.Head, cosmicGear("minecraft:netherite_helmet", "Starborn Crown", "§dForged in a dying star.", ae));
+    eq?.setEquipment(EquipmentSlot.Chest, cosmicGear("minecraft:netherite_chestplate", "Nebula Plate", "§dForged in a dying star.", ae));
+    eq?.setEquipment(EquipmentSlot.Legs, cosmicGear("minecraft:netherite_leggings", "Void Greaves", "§dForged in a dying star.", ae));
+    eq?.setEquipment(EquipmentSlot.Feet, cosmicGear("minecraft:netherite_boots", "Comet Treads", "§dForged in a dying star.", ae));
   } catch {}
-  const c = E.cosmic;
   giveItem(p, eventItem("minecraft:heart_of_the_sea", 1, COSMIC.sink, ["§7Use: hurl a collapsing mass.", `§7Damage + extreme knockback. ${c.massSink.cooldownTicks / 20}s cooldown.`]), 0);
-  giveItem(p, eventItem("minecraft:netherite_sword", 1, COSMIC.orbital, ["§7Use while looking at a player:", "§7a blade falls from orbit. 6 hearts. One use."]), 1);
-  giveItem(p, eventItem("minecraft:amethyst_shard", 1, COSMIC.counter, ["§7Use: 3s window, attackers", `§7get flung away. ${c.counter.cooldownTicks / 20}s cooldown.`]), 2);
+  giveItem(p, eventItem("minecraft:netherite_sword", 1, COSMIC.orbital, ["§7Use while looking at a player:", "§7a blade falls from orbit (dodgeable).", "§76 hearts. One strike, then a normal sword."], c.gear?.swordEnchants), 1);
+  giveItem(p, eventItem("minecraft:amethyst_shard", 1, COSMIC.counter, [`§7Use: ${c.counter.windowTicks / 20}s window, attackers`, `§7get flung away. ${c.counter.cooldownTicks / 20}s cooldown after it.`]), 2);
   giveItem(p, eventItem("minecraft:nether_star", 1, COSMIC.nova, ["§7Use: throw a black hole.", "§7Ends Cosmic Mode."]), 3);
   try {
     p.selectedSlotIndex = 1;
   } catch {}
   const secs = ticksOf(c.seconds) + 40;
   try {
-    p.addEffect("resistance", secs, { amplifier: 1, showParticles: false });
+    if ((c.resistanceAmp ?? -1) >= 0) p.addEffect("resistance", secs, { amplifier: c.resistanceAmp, showParticles: false });
     p.addEffect("speed", secs, { amplifier: 0, showParticles: false });
   } catch {}
+  applyCosmicHearts(p, secs);
+}
+
+/** V2.8: 30 hearts (Health Boost), filled up once the new maximum exists. */
+function applyCosmicHearts(p, ticks) {
+  const amp = L.cosmicHealthBoostAmp(E.cosmic.hearts ?? 30);
+  if (amp < 0) return;
+  try {
+    p.addEffect("health_boost", ticks, { amplifier: amp, showParticles: false });
+  } catch {}
+  const fill = () => {
+    if (!isValid(p) || !cur || cur.special !== p.id || !cur.cosmicPowered) return;
+    try {
+      p.getComponent("minecraft:health")?.resetToMaxValue();
+    } catch {}
+  };
+  fill();
+  system.runTimeout(fill, 1);
+  system.runTimeout(fill, 3);
+}
+
+/**
+ * V2.8: take the 30 hearts away again - the player keeps the same FRACTION
+ * of their health (a nearly dead Cosmic player is not fully healed by the
+ * transformation ending).
+ */
+function dropCosmicHearts(p) {
+  let hp = 0;
+  let max = 0;
+  try {
+    const h = p.getComponent("minecraft:health");
+    hp = h?.currentValue ?? 0;
+    max = h?.effectiveMax ?? 0;
+  } catch {}
+  removeEffects(p, ["health_boost"]);
+  if (!(max > 20) || !(hp > 0)) return;
+  const v = L.cosmicHealthAfter(hp, max, 20);
+  const set = () => {
+    try {
+      if (isValid(p)) p.getComponent("minecraft:health")?.setCurrentValue(v);
+    } catch {}
+  };
+  set();
+  system.run(set);
 }
 
 function cosmicPlayer(ev) {
@@ -1428,6 +1472,7 @@ function finishCosmic(ev, completed) {
   const p = cosmicPlayer(ev);
   if (!p) return;
   stripEventItems(p);
+  dropCosmicHearts(p);
   removeEffects(p, COSMIC_EFFECTS);
   if (session(p).arenaId === ev.arenaId) restoreSnapshot(p, ev.data.snap);
   ev.data.snap = undefined;
@@ -1440,12 +1485,22 @@ function finishCosmic(ev, completed) {
   }
 }
 
+/** @returns {any} the projectile, or undefined if it could not be spawned (V2.8: never throws). */
 function throwOrb(p, kind, speed) {
-  const v = p.getViewDirection();
-  const head = p.getHeadLocation();
-  const at = { x: head.x + v.x * 1.2, y: head.y + v.y * 1.2, z: head.z + v.z * 1.2 };
-  const e = dim().spawnEntity("minecraft:snowball", at);
-  e.addTag(EVENT_TAG);
+  let e;
+  let v;
+  let at;
+  try {
+    v = p.getViewDirection();
+    const head = p.getHeadLocation();
+    at = { x: head.x + v.x * 1.2, y: head.y + v.y * 1.2, z: head.z + v.z * 1.2 };
+    e = dim().spawnEntity("minecraft:snowball", at);
+  } catch {
+    return undefined;
+  }
+  try {
+    e.addTag(EVENT_TAG);
+  } catch {}
   const pc = e.getComponent("minecraft:projectile");
   if (pc) {
     pc.owner = p;
@@ -1462,7 +1517,7 @@ function massSinkBlast(ev, owner, loc) {
   particle("minecraft:huge_explosion_emitter", loc);
   playAt("random.explode", loc, 2, 0.6);
   for (const q of arenaPlayers(ev)) {
-    if (q.id === owner?.id) continue;
+    if (q.id === owner?.id || !L.cosmicTargetable(session(q), ev.arenaId, now())) continue;
     const d = Math.hypot(q.location.x - loc.x, q.location.y + 0.9 - loc.y, q.location.z - loc.z);
     if (d > c.radius) continue;
     try {
@@ -1543,9 +1598,17 @@ const cosmic = {
         particle("minecraft:portal_reverse_particle", { x: base.x, y: base.y + 2.2, z: base.z });
       }
       if (ev.data.counterUntil > t && t % 2 === 0) for (const q of L.ring(p.location, 1.4, 10, 1, t / 3)) particle("minecraft:totem_particle", q);
+      // V2.8: the God Counter window closing is visible + audible.
+      if (ev.data.counterUntil && ev.data.counterUntil <= t && !ev.data.counterClosed) {
+        ev.data.counterClosed = true;
+        playAt("beacon.deactivate", p.location, 1.5, 1.4);
+        actionbar(p, `§bGod Counter §7closed - ready again in ${Math.ceil((ev.data.cd.counter - t) / 20)}s`);
+      }
       if ((ev.data.powerEnd - t) % 20 < 2) {
         const cd = (n) => (n > t ? `§c${Math.ceil((n - t) / 20)}s` : "§aready");
-        actionbar(p, `§d§lCOSMIC §r§f${Math.ceil((ev.data.powerEnd - t) / 20)}s §8| §5Sink ${cd(ev.data.cd.sink)} §8| §bCounter ${cd(ev.data.cd.counter)}`);
+        const counter = ev.data.counterUntil > t ? "§b§lACTIVE" : cd(ev.data.cd.counter);
+        const orbital = ev.data.orbitalUsed ? "§8used" : "§aready";
+        actionbar(p, `§d§lCOSMIC §r§f${Math.ceil((ev.data.powerEnd - t) / 20)}s §8| §5Sink ${cd(ev.data.cd.sink)} §8| §dOrbital ${orbital} §8| §bCounter ${counter}`);
       }
       if (t >= ev.data.powerEnd) {
         finishCosmic(ev, true);
@@ -1588,7 +1651,7 @@ const cosmic = {
         drawBlackHole({ x: h.center.x, y: h.center.y + 0.6, z: h.center.z }, t - (h.t0 ?? t), E.cosmic.supernova.holeTicks);
         const S = E.cosmic.supernova;
         for (const q of arenaPlayers(ev)) {
-          if (q.id === h.owner || !L.insideBox(q.location, ev.bounds)) continue;
+          if (q.id === h.owner || !L.insideBox(q.location, ev.bounds) || !L.cosmicTargetable(session(q), ev.arenaId, t)) continue;
           const pull = L.blackHolePull(q.location, h.center, S.radius, S.pull);
           if (!pull) continue;
           try {
@@ -1639,40 +1702,35 @@ const cosmic = {
     const c = E.cosmic;
     if (label === COSMIC.sink) {
       if (ev.data.cd.sink > t) return actionbar(p, `§5Mass Sink §7recharging: ${Math.ceil((ev.data.cd.sink - t) / 20)}s`);
+      if (!throwOrb(p, "sink", 1.8)) return actionbar(p, "§5Mass Sink §7fizzled - try again."); // no cooldown spent
       ev.data.cd.sink = t + c.massSink.cooldownTicks;
-      throwOrb(p, "sink", 1.8);
       playAt("mob.blaze.shoot", p.location, 1.5, 0.5);
+      for (const q of L.ring(p.location, 0.8, 8, 1.2, t / 2)) cparticle("minecraft:colored_flame_particle", q, C_PURPLE);
     } else if (label === COSMIC.orbital) {
+      if (ev.data.orbitalUsed) return;
       let target;
       try {
         target = p
           .getEntitiesFromViewDirection({ maxDistance: c.orbital.range })
           .map((h) => h.entity)
-          .find((e) => e instanceof Player && e.id !== p.id && session(e).arenaId === ev.arenaId);
+          .find((e) => e instanceof Player && e.id !== p.id && L.cosmicTargetable(session(e), ev.arenaId, t));
       } catch {}
-      if (!target) return actionbar(p, "§dOrbital Sword §7needs a player in your sights.");
-      const loc = target.location;
-      for (let y = 18; y >= 0; y -= 0.75) particle("minecraft:endrod", { x: loc.x, y: loc.y + y, z: loc.z });
-      particle("minecraft:sonic_explosion", { x: loc.x, y: loc.y + 1, z: loc.z });
-      playAt("item.trident.thunder", loc, 3, 1.2);
-      try {
-        target.applyDamage(c.orbital.damage, { cause: EntityDamageCause.magic, damagingEntity: p });
-      } catch {}
-      system.run(() => {
-        try {
-          target.applyKnockback({ x: 0, z: 0 }, c.orbital.lift);
-        } catch {}
-      });
-      removeByName(p, COSMIC.orbital);
-      msg(p, `§dThe Orbital Sword struck §f${target.name}§d.`);
+      if (!target) return actionbar(p, "§dOrbital Sword §7needs an unprotected player in your sights.");
+      ev.data.orbitalUsed = true;
+      convertOrbital(p);
+      orbitalStrike(ev, p, target);
     } else if (label === COSMIC.counter) {
+      if (ev.data.counterUntil > t) return actionbar(p, "§bGod Counter §7is already active.");
       if (ev.data.cd.counter > t) return actionbar(p, `§bGod Counter §7recharging: ${Math.ceil((ev.data.cd.counter - t) / 20)}s`);
-      ev.data.counterUntil = t + c.counter.windowTicks;
-      ev.data.cd.counter = t + c.counter.cooldownTicks;
+      const ct = L.counterTimes(t, c.counter);
+      ev.data.counterUntil = ct.until;
+      ev.data.cd.counter = ct.ready;
+      ev.data.counterClosed = false;
       playAt("beacon.activate", p.location, 2, 1.6);
-      actionbar(p, "§b§lGOD COUNTER §r§7active for 3s");
+      for (const q of L.ring(p.location, 1.6, 16, 1, 0)) particle("minecraft:totem_particle", q);
+      actionbar(p, `§b§lGOD COUNTER §r§7active for ${c.counter.windowTicks / 20}s`);
     } else if (label === COSMIC.nova) {
-      throwOrb(p, "nova", 1.6);
+      if (!throwOrb(p, "nova", 1.6)) return actionbar(p, "§5Supernova §7fizzled - try again.");
       playAt("mob.wither.shoot", p.location, 2, 0.4);
       shout(ev, `§5${p.name} §7unleashed §5§lSUPERNOVA§r§7!`);
       ev.data.phase = "nova";
@@ -1688,7 +1746,7 @@ const cosmic = {
     if (info.kind === "sink") {
       massSinkBlast(ev, owner, loc);
     } else if (info.kind === "nova") {
-      if (hit instanceof Player && hit.id !== info.owner && session(hit).arenaId === ev.arenaId) {
+      if (hit instanceof Player && hit.id !== info.owner && L.cosmicTargetable(session(hit), ev.arenaId, now())) {
         particle("minecraft:huge_explosion_emitter", hit.location);
         shout(ev, `§5SUPERNOVA §7erased §f${hit.name}§7!`);
         eliminate(ev, hit, undefined, owner);
@@ -1701,18 +1759,7 @@ const cosmic = {
   },
   exit(ev, id, reason) {
     if (id !== ev.special) return;
-    const p = playerById(id);
-    if (p) {
-      unfreeze(p);
-      setFrozenRecord(undefined);
-    }
-    if (ev.cosmicPowered || ev.data.phase === "cutscene") {
-      ev.cosmicPowered = false;
-      ev.data.snap = undefined; // died / left: their arena life is over anyway
-      if (p) removeEffects(p, COSMIC_EFFECTS);
-      if (reason !== "death") shout(ev, `§7The Cosmic player left.`);
-      if (!ev.data.hole) endEvent("special-left");
-    }
+    dropCosmic(ev, playerById(id), reason);
   },
   end(ev) {
     const p = cosmicPlayer(ev);
@@ -1731,12 +1778,99 @@ const cosmic = {
   },
 };
 
-function removeByName(p, label) {
+/**
+ * V2.8: the Cosmic player's transformation is over early (death, leaving,
+ * /spawn, a kit switch, any inventory reset). Idempotent. Gives control
+ * back, takes the 30 hearts / effects / event gear away and ends the event
+ * (a black hole already open keeps running out). Their old kit snapshot is
+ * dropped: their arena life is over (a death / leave) or they just picked a
+ * new kit (a switch) - restoring it would overwrite the new one.
+ */
+function dropCosmic(ev, p, reason) {
+  if (p) {
+    unfreeze(p);
+    setFrozenRecord(undefined);
+  }
+  if (!(ev.cosmicPowered || ev.data.phase === "cutscene")) return;
+  ev.cosmicPowered = false;
+  ev.data.snap = undefined;
+  ev.data.counterUntil = 0;
+  ev.data.phase = ev.data.hole ? "nova" : "done";
+  if (p && isValid(p)) {
+    stripEventItems(p);
+    if (reason !== "death") dropCosmicHearts(p);
+    removeEffects(p, COSMIC_EFFECTS);
+    setTagLine(p.id, undefined);
+    try {
+      updateNameTag(p);
+    } catch {}
+  }
+  if (reason !== "death") shout(ev, "§7The Cosmic player left.");
+  if (!ev.data.hole && cur === ev) endEvent("special-left");
+}
+
+// V2.8: any inventory reset of the transformed player (kit switch, /spawn,
+// lobby) ends the transformation first - before the new kit goes on, so the
+// 30 hearts / Cosmic effects never leak into it and are never stripped from it.
+onBeforeInventoryReset((player) => {
+  const ev = cur;
+  if (!ev || ev.kind !== "cosmic" || !player || player.id !== ev.special) return;
+  if (!(ev.cosmicPowered || ev.data.phase === "cutscene")) return;
+  dropCosmic(ev, player, "reset");
+});
+
+/** V2.8: the Orbital Sword stays a (normal) sword after its one strike. */
+function convertOrbital(p) {
   try {
     const inv = p.getComponent("minecraft:inventory")?.container;
     if (!inv) return;
-    for (let i = 0; i < inv.size; i++) if (inv.getItem(i)?.nameTag === label) inv.setItem(i, undefined);
+    for (let i = 0; i < inv.size; i++)
+      if (inv.getItem(i)?.nameTag === COSMIC.orbital) {
+        inv.setItem(i, eventItem("minecraft:netherite_sword", 1, COSMIC.blade, ["§7The orbit is spent.", "§7Still a fine blade."], E.cosmic.gear?.swordEnchants));
+        return;
+      }
   } catch {}
+}
+
+/**
+ * V2.8 Orbital Sword animation: the target is warned, the blade visibly
+ * falls for fallTicks, then strikes where the target was locked. Moving more
+ * than hitRadius blocks away in that time dodges it (counterplay).
+ */
+function orbitalStrike(ev, owner, target) {
+  const c = E.cosmic.orbital;
+  const locked = { x: target.location.x, y: target.location.y, z: target.location.z };
+  const fall = Math.max(1, c.fallTicks ?? 8);
+  const radius = c.hitRadius ?? 2.5;
+  playAt("item.trident.thunder", locked, 2, 1.6);
+  msg(target, "§d§lLOOK UP! §7An Orbital Sword is falling on you - move!");
+  sound(target, "note.bell", 1, 0.6);
+  for (let t = 0; t <= fall; t += 2)
+    system.runTimeout(() => {
+      if (cur !== ev) return;
+      const y = L.orbitalBladeY(t, fall);
+      for (let k = 0; k < 4; k++) particle("minecraft:endrod", { x: locked.x, y: locked.y + y + k * 0.6, z: locked.z });
+      for (const q of L.ring(locked, radius, 12, 0.1, t / 3)) cparticle("minecraft:colored_flame_particle", q, C_PURPLE);
+    }, t);
+  system.runTimeout(() => {
+    if (cur !== ev) return;
+    particle("minecraft:sonic_explosion", { x: locked.x, y: locked.y + 1, z: locked.z });
+    for (let y = 0; y < 6; y += 0.75) particle("minecraft:endrod", { x: locked.x, y: locked.y + y, z: locked.z });
+    playAt("item.trident.thunder", locked, 3, 1.2);
+    if (!isValid(target) || !L.cosmicTargetable(session(target), ev.arenaId, now()) || !L.orbitalHits(locked, target.location, radius)) {
+      if (isValid(owner)) msg(owner, `§dThe Orbital Sword missed §f${target.name}§d.`);
+      return;
+    }
+    try {
+      target.applyDamage(c.damage, isValid(owner) ? { cause: EntityDamageCause.magic, damagingEntity: owner } : { cause: EntityDamageCause.magic });
+    } catch {}
+    system.run(() => {
+      try {
+        target.applyKnockback({ x: 0, z: 0 }, c.lift);
+      } catch {}
+    });
+    if (isValid(owner)) msg(owner, `§dThe Orbital Sword struck §f${target.name}§d.`);
+  }, fall);
 }
 
 // -----------------------------------------------------------------------------

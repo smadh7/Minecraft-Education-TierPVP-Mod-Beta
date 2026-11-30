@@ -244,7 +244,9 @@ export function resolveKill(st, victimId, killerId, cfg) {
   if (st.kind === "og_netherite") return { unrated: true, note: "§5OG NETHERITE" };
   if (st.kind === "cosmic") {
     // The cosmic player never earns normal kill Elo during the event.
-    if (killerId && killerId === st.special) return { unrated: true, noRefill: true, note: "§dCOSMIC (no Elo)" };
+    // V2.8: no refill only WHILE transformed (the Cosmic kit is not a kit);
+    // after the transformation ends (black hole still open) their own kit refills normally.
+    if (killerId && killerId === st.special) return { unrated: true, noRefill: !!st.cosmicPowered, note: "§dCOSMIC (no Elo)" };
     if (victimId === st.special && st.cosmicPowered) {
       const c = cfg.cosmic;
       if (st.rewarded?.cosmicDeath) return { unrated: true, note: "§dCOSMIC" };
@@ -328,7 +330,65 @@ export function ring(center, radius, n, dy = 0, phase = 0) {
   return out;
 }
 
-/** Cosmic armour colour: deep violet with a teal-ish glint (original design). */
+// -----------------------------------------------------------------------------
+//  V2.8 Cosmic Garou rework (pure, unit tested)
+// -----------------------------------------------------------------------------
+/**
+ * Health Boost amplifier for `hearts` total hearts (every level adds 2
+ * hearts on top of the normal 10). -1 = no effect needed.
+ * @param {number} hearts
+ */
+export function cosmicHealthBoostAmp(hearts) {
+  const extra = Math.ceil((Math.max(10, hearts) - 10) / 2);
+  return extra - 1;
+}
+
+/**
+ * Health after the transformation ends: the same FRACTION of the bar the
+ * player had (60/60 -> 20/20, 15/60 -> 5/20), never 0, never above max.
+ * @param {number} current  @param {number} boostedMax  @param {number} normalMax
+ */
+export function cosmicHealthAfter(current, boostedMax, normalMax = 20) {
+  if (!(boostedMax > 0) || !(current > 0)) return 1;
+  return Math.max(1, Math.min(normalMax, Math.round((current / boostedMax) * normalMax)));
+}
+
+/**
+ * God Counter: the window opens now; the cooldown starts when it CLOSES.
+ * @param {number} t @param {{windowTicks:number, cooldownTicks:number}} c
+ */
+export function counterTimes(t, c) {
+  return { until: t + c.windowTicks, ready: t + c.windowTicks + c.cooldownTicks };
+}
+
+/**
+ * May a Cosmic ability (Mass Sink, Orbital Sword, Supernova, black hole)
+ * touch this player? Only FFA players of that arena who are not spawn
+ * protected (V2.8 protection holds even against event abilities).
+ * @param {{mode?:string, arenaId?:string, protectedUntil?:number, spectator?:boolean}} s
+ * @param {string} arenaId @param {number} tick
+ */
+export function cosmicTargetable(s, arenaId, tick) {
+  if (!s || s.mode !== "ffa" || s.arenaId !== arenaId || s.spectator) return false;
+  return !((s.protectedUntil ?? 0) > tick);
+}
+
+/**
+ * Orbital Sword: does the blade, locked onto `locked`, still hit a target now at `now`?
+ * @param {{x:number,z:number}} locked @param {{x:number,z:number}} at @param {number} radius
+ */
+export function orbitalHits(locked, at, radius) {
+  return Math.hypot(at.x - locked.x, at.z - locked.z) <= radius;
+}
+
+/** Height of the falling Orbital blade tip at tick `t` of `fall` (18 -> 0). */
+export function orbitalBladeY(t, fall, top = 18) {
+  if (fall <= 0) return 0;
+  const k = Math.min(1, Math.max(0, t / fall));
+  return top * (1 - k * k);
+}
+
+/** @deprecated V2.8: the Cosmic gear is netherite now (kept for old imports). */
 export const COSMIC_COLORS = {
   helmet: { red: 0.1, green: 0.05, blue: 0.3 },
   chest: { red: 0.25, green: 0.05, blue: 0.45 },
