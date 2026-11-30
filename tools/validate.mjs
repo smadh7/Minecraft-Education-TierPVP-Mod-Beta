@@ -43,7 +43,7 @@ for (const p of packs) {
 }
 
 // ---- kits ---------------------------------------------------------------------
-if (KITS.length !== 25) err(`expected 25 normal kits (20 + 5 from V2.7), found ${KITS.length}`);
+if (KITS.length !== 26) err(`expected 26 normal kits (20 + 5 from V2.7 + Cart PvP from V2.8), found ${KITS.length}`);
 const kitIds = new Set();
 for (const k of ALL_KITS) {
   if (kitIds.has(k.id)) err(`duplicate kit id ${k.id}`);

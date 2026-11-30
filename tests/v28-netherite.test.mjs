@@ -74,7 +74,7 @@ test("OG NETHERITE kit = NethOP exactly as in V2.7.1; event-only (not listed / r
   assert.equal(K.NETHOP_OG.name, "OG NETHERITE");
   for (const a of Object.values(K.NETHOP_OG.armor)) assert.equal(a.ench, undefined, "plain netherite (V2.1 rule)");
   assert.ok(!K.KIT_IDS.includes("nethop_og"), "not in the kit menus / ratings / leaderboards");
-  assert.equal(K.KIT_IDS.length, 27, "25 normal kits + Trapper + Animal, unchanged");
+  assert.equal(K.KIT_IDS.length, 28, "26 normal kits (V2.8 adds Cart PvP) + Trapper + Animal");
   assert.equal(K.getKit("nethop_og"), undefined, "admin set-Elo, imports and duel queues reject the id");
   assert.equal(K.fightKit("nethop_og"), K.NETHOP_OG, "only kit application resolves it");
   assert.equal(K.fightKit("nethop"), K.getKit("nethop"));

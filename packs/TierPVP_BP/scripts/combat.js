@@ -185,7 +185,7 @@ function beforeHurt(ev) {
     // V2.6 Animals: you can't hurt your own pet (a hurt hostile mob turns on
     // whoever hit it - that was the owner).
     const hitter = ev.damageSource.damagingEntity;
-    if (victim.typeId === "minecraft:end_crystal") {
+    if (victim.typeId === "minecraft:end_crystal" || victim.typeId === "minecraft:tnt_minecart") {
       onCrystalHurt(victim, ev.damageSource);
       return;
     }

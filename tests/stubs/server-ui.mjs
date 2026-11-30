@@ -23,6 +23,10 @@ class Form {
     return this;
   }
   show() {
+    // V2.8: tests may script answers (globalThis.__formAnswers = [0, 2, ...]) and inspect the forms shown.
+    (globalThis.__forms ??= []).push(this);
+    const q = globalThis.__formAnswers;
+    if (Array.isArray(q) && q.length) return Promise.resolve({ canceled: false, selection: q.shift() });
     return Promise.resolve({ canceled: true, cancelationReason: FormCancelationReason.UserClosed });
   }
 }

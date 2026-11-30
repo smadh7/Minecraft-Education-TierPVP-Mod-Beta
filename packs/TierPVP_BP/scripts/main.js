@@ -48,6 +48,7 @@ import "./perks.js";
 import "./fx.js";
 // V2.8: BUILD / DEV roles (build mode loop).
 import "./roles.js";
+import "./cartpvp.js"; // V2.8 Cart PvP cart cleanup
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));

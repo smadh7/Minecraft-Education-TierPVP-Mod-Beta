@@ -10,6 +10,9 @@
 //   * crystal -> the player who last hit it (sword, bow, another crystal's
 //     blast inherits that crystal's owner), else the player who placed it;
 //   * anchor  -> the player who detonated an anchor nearby a moment ago.
+//  V2.8 CART PVP: a TNT minecart blast is credited the same way as a crystal:
+//  whoever lit it (hit it / shot it - a Flame arrow) beats whoever placed it
+//  on the rail. The same ledger tracks both entity types.
 //  Stable APIs only. The pure rules below are unit tested; whether the engine
 //  really reports the crystal as damagingEntity is an in-game check.
 // =============================================================================
@@ -111,6 +114,10 @@ export function pruneLedger(L, tick) {
 // ---- engine wiring --------------------------------------------------------------
 const ledger = createLedger();
 const CRYSTAL = "minecraft:end_crystal";
+/** V2.8 CART PVP. */
+export const TNT_CART = "minecraft:tnt_minecart";
+const BLAST_ENTITIES = new Set([CRYSTAL, TNT_CART]);
+const RAILS = new Set(["minecraft:rail", "minecraft:golden_rail", "minecraft:activator_rail", "minecraft:detector_rail"]);
 const now = () => system.currentTick;
 
 /**
@@ -129,7 +136,7 @@ export function blastOwnerId(source, victimLoc) {
     } catch {
       return undefined;
     }
-    return typeId === CRYSTAL ? crystalCredit(ledger, id) : undefined;
+    return BLAST_ENTITIES.has(typeId) ? crystalCredit(ledger, id) : undefined;
   }
   if (String(source?.cause) === "blockExplosion") return anchorCredit(ledger, victimLoc, now());
   return undefined;
@@ -140,7 +147,12 @@ export function onCrystalHurt(crystal, source) {
   try {
     const by = source?.damagingEntity;
     if (by instanceof Player) noteCrystalHit(ledger, crystal.id, by.id, now());
-    else if (by?.typeId === CRYSTAL) noteCrystalHit(ledger, crystal.id, crystalCredit(ledger, by.id), now()); // chain reaction
+    else if (BLAST_ENTITIES.has(by?.typeId)) noteCrystalHit(ledger, crystal.id, crystalCredit(ledger, by.id), now()); // chain reaction
+    else {
+      // V2.8: a Flame arrow / any projectile: its shooter lit it.
+      const owner = by?.getComponent?.("minecraft:projectile")?.owner;
+      if (owner instanceof Player) noteCrystalHit(ledger, crystal.id, owner.id, now());
+    }
   } catch {}
 }
 
@@ -156,6 +168,8 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
   const b = ev.block.location;
   if (item === CRYSTAL && (blockId === "minecraft:obsidian" || blockId === "minecraft:bedrock")) {
     notePlacement(ledger, ev.player.id, { x: b.x + 0.5, y: b.y + 1, z: b.z + 0.5 }, now());
+  } else if (item === TNT_CART && RAILS.has(blockId)) {
+    notePlacement(ledger, ev.player.id, { x: b.x + 0.5, y: b.y + 0.3, z: b.z + 0.5 }, now()); // V2.8 cart on its rail
   } else if (blockId === "minecraft:respawn_anchor" && item !== "minecraft:glowstone") {
     let charge = 0;
     try {
@@ -167,20 +181,20 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
 
 world.afterEvents.entitySpawn.subscribe((ev) => {
   try {
-    if (ev.entity.typeId === CRYSTAL) adoptCrystal(ledger, ev.entity.id, ev.entity.location, now());
+    if (BLAST_ENTITIES.has(ev.entity.typeId)) adoptCrystal(ledger, ev.entity.id, ev.entity.location, now());
   } catch {}
 });
 
 // Backup for the hit (the hurt before-event is the main path).
 world.afterEvents.entityHitEntity.subscribe((ev) => {
   try {
-    if (ev.hitEntity?.typeId === CRYSTAL && ev.damagingEntity instanceof Player) noteCrystalHit(ledger, ev.hitEntity.id, ev.damagingEntity.id, now());
+    if (BLAST_ENTITIES.has(ev.hitEntity?.typeId) && ev.damagingEntity instanceof Player) noteCrystalHit(ledger, ev.hitEntity.id, ev.damagingEntity.id, now());
   } catch {}
 });
 world.afterEvents.projectileHitEntity.subscribe((ev) => {
   try {
     const hit = ev.getEntityHit()?.entity;
-    if (hit?.typeId === CRYSTAL && ev.source instanceof Player) noteCrystalHit(ledger, hit.id, ev.source.id, now());
+    if (BLAST_ENTITIES.has(hit?.typeId) && ev.source instanceof Player) noteCrystalHit(ledger, hit.id, ev.source.id, now());
   } catch {}
 });
 

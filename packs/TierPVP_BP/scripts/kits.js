@@ -107,7 +107,7 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {{id:string,amp:number,dur:number}[]} [effects]
  * @property {string} [perk]   V2.7: passive perk id (kitperks.js)
  * @property {string} [since]  V2.7: version the kit was added in (menus show NEW)
- * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean, event?:boolean}} rules
+ * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean, event?:boolean, cart?:boolean}} rules
  */
 
 /** Elytra handed out by the Mace kit (V2.4: full durability; the variant decides how it wears - see loadout.js / kitrules.js). */
@@ -831,6 +831,45 @@ export const KITS = [
     effects: [SAT],
     rules: { ffa: true, preferMap: "forest" },
   },
+  // ============================== V2.8 kits ================================
+  {
+    // V2.8 CART PVP (community "cart PvP"): lay a rail, drop a TNT minecart on
+    // it and set it off - a Flame arrow, an activator rail + redstone torch,
+    // or just ram it. Kill credit goes to whoever lit / placed the cart
+    // (blastcredit.js); leftover carts are swept (cartpvp.js). FFA blasts only
+    // break player-placed blocks; duel arenas are rebuilt after every match.
+    id: "cart",
+    name: "Cart PvP",
+    icon: "textures/items/minecart_tnt",
+    category: "practice",
+    role: "Rail Demolitionist",
+    since: "2.8.0",
+    desc: "TNT minecarts, rails and a Flame bow. Lay track, drop a cart and light it under your enemy. Blast Protection keeps you in the fight.",
+    armor: { ...armor("diamond", { blast_protection: 3, unbreaking: 3 }), legs: { id: "minecraft:diamond_leggings", ench: { protection: 2, unbreaking: 3 } } },
+    items: [
+      it(0, "diamond_sword", 1, { sharpness: 1, unbreaking: 3 }),
+      it(1, "bow", 1, { flame: 1, unbreaking: 3 }),
+      it(2, "tnt_minecart", 8),
+      it(3, "rail", 64),
+      it(4, "activator_rail", 16),
+      it(5, "redstone_torch", 16),
+      it(6, "golden_apple", 6),
+      it(7, "cobblestone", 64),
+      it(8, "wind_charge", 8),
+      it(9, "arrow", 64),
+      it(10, "tnt_minecart", 8),
+      it(11, "golden_rail", 16),
+      it(12, "ender_pearl", 4),
+      it(13, "water_bucket"),
+      it(14, "diamond_pickaxe", 1, { efficiency: 3, unbreaking: 3 }),
+      it(15, "cooked_beef", 32),
+      pot(16, POTION.FIRE_RES_LONG, false),
+      pot(17, POTION.REGEN, false),
+      it(18, "cobblestone", 64),
+    ],
+    effects: [SAT],
+    rules: { ffa: true, build: true, water: true, cart: true, preferMap: "citadel" },
+  },
 ];
 
 // =============================================================================
@@ -1002,6 +1041,23 @@ export const KIT_IDS = ALL_KITS.map((k) => k.id);
 /** V2.7: the kits added in V2.7 (Assassin, Paladin, Berserker, Tidecaller, Ranger). */
 export const V27_KIT_IDS = ALL_KITS.filter((k) => k.since === "2.7.0").map((k) => k.id);
 export const FFA_KITS = ALL_KITS.filter((k) => k.rules.ffa !== false);
+
+/**
+ * V2.8 kit menu groups. MAIN KITS = the MCTiers gamemodes (the ranked tier
+ * ladder); EXTRA KITS = every other kit (practice styles, V2.7 role kits,
+ * V2.8 kits, Trapper, Animal). Ids, ratings and saved data are unchanged.
+ * @param {Kit} k
+ * @returns {"main"|"extra"}
+ */
+export function kitGroup(k) {
+  return k.category === "tier" ? "main" : "extra";
+}
+export const KIT_GROUPS = {
+  main: { label: "§6§lMain Kits", sub: "§8MCTiers gamemodes (tier ladder)", icon: "textures/items/diamond_sword" },
+  extra: { label: "§2§lExtra Kits", sub: "§8Practice, role kits, Trapper, Animal...", icon: "textures/items/blaze_rod" },
+};
+/** V2.8: the kits added in V2.8. */
+export const V28_KIT_IDS = ALL_KITS.filter((k) => k.since === "2.8.0").map((k) => k.id);
 
 /** Which kit-menu page a kit belongs to. */
 export function kitPage(k) {

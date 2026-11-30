@@ -236,6 +236,9 @@ export const CONFIG = {
     elytraSeconds: 20,
     /** Spawn eggs given by Animal kits, and the max of your mobs alive at once. */
     animalEggs: 2,
+    /** V2.8 Cart PvP: unused TNT minecarts are removed after this (ticks), or when no player of that arena is within cartNearby blocks. */
+    cartTtlTicks: 20 * 60,
+    cartNearby: 24,
     animalMaxAlive: 3,
     /** Trapper: deepest a Trapper may dig below the arena floor surface (0 = floor surface only). */
     trapperDigDepth: 1,

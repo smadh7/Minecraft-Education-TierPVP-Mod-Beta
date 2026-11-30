@@ -6,7 +6,7 @@ import { vowsMenu } from "./vows.js";
 import { world } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
-import { KITS, FFA_KITS, getKit, ANIMALS, SPECIAL_KITS, kitPreview, kitPage } from "./kits.js";
+import { KITS, FFA_KITS, getKit, ANIMALS, SPECIAL_KITS, kitPreview, kitPage, kitGroup, KIT_GROUPS } from "./kits.js";
 import { PERKS } from "./kitperks.js";
 import { recentText, totalMilestones } from "./streaklogic.js";
 import { toggleAfk } from "./afk.js";
@@ -117,7 +117,7 @@ export async function pickAnimal(player) {
 async function kitDetail(player, k) {
   const form = new MessageFormData()
     .title(`§l${k.name}`)
-    .body(`§e${k.role ?? ""}\n§7${k.desc}${k.perk && PERKS[k.perk] ? `\n\n§2Perk: §a${PERKS[k.perk].name} §7- ${PERKS[k.perk].desc}` : ""}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}`)
+    .body(`§e${k.role ?? ""}\n§7${k.desc}${k.perk && PERKS[k.perk] ? `\n\n§2Perk: §a${PERKS[k.perk].name} §7- ${PERKS[k.perk].desc}` : ""}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}${k.rules.cart ? "\n\n§6How to cart: §7place a rail, put a TNT minecart on it, then light it - shoot it with the Flame bow, roll it over a powered activator rail (redstone torch next to it) or hit it. The blast is credited to you. Unused carts are cleared after a minute." : ""}`)
     .button1(`§aPick ${k.name}`)
     .button2("§8« Back");
   const r = await showForm(player, form);
@@ -125,29 +125,56 @@ async function kitDetail(player, k) {
 }
 
 /**
- * Kit picker with pages: Normal kits (20), then the Animal Kits and Trapper
- * pages (shown when `kits` contains them).
+ * V2.8 kit picker: first MAIN KITS (MCTiers gamemodes) or EXTRA KITS (every
+ * other kit), then the kits of that group. A list with only one group skips
+ * the first step. Inside Extra Kits: the normal kits, then the Animal Kits and
+ * Trapper pages. Back on the kit list returns to the group choice.
  * @returns {Promise<string|undefined>} kit id
  */
 export async function pickKit(player, titleText, kits = KITS, extra = (k) => "") {
+  const groups = ["main", "extra"].filter((g) => kits.some((k) => kitGroup(k) === g));
+  for (;;) {
+    let group = groups[0];
+    if (groups.length > 1) {
+      const gf = new ActionFormData().title(titleText).body("§7Which kits?\n§6Main Kits§7 = the MCTiers gamemodes of the tier ladder.\n§2Extra Kits§7 = practice styles, role kits, Cart PvP, Trapper and Animal kits.");
+      for (const g of groups) {
+        const n = kits.filter((k) => kitGroup(k) === g).length;
+        gf.button(`${KIT_GROUPS[g].label} §8(${n})\n${KIT_GROUPS[g].sub}`, KIT_GROUPS[g].icon);
+      }
+      const gr = await showForm(player, gf);
+      if (!gr || gr.canceled || gr.selection === undefined || gr.selection >= groups.length) return undefined;
+      group = groups[gr.selection];
+    }
+    const picked = await pickKitIn(player, titleText, kits.filter((k) => kitGroup(k) === group), extra, groups.length > 1);
+    if (picked === BACK) continue;
+    return picked;
+  }
+}
+
+const BACK = "\u0000back";
+
+async function pickKitIn(player, titleText, kits, extra, withBack) {
   const normal = kits.filter((k) => kitPage(k) === "normal");
   const pages = kits.filter((k) => kitPage(k) !== "normal");
   for (;;) {
-    const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode. §2NEW§7 = V2.7 kit with a passive perk." + (pages.length ? " §7Special kits are at the bottom." : ""));
-    for (const k of normal) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${k.since === "2.7.0" ? " §2NEW" : ""}${k.role ? ` §8- ${k.role}` : ""}${extra(k)}\n§8${(k.perk && PERKS[k.perk] ? `Perk: ${PERKS[k.perk].name} · ${kitPreview(k)}` : kitPreview(k)).slice(0, 44)}`, k.icon);
+    const form = new ActionFormData().title(titleText).body("§7Choose a kit. §6Gold§7 = MCTiers gamemode. §2NEW§7 = kit added in V2.7 / V2.8." + (pages.length ? " §7Special kits are at the bottom." : ""));
+    for (const k of normal) form.button(`${k.category === "tier" ? "§6" : "§0"}${k.name}${k.since === "2.7.0" || k.since === "2.8.0" ? " §2NEW" : ""}${k.role ? ` §8- ${k.role}` : ""}${extra(k)}\n§8${(k.perk && PERKS[k.perk] ? `Perk: ${PERKS[k.perk].name} · ${kitPreview(k)}` : kitPreview(k)).slice(0, 44)}`, k.icon);
     for (const k of pages) {
       const info = PAGE_INFO[kitPage(k)];
       form.button(`${info.label}${extra(k)}\n${info.sub}`, info.icon);
     }
+    if (withBack) form.button("§8« Back", "textures/ui/arrowLeft");
     const res = await showForm(player, form);
     if (!res || res.canceled || res.selection === undefined) return undefined;
+    if (withBack && res.selection === normal.length + pages.length) return BACK;
     if (res.selection < normal.length) {
       const k = normal[res.selection];
       // V2.4: the Mace kit asks for its variant (saved; Back = choose again).
       // V2.4.1: the Spear kit too (same picker, its own saved choice).
       if (hasVariants(k) && !(await pickKitVariant(player, k.id))) continue;
       // V2.7: kits with a perk show what the perk does first (Back = choose again).
-      if (k.perk && !(await kitDetail(player, k))) continue;
+      // V2.8: so do the V2.8 kits (Cart PvP explains how carts are lit).
+      if ((k.perk || k.since === "2.8.0") && !(await kitDetail(player, k))) continue;
       return k.id;
     }
     const k = pages[res.selection - normal.length];
