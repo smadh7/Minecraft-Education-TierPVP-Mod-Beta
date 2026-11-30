@@ -19,6 +19,7 @@ import { tierOf } from "./tiers.js";
 import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
 import { celebrate } from "./fx.js";
+import { protectSession } from "./spawnprot.js";
 
 const D = CONFIG.duels;
 
@@ -255,6 +256,10 @@ export async function startDuel(a, b, kitId, mapId, source) {
     s.arenaId = arena.id;
     s.kitId = kitId;
     s.lastAttacker = undefined;
+    // V2.8: spawn protection covers the (5 s) countdown - nobody is hurt
+    // and nobody can attack until FIGHT!, whatever reaches them.
+    s.protectedUntil = 0;
+    protectSession(s, now(), D.countdownSeconds * 20);
     applyKit(p, kitId, { mode: "duel" });
     const sp = arena.duelSpawns[i];
     teleport(p, sp.pos, sp.look);
@@ -277,6 +282,7 @@ export async function startDuel(a, b, kitId, mapId, source) {
   duel.startTick = now();
   for (const p of players) {
     if (!isValid(p)) continue;
+    session(p).protectedUntil = Math.min(session(p).protectedUntil, now()); // FIGHT! = protection over
     freeze(p, false);
     title(p, "§a§lFIGHT!", kit.rules.boxing ? `§7First to ${duel.hitsToWin} hits` : kit.rules.sumo ? `§7Knock them off! §8(first to ${D.sumoRoundsToWin})` : "", 0, 20, 5);
     if (kit.rules.boxing) actionbar(p, `§aHits: §f0 §7/ ${duel.hitsToWin} §8| §cThem: §f0`);
@@ -443,6 +449,8 @@ export function onSumoFall(player) {
     players.forEach((p, i) => {
       if (!p) return;
       const sp = duel.arena.duelSpawns[i];
+      // V2.8: frozen + spawn-protected for the whole pause before the next round.
+      protectSession(session(p), now(), D.sumoRoundDelayTicks);
       teleport(p, sp.pos, sp.look);
       freeze(p, true);
       try {
@@ -463,6 +471,7 @@ export function onSumoFall(player) {
       const p = playerById(id);
       if (!p) return;
       applyKit(p, duel.kitId, { mode: "duel" });
+      session(p).protectedUntil = Math.min(session(p).protectedUntil, now()); // round starts = protection over
       freeze(p, false);
       title(p, `§a§lROUND ${thisRound}`, score, 0, 20, 5);
       sound(p, "note.pling", 1.4);

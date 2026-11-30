@@ -68,8 +68,12 @@ export const CONFIG = {
   combat: {
     /** Last-hit credit window (void / fall / lava / crystal kills, combat log). */
     tagTicks: 20 * 15,
-    /** FFA spawn protection (cancelled as soon as you attack). */
-    spawnProtectionTicks: 20 * 3,
+    /**
+     * V2.8 spawn protection after every spawn into a fight (FFA, duels, Sumo
+     * rounds, practice rounds, event spawns): no damage either way, you
+     * can't attack either; ends by itself. Never below 5 s (spawnprot.js).
+     */
+    spawnProtectionTicks: 20 * 5,
     /** Below arena floor by this many blocks = void death. */
     voidDepth: 10,
     /** Sumo: falling this far below the platform top loses the round. */
@@ -128,7 +132,8 @@ export const CONFIG = {
   // ---------------------------------------------------------------------------
   duels: {
     requestExpiryTicks: 20 * 60,
-    countdownSeconds: 3,
+    /** V2.8: 5 s (frozen + spawn-protected) = the duel spawn protection. */
+    countdownSeconds: 5,
     maxDurationTicks: 20 * 60 * 6, // 6 min -> draw
     /** Boxing ("punch mode"): first to this many hits wins. Admins can switch between the allowed values. */
     boxingHitsToWin: 50,
@@ -137,8 +142,8 @@ export const CONFIG = {
     boxingHitCooldownTicks: 9,
     /** Sumo: round wins needed to take the match (1 = single round). */
     sumoRoundsToWin: 2,
-    /** Pause between sumo rounds (players frozen at their spawns). */
-    sumoRoundDelayTicks: 40,
+    /** Pause between sumo rounds (players frozen + spawn-protected at their spawns; V2.8: 5 s). */
+    sumoRoundDelayTicks: 100,
     /** Matchmaking range: start ± this, widen per second waited, unlimited after cap. */
     queueBaseRange: 100,
     queueRangePerSecond: 25,
@@ -236,7 +241,8 @@ export const CONFIG = {
   // ---------------------------------------------------------------------------
   practice: {
     /** Seconds before a defeated bot respawns. */
-    respawnSeconds: 3,
+    /** V2.8: 5 s = the practice spawn protection (the opponent appears after it). */
+    respawnSeconds: 5,
     /** Default difficulty for new players / admin spawns. */
     defaultDifficulty: "normal",
     /** Max number of admin-spawned "free" bots alive at once. */

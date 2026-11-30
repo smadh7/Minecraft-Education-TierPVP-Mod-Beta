@@ -22,6 +22,7 @@ import { getKit } from "./kits.js";
 import { settings } from "./settings.js";
 import { bar } from "./format.js";
 import { emitV24 } from "./v24hooks.js";
+import { protectSession, protectionTicks } from "./spawnprot.js";
 
 const BOT_TAG = "tpvp_bot";
 const FREE_TAG = "tpvp_freebot";
@@ -192,9 +193,17 @@ function removeBot(run) {
   run.botId = undefined;
 }
 
-function beginCountdown(run, seconds = 3) {
+function beginCountdown(run, seconds = CONFIG.practice.respawnSeconds) {
+  // V2.8: >= 5 s, and the player is spawn-protected for all of it (the
+  // opponent only appears at the end, so nothing can reach either side).
+  seconds = Math.max(protectionTicks() / 20, seconds);
   run.state = "countdown";
   const gen = ++run.gen;
+  const pp = playerById(run.playerId);
+  if (pp) {
+    session(pp).protectedUntil = 0;
+    protectSession(session(pp), now(), seconds * 20);
+  }
   for (let i = seconds; i >= 1; i--) {
     system.runTimeout(() => {
       if (run.gen !== gen || !runs.has(run.playerId)) return;
@@ -207,6 +216,8 @@ function beginCountdown(run, seconds = 3) {
   }
   system.runTimeout(() => {
     if (run.gen !== gen || !runs.has(run.playerId)) return;
+    const p = playerById(run.playerId);
+    if (p) session(p).protectedUntil = Math.min(session(p).protectedUntil, now()); // the round starts
     spawnBot(run);
   }, seconds * 20);
 }

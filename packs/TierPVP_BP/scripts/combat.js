@@ -21,6 +21,7 @@ import { AFK_ARENA } from "./arenas.js";
 import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, afterBotHurt, onPracticePlayerDeath } from "./practice.js";
 import { onClutchHurt, onClutchDeath } from "./clutch.js";
 import { perkBeforeHurt, perkAfterHurt } from "./perks.js";
+import { protectionVerdict, secondsLeft } from "./spawnprot.js";
 
 const MELEE = new Set([EntityDamageCause.entityAttack, EntityDamageCause.maceSmash]);
 
@@ -165,6 +166,15 @@ world.beforeEvents.entityHurt.subscribe((ev) => {
   }
 });
 
+/** "You can't attack while spawn-protected" (at most once per second). */
+function noteProtected(player) {
+  const s = session(player);
+  const t = now();
+  if (t - (s.protectNoteTick ?? -100) < 20) return;
+  s.protectNoteTick = t;
+  actionbar(player, `§eSpawn protection §f${secondsLeft(s, t)}s §7- you can't attack yet`);
+}
+
 function beforeHurt(ev) {
   const victim = ev.hurtEntity;
   if (!(victim instanceof Player)) {
@@ -182,6 +192,12 @@ function beforeHurt(ev) {
     // Practice opponents: owner-only hits, totems, health scale, swap mirror.
     if (isPracticeBot(victim)) {
       const attacker = attackerOf(ev.damageSource, victim);
+      // V2.8: a spawn-protected player can't hit the opponent either.
+      if (attacker && protectionVerdict({ attackerUntil: session(attacker).protectedUntil, now: now(), hasAttacker: true, cause: ev.damageSource.cause }) === "attacker") {
+        ev.cancel = true;
+        noteProtected(attacker);
+        return;
+      }
       if (!beforeBotHurt(ev, attacker)) {
         ev.cancel = true;
         return;
@@ -227,11 +243,14 @@ function beforeHurt(ev) {
       ev.cancel = true;
       return;
     }
-    // Attacking removes your own spawn protection.
-    if (as.protectedUntil > now()) as.protectedUntil = 0;
   }
-  if (vs.mode === "ffa" && vs.protectedUntil > now()) {
+  // V2.8 spawn protection (FFA, duels, Sumo rounds, practice, events): a
+  // protected player is never hurt and can't hurt anyone; it ends by itself.
+  // (Before V2.8: FFA only, 3 s, and attacking removed your own protection.)
+  const pv = protectionVerdict({ victimUntil: vs.protectedUntil, attackerUntil: attacker ? session(attacker).protectedUntil : 0, now: now(), hasAttacker: !!attacker, cause: ev.damageSource.cause });
+  if (pv !== "ok") {
     ev.cancel = true;
+    if (pv === "attacker" && attacker) noteProtected(attacker);
     return;
   }
   if (vs.mode === "duel") {
@@ -353,6 +372,23 @@ world.afterEvents.entityDie.subscribe((ev) => {
   vs.arenaId = undefined;
   vs.lastAttacker = undefined;
 });
+
+// V2.8: FFA spawn-protection countdown on the action bar + "over" note.
+// (Duels / practice show their own countdown titles.) Purely cosmetic: the
+// protection itself is a tick number and ends by itself.
+system.runInterval(() => {
+  const t = now();
+  for (const p of world.getAllPlayers()) {
+    const s = session(p);
+    if (s.mode !== "ffa" || !s.protectedUntil) continue;
+    const left = secondsLeft(s, t);
+    if (left > 0) actionbar(p, `§aSpawn protection §f${left}s`);
+    else if (!s.protectNoted) {
+      s.protectNoted = true;
+      actionbar(p, "§7Spawn protection over - §cfight!");
+    }
+  }
+}, 20);
 
 // ---------------------------------------------------------------------------
 //  Per-tick: swap tracking + void / bounds checks

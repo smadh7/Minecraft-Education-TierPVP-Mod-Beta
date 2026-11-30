@@ -20,6 +20,8 @@
  * @property {string} [kitId]
  * @property {number} [duelId]
  * @property {number} protectedUntil
+ * @property {boolean} [protectNoted]  V2.8: "spawn protection over" shown
+ * @property {number} [protectNoteTick] V2.8: last "can't attack yet" note
  * @property {{mapId:string, kitId:string}} [lastFfa]
  * @property {string} [queueKit]
  * @property {number} [queueSince]

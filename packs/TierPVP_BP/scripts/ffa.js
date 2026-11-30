@@ -18,6 +18,7 @@ import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
 import { fireArenaExit } from "./hooks.js";
 import { eventKillRule } from "./eventhooks.js";
+import { protectSession, protectionTicks } from "./spawnprot.js";
 
 export function ffaPlayers(arenaId) {
   return world.getAllPlayers().filter((p) => {
@@ -74,11 +75,12 @@ export function joinFfa(player, mapId, kitId) {
   s.kitId = kit.id;
   s.lastFfa = { mapId, kitId: kit.id };
   s.lastAttacker = undefined;
-  s.protectedUntil = now() + CONFIG.combat.spawnProtectionTicks;
+  protectSession(s, now()); // V2.8: >= 5 s, no damage either way
+
   applyKit(player, kit.id, { mode: "ffa" });
   const sp = pickSpawn(arena, player);
   teleport(player, sp.pos, sp.look);
-  msg(player, `§aJoined §f${arena.name} FFA §awith the §f${kit.name} §akit. §7(${CONFIG.combat.spawnProtectionTicks / 20}s spawn protection)`);
+  msg(player, `§aJoined §f${arena.name} FFA §awith the §f${kit.name} §akit. §7(${protectionTicks() / 20}s spawn protection)`);
   sound(player, "mob.endermen.portal");
 }
 

@@ -206,7 +206,7 @@ function holoText(id) {
     case "gateS":
       return `§d§lPRACTICE §r§7vs AI\n§7${live.practicing()} training`;
     case "ffaInfo":
-      return ["§c§lFREE FOR ALL", SEP, "§7Kill = §a0.7x §7Elo", "§7Kit refill + heal on every kill", "§73s spawn protection", "§7Blocks you place vanish after 20s", "§cCombat logging = defeat + loot drop", SEP, "§8Click the NPC or use the axe item"].join("\n");
+      return ["§c§lFREE FOR ALL", SEP, "§7Kill = §a0.7x §7Elo", "§7Kit refill + heal on every kill", "§75s spawn protection (no hits either way)", "§7Blocks you place vanish after 20s", "§cCombat logging = defeat + loot drop", SEP, "§8Click the NPC or use the axe item"].join("\n");
     case "duelInfo":
       return [`§b§lRANKED DUELS`, "§7Win = §a1.2x §7Elo", `§f${live.activeDuels()} §7active §8· §f${live.queued()} §7in queue`, "§8/duel <player> · /queue <kit>"].join("\n");
     case "kitsA":
