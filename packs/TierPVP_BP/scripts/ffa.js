@@ -17,7 +17,7 @@ import { tierOf } from "./tiers.js";
 import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
 import { fireArenaExit } from "./hooks.js";
-import { eventKillRule } from "./eventhooks.js";
+import { eventKillRule, eventNoStats } from "./eventhooks.js";
 import { protectSession, protectionTicks } from "./spawnprot.js";
 
 export function ffaPlayers(arenaId) {
@@ -121,7 +121,8 @@ export function onFfaDeath(victim, killer) {
     }
     rule.after?.(r);
   } else {
-    recordUnratedDeath(victim.id, victim.name, kitId);
+    // V2.8: OG NETHERITE deaths are event-only (its own tally in events.js).
+    if (!rule.noStats) recordUnratedDeath(victim.id, victim.name, kitId);
     if (killer && rule.unrated && ks?.mode === "ffa" && ks.arenaId === vs.arenaId) {
       for (const p of ffaPlayers(vs.arenaId)) p.sendMessage(`§c${victim.name} §7was killed by §a${killer.name} §8(${rule.note ?? "event"}§8: no Elo)`);
       if (isValid(killer) && !rule.noRefill) {
@@ -141,6 +142,7 @@ export function onFfaDeath(victim, killer) {
  */
 export function onFfaQuit(playerId, playerName, s) {
   if (!s.lastAttacker || now() - s.lastAttacker.tick >= CONFIG.combat.tagTicks) return;
+  if (eventNoStats(s.arenaId)) return; // V2.8: OG NETHERITE - no Elo, no stats
   const r = recordResult({
     winnerId: s.lastAttacker.id,
     winnerName: s.lastAttacker.name,

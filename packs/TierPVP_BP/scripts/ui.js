@@ -1,6 +1,7 @@
 // =============================================================================
 //  Menus (server-ui forms): Duels, FFA, profile, leaderboards, help/settings.
 // =============================================================================
+import { ogStatsLine } from "./events.js";
 import { vowsMenu } from "./vows.js";
 import { world } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
@@ -283,6 +284,7 @@ export function profileText(p) {
     `§fTitle ${titleTag(p, dynHolders()) || "§8none"} §8| §fQuests §e${questsOf(p).done.length}§7/${QUESTS.length} §8| §fFlash §d${equippedFlash(p)?.name ?? "§8none"}`,
     // V2.5: Water Clutch (separate rating) + parkour bests
     clutchProfileLine(p),
+    ...[ogStatsLine(p.id)].filter(Boolean), // V2.8 OG NETHERITE event-only totals
     parkourTimesText(p).split("\n").slice(1).join(" §8| "),
     "",
     "§6Per-kit tiers:",

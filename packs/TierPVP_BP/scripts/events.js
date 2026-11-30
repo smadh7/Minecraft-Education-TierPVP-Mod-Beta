@@ -31,7 +31,7 @@ import { adjustElo, bonusWin } from "./ranking.js";
 import { updateNameTag } from "./lobby.js";
 import { settings, updateSettings } from "./settings.js";
 import { onArenaExit } from "./hooks.js";
-import { setKillRule, setTagLine, setEventProtection, setLiquidHold, setEffectOwner } from "./eventhooks.js";
+import { setKillRule, setTagLine, setEventProtection, setLiquidHold, setEffectOwner, setNoStatsArena } from "./eventhooks.js";
 import { liveTrapperCells } from "./kitrules.js";
 import * as L from "./eventlogic.js";
 import { protectSession } from "./spawnprot.js";
@@ -489,8 +489,10 @@ setKillRule((victim, killer) => {
     loserScale: r.loserScale,
     note: r.note,
     noRefill: r.noRefill,
+    noStats: r.noStats,
     after: () => {
       regrant();
+      KINDS[ev.kind].onKill?.(ev, victim, killer);
       if (!r.cosmicKilled || cur !== ev || ev.rewarded.cosmicDeath) return;
       ev.rewarded.cosmicDeath = true;
       const killerName = killer?.name ?? "the arena";
@@ -516,6 +518,9 @@ setEventProtection((loc, arenaId) => {
 });
 
 setLiquidHold((arenaId) => !!cur && cur.kind === "lava" && cur.arenaId === arenaId);
+
+// V2.8: OG NETHERITE arena = no normal stats, no rated combat logs.
+setNoStatsArena((arenaId) => !!cur && cur.kind === "og_netherite" && cur.arenaId === arenaId);
 
 // V2.4: effects an event grants itself are left to the event on a kill
 // refill (it re-applies them for exactly the time the event has left).
@@ -1889,11 +1894,26 @@ function orbitalStrike(ev, owner, target) {
 // -----------------------------------------------------------------------------
 //  OG NETHERITE (V2.8): the pre-nerf NethOP kit for everybody, 60 s, unrated
 // -----------------------------------------------------------------------------
-/** Lend the OG kit: snapshot what the player had, then equip it. */
+/**
+ * Lend the OG kit. The FIRST time a player is lent the kit in this event
+ * their exact inventory / armour / offhand / effects / health are kept
+ * (consumed items included). Dying or leaving and coming back during the
+ * event does NOT replace that snapshot, so the end always hands back what the
+ * player had when the event began (if they are still in that arena).
+ */
 function lendOgKit(ev, p) {
   const s = session(p);
   if (s.mode !== "ffa" || s.arenaId !== ev.arenaId) return;
-  ev.data.snaps[p.id] = snapshot(p);
+  if (!ev.data.snaps[p.id]) {
+    const snap = snapshot(p);
+    snap.kitId = s.kitId;
+    try {
+      const h = p.getComponent("minecraft:health");
+      snap.hp = h?.currentValue;
+    } catch {}
+    ev.data.snaps[p.id] = snap;
+  }
+  ogTally(ev, p);
   s.eventKitId = OG_NETHERITE_KIT_ID;
   applyKit(p, OG_NETHERITE_KIT_ID, { mode: "ffa", keepGlide: true });
   heal(p);
@@ -1901,40 +1921,98 @@ function lendOgKit(ev, p) {
   sound(p, "armor.equip_netherite", 1, 0.8);
 }
 
+/** V2.8: the event's own kill / death tally (never the normal stats). */
+function ogTally(ev, p) {
+  return (ev.data.tally[p.id] ??= { name: p.name, k: 0, d: 0, life: 0, best: 0 });
+}
+
 /** Give the player's own kit back exactly as it was when the event lent the OG one. */
 function returnOgKit(ev, p) {
   const s = session(p);
   const snap = ev.data.snaps[p.id];
   delete ev.data.snaps[p.id];
-  if (s.eventKitId !== OG_NETHERITE_KIT_ID) return;
+  const had = s.eventKitId === OG_NETHERITE_KIT_ID;
   s.eventKitId = undefined;
-  if (s.mode !== "ffa" || s.arenaId !== ev.arenaId) return; // left / died: the lobby reset already cleaned up
+  if (!had || s.mode !== "ffa" || s.arenaId !== ev.arenaId) return; // in the lobby: the lobby reset already removed the loan kit
   clearKit(p);
-  if (snap) restoreSnapshot(p, snap);
-  else if (s.kitId) applyKit(p, s.kitId, { mode: "ffa", keepGlide: true });
+  if (snap && snap.kitId === s.kitId) {
+    restoreSnapshot(p, snap);
+    try {
+      const h = p.getComponent("minecraft:health");
+      if (h && typeof snap.hp === "number") h.setCurrentValue(Math.max(1, Math.min(snap.hp, h.effectiveMax)));
+    } catch {}
+  } else if (s.kitId) applyKit(p, s.kitId, { mode: "ffa", keepGlide: true }); // came back with another kit: that kit, fresh
   msg(p, "§7OG NETHERITE is over - §fyour own kit is back§7.");
+}
+
+const OG_STATS_KEY = "tpvp:evstats";
+/** V2.8: persistent OG NETHERITE totals (separate world key - profiles untouched). */
+export function readEventStats() {
+  try {
+    const v = JSON.parse(String(world.getDynamicProperty(OG_STATS_KEY) ?? "{}"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+function storeOgTally(ev) {
+  const all = readEventStats();
+  const og = (all.og_netherite ??= {});
+  for (const [id, t] of Object.entries(ev.data.tally ?? {})) {
+    const o = (og[id] ??= { name: t.name, k: 0, d: 0, n: 0, best: 0 });
+    o.name = t.name;
+    o.k += t.k;
+    o.d += t.d;
+    o.n += 1;
+    o.best = Math.max(o.best, t.k);
+  }
+  // keep the 300 most active players (one world property stays small)
+  const ids = Object.keys(og);
+  if (ids.length > 300) for (const id of ids.sort((x, y) => og[x].k + og[x].n - (og[y].k + og[y].n)).slice(0, ids.length - 300)) delete og[id];
+  try {
+    world.setDynamicProperty(OG_STATS_KEY, JSON.stringify(all));
+  } catch (e) {
+    console.warn(`[TierPvP] OG stats save failed: ${e}`);
+  }
+}
+/** One profile line (empty when the player never played it). */
+export function ogStatsLine(id) {
+  const o = readEventStats().og_netherite?.[id];
+  return o ? `§5OG NETHERITE §f${o.k} §7kills §8/ §f${o.d} §7deaths §8(${o.n} events, best ${o.best})` : "";
 }
 
 const ogNetherite = {
   start(ev, players) {
     ev.end = ev.start + ticksOf(E.og_netherite?.seconds ?? 60);
     ev.data.snaps = {};
+    ev.data.tally = {};
     for (const p of players) lendOgKit(ev, p);
-    shout(ev, `§5§lOG NETHERITE: §r§7everyone has the §foriginal NethOP kit §7for ${E.og_netherite?.seconds ?? 60}s. Kills in this arena give §fno Elo§7.`);
+    shout(ev, `§5§lOG NETHERITE: §r§7everyone has the §foriginal NethOP kit §7for ${E.og_netherite?.seconds ?? 60}s. Kills count for the §5event only §7(no Elo, no stats).`);
   },
   tick(ev, t) {
     if (t % 20 !== 0) return;
-    // Late joiners get the OG kit too (one rule for the whole arena).
+    // Late joiners / players back from a death get the OG kit too (one rule for the whole arena).
     for (const p of arenaPlayers(ev)) {
       if (session(p).eventKitId === OG_NETHERITE_KIT_ID) continue;
       ev.participants.add(p.id);
       lendOgKit(ev, p);
     }
     const left = Math.ceil((ev.end - t) / 20);
-    if (left <= 5 || left % 15 === 0) for (const p of arenaPlayers(ev)) actionbar(p, `§5§lOG NETHERITE §r§f${left}s §8| §7no Elo`);
+    if (left <= 5 || left % 15 === 0) for (const p of arenaPlayers(ev)) actionbar(p, `§5§lOG NETHERITE §r§f${left}s §8| §7kills §f${ogTally(ev, p).k} §8| §7no Elo`);
+  },
+  onKill(ev, victim, killer) {
+    const v = ogTally(ev, victim);
+    v.d++;
+    v.life = 0;
+    if (killer && killer.id !== victim.id && session(killer).arenaId === ev.arenaId) {
+      const k = ogTally(ev, killer);
+      k.k++;
+      k.life++;
+      k.best = Math.max(k.best, k.life);
+    }
   },
   exit(ev, id) {
-    delete ev.data.snaps[id];
+    // The snapshot is KEPT (a death / leave and a return during the event still gets the original back).
     const p = playerById(id);
     if (p && session(p).eventKitId === OG_NETHERITE_KIT_ID) session(p).eventKitId = undefined;
   },
@@ -1943,8 +2021,19 @@ const ogNetherite = {
       const p = playerById(id);
       if (p) returnOgKit(ev, p);
     }
+    ev.data.snaps = {};
     // Safety: nobody keeps the loan kit id, whatever happened.
     for (const p of world.getAllPlayers()) if (session(p).eventKitId === OG_NETHERITE_KIT_ID) session(p).eventKitId = undefined;
+    // Event-only results.
+    const rows = Object.entries(ev.data.tally ?? {}).sort((x, y) => y[1].k - x[1].k || x[1].d - y[1].d);
+    if (rows.length) {
+      const top = rows.slice(0, 3).map(([, t], i) => `§e#${i + 1} §f${t.name} §7${t.k} kills`).join(" §8| ");
+      for (const [id, t] of rows) {
+        const p = playerById(id);
+        if (p) msg(p, `§5§lOG NETHERITE results: §r${top}\n§7You: §f${t.k} §7kills, §f${t.d} §7deaths §8(event only - your Elo and stats are untouched)`);
+      }
+      storeOgTally(ev);
+    }
   },
 };
 

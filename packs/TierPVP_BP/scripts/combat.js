@@ -22,6 +22,10 @@ import { isPracticeBot, beforeBotHurt, beforePlayerHurtByBot, afterBotHit, after
 import { onClutchHurt, onClutchDeath } from "./clutch.js";
 import { perkBeforeHurt, perkAfterHurt } from "./perks.js";
 import { protectionVerdict, secondsLeft } from "./spawnprot.js";
+import { applyBowDamage } from "./bow.js";
+import { swapInvalidReason, bankSwap, newSwapState } from "./swaplogic.js";
+import { adjustElo } from "./ranking.js";
+import { eventNoStats } from "./eventhooks.js";
 
 const MELEE = new Set([EntityDamageCause.entityAttack, EntityDamageCause.maceSmash]);
 
@@ -205,6 +209,7 @@ function beforeHurt(ev) {
       applySwap(ev, attacker);
       // V2.7 kit perks (Assassin backstab) work on practice opponents too.
       perkBeforeHurt(ev, victim, attacker, isMeleeBy(ev, attacker));
+      applyBowDamage(ev); // V2.8
     }
     return;
   }
@@ -270,6 +275,8 @@ function beforeHurt(ev) {
   applySwap(ev, attacker);
   // V2.7 kit perks that change damage (Assassin backstab).
   perkBeforeHurt(ev, victim, attacker, isMeleeBy(ev, attacker));
+  // V2.8: bow arrows x2.5 (bow.js).
+  applyBowDamage(ev);
 
   // Hit by a practice opponent: exact, difficulty-based damage.
   const src = ev.damageSource.damagingEntity;
@@ -290,10 +297,43 @@ function beforeHurt(ev) {
   if (kit?.rules.noDamage && ev.damageSource.cause !== EntityDamageCause.selfDestruct) ev.damage = Math.min(ev.damage, 1);
 }
 
+/** V2.8: attacker id -> banked swap-Elo state (server session; a relog keeps the caps). */
+const swapElo = new Map();
+
+/**
+ * V2.8: a landed swap-hit on a real player: VFX for every bonus swap, and
+ * 0.5 Elo per VALID swap (swaplogic.js rules + anti-farm caps).
+ */
+function rewardSwap(attacker, victim, hint) {
+  if (!hint || !(hint.delta > 0)) return;
+  try {
+    const l = victim.location;
+    const at = { x: l.x, y: l.y + 1.1, z: l.z };
+    victim.dimension.spawnParticle("minecraft:magic_critical_hit_emitter", at);
+    victim.dimension.spawnParticle("minecraft:electric_spark_particle", at);
+  } catch {}
+  const as = session(attacker);
+  const vs = session(victim);
+  const why = swapInvalidReason({
+    delta: hint.delta,
+    victimIsPlayer: victim instanceof Player,
+    victimId: victim.id,
+    attackerId: attacker.id,
+    mode: as.mode,
+    unratedArena: eventNoStats(vs.arenaId),
+    noDamageKit: !!getKit(vs.kitId ?? "")?.rules.noDamage,
+  });
+  if (why || as.mode !== vs.mode || as.arenaId !== vs.arenaId) return;
+  let st = swapElo.get(attacker.id);
+  if (!st) swapElo.set(attacker.id, (st = newSwapState()));
+  const r = bankSwap(st, victim.id, now(), CONFIG.attributeSwap.elo);
+  if (r.credit > 0) adjustElo(attacker.id, attacker.name, r.credit, "§bATTRIBUTE SWAP");
+}
+
 /** Show the "Attribute swap" action-bar note for a landed swap-hit. */
 function showSwapHint(attacker) {
   const hint = pendingHints.get(attacker.id);
-  if (!hint) return;
+  if (!hint) return undefined;
   pendingHints.delete(attacker.id);
   if (profileOf(attacker).settings.hints) {
     const pretty = (id) => (id ?? "hand").replace("minecraft:", "").replace(/_/g, " ");
@@ -301,6 +341,7 @@ function showSwapHint(attacker) {
     actionbar(attacker, `§bAttribute swap §7${pretty(hint.from)} §8> §7${pretty(hint.to)} ${sign}`);
   }
   if (hint.delta > 0) sound(attacker, "random.anvil_land", 2, 0.15);
+  return hint;
 }
 
 world.afterEvents.entityHurt.subscribe((ev) => {
@@ -326,7 +367,7 @@ world.afterEvents.entityHurt.subscribe((ev) => {
     vs.lastAttacker = { id: attacker.id, name: attacker.name, tick: now() };
     const as = session(attacker);
     as.lastAttacker = as.lastAttacker && now() - as.lastAttacker.tick < CONFIG.combat.tagTicks ? as.lastAttacker : { id: victim.id, name: victim.name, tick: now() };
-    showSwapHint(attacker);
+    rewardSwap(attacker, victim, showSwapHint(attacker));
   }
   // V2.7 Flawless Victory: remember who took damage in this duel (any damage counts).
   if (vs.mode === "duel" && ev.damage > 0) {

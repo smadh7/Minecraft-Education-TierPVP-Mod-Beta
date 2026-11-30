@@ -15,6 +15,7 @@
 //  hour (max 2x). Normal pair anti-farm still applies to the winner, so two
 //  friends cannot farm each other with logs either.
 // =============================================================================
+import { eventNoStats } from "./eventhooks.js";
 import { world, system, EquipmentSlot } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
@@ -137,6 +138,9 @@ export function handleLogout(playerId, playerName, s) {
     forfeit(playerId, "combat log", { winnerScale, loserScale, combatLog: true, note });
     return true;
   }
+  // V2.8: a combat log during OG NETHERITE is not rated and drops no loot
+  // (the loan kit must never end up on the floor / in someone's inventory).
+  if (s.mode === "ffa" && eventNoStats(s.arenaId)) return true;
   if (s.mode === "ffa" && s.lastAttacker) {
     const winner = s.lastAttacker;
     const r = recordResult({

@@ -222,7 +222,7 @@ export function topContributor(damage, exclude = []) {
  * @param {string} victimId
  * @param {string|undefined} killerId
  * @param {Record<string, any>} cfg CONFIG.events
- * @returns {undefined | {unrated?:boolean, winnerScale?:number, loserScale?:number, note?:string, noRefill?:boolean, slowKiller?:boolean, bonus?:{id:string, scale:number}, cosmicKilled?:boolean}}
+ * @returns {undefined | {unrated?:boolean, winnerScale?:number, loserScale?:number, note?:string, noRefill?:boolean, noStats?:boolean, slowKiller?:boolean, bonus?:{id:string, scale:number}, cosmicKilled?:boolean}}
  */
 export function resolveKill(st, victimId, killerId, cfg) {
   const flag = st.deathFlags?.[victimId];
@@ -241,7 +241,7 @@ export function resolveKill(st, victimId, killerId, cfg) {
   }
   // V2.8 OG NETHERITE: everybody fights with the original (pre-nerf) NethOP
   // kit - a fun event, so no kill in that arena changes anybody's Elo.
-  if (st.kind === "og_netherite") return { unrated: true, note: "§5OG NETHERITE" };
+  if (st.kind === "og_netherite") return { unrated: true, noStats: true, note: "§5OG NETHERITE" }; // V2.8: own event tally, no normal / per-kit stats either
   if (st.kind === "cosmic") {
     // The cosmic player never earns normal kill Elo during the event.
     // V2.8: no refill only WHILE transformed (the Cosmic kit is not a kit);

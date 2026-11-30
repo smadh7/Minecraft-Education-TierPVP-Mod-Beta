@@ -11,6 +11,7 @@
  * @property {number}  [loserScale]  multiplier on the victim's loss
  * @property {string}  [note]        shown in the Elo toast / kill message
  * @property {boolean} [noRefill]    killer does not get the kit refill
+ * @property {boolean} [noStats]     V2.8: not even the death is counted in the normal / per-kit stats (event-only tally)
  * @property {(r?: {gain:number, loss:number}) => void} [after] runs after the result was stored
  */
 
@@ -23,6 +24,19 @@ let protectFn;
 
 export function setKillRule(fn) {
   killRuleFn = fn;
+}
+
+/** V2.8: arenas whose deaths / combat logs must not touch normal stats or Elo (OG NETHERITE). */
+let noStatsFn;
+export function setNoStatsArena(fn) {
+  noStatsFn = fn;
+}
+export function eventNoStats(arenaId) {
+  try {
+    return !!arenaId && !!noStatsFn?.(arenaId);
+  } catch {
+    return false;
+  }
 }
 
 /** @returns {KillRule|undefined} */

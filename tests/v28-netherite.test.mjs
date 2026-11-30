@@ -207,7 +207,11 @@ test("simulated: everyone gets the OG kit, kills give no Elo, late joiners too, 
   // A kill: unrated for both, the killer is refilled with the OG kit.
   const eloA = data.profileOf(a).elo;
   const eloB = data.profileOf(b).elo;
+  const statsB = JSON.stringify({ d: data.profileOf(b).deaths, k: data.profileOf(b).kits, s: data.profileOf(b).streak });
+  const killsA = data.profileOf(a).kills;
   onFfaDeath(b, a);
+  assert.equal(JSON.stringify({ d: data.profileOf(b).deaths, k: data.profileOf(b).kits, s: data.profileOf(b).streak }), statsB, "V2.8: victim's deaths / per-kit stats untouched");
+  assert.equal(data.profileOf(a).kills, killsA, "killer's kills untouched");
   assert.equal(data.profileOf(a).elo, eloA, "killer: no Elo");
   assert.equal(data.profileOf(b).elo, eloB, "victim: no Elo");
   assert.equal(healingGiven(a), 23, "kill refill = OG kit");
@@ -235,6 +239,51 @@ test("simulated: everyone gets the OG kit, kills give no Elo, late joiners too, 
   assert.equal(inv(d), beforeD, "Dee: own Axe kit back");
   assert.equal(inv(b), bLobby, "Ben (left): untouched");
   assert.ok(![...store.keys()].some((k) => String(store.get(k)).includes("nethop_og")), "the loan kit id is never stored");
+  // V2.8: the event's own tally is stored (separately from profiles) and shown at the end.
+  const og = EV.readEventStats().og_netherite;
+  assert.equal(og.Ava.k, 1);
+  assert.equal(og.Ben.d, 1);
+  assert.match(EV.ogStatsLine("Ava"), /OG NETHERITE §f1 §7kills/);
+  assert.ok(a.msgs.some((m) => /OG NETHERITE results/.test(m) && /event only/.test(m)));
+});
+
+test("simulated V2.8: a death + return during the event still gets the ORIGINAL inventory back; combat logs are unrated", async () => {
+  const { handleLogout } = await import("../packs/TierPVP_BP/scripts/logout.js");
+  const arena = FFA_ARENAS[0];
+  const a = fakePlayer("Gus", arena.id, "nethop");
+  const b = fakePlayer("Hal", arena.id, "nethop");
+  players = [a, b];
+  profile(a, 1450);
+  profile(b, 1450);
+  a.items[1].amount = 2; // consumed some pearls before the event
+  const before = inv(a);
+  EV.forceEvent("og_netherite", arena.id);
+  run(CONFIG.events.warningSeconds * 20 + 4);
+  assert.equal(session(a).eventKitId, "nethop_og");
+  // Gus dies (lobby), then rejoins the same arena with the same kit: a FRESH kit first...
+  onFfaDeath(a, b);
+  session(a).mode = "lobby";
+  session(a).arenaId = undefined;
+  session(a).eventKitId = undefined;
+  a.items.fill(undefined);
+  session(a).mode = "ffa";
+  session(a).arenaId = arena.id;
+  KA.applyKit(a, "nethop", { mode: "ffa" });
+  run(22);
+  assert.equal(session(a).eventKitId, "nethop_og", "back in: OG kit again");
+  // ...a combat log in the event arena: no Elo, no stats, no loot.
+  const eloB = data.profileOf(b).elo;
+  const deathsB = data.profileOf(b).deaths;
+  session(b).lastAttacker = { id: a.id, name: a.name, tick };
+  assert.equal(EV.eventStatus().kind, "og_netherite");
+  const sB = { ...session(b) };
+  for (const f of handlers["before.playerLeave"] ?? []) f({ player: b });
+  assert.equal(handleLogout(b.id, b.name, sB), true, "handled (as an unrated event leave)");
+  assert.equal(data.profileOf(b).elo, eloB);
+  assert.equal(data.profileOf(b).deaths, deathsB);
+  assert.equal(data.profileOf(a).elo, 1450, "no combat-log Elo for Gus either");
+  run(CONFIG.events.og_netherite.seconds * 20 + 10);
+  assert.equal(inv(a), before, "the inventory from BEFORE the event (2 pearls), not the fresh one");
 });
 
 test("simulated: an admin stop restores kits too; a kill refill after the event uses the player's own kit", () => {

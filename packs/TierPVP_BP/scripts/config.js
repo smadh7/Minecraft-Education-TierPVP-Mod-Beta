@@ -74,6 +74,11 @@ export const CONFIG = {
      * can't attack either; ends by itself. Never below 5 s (spawnprot.js).
      */
     spawnProtectionTicks: 20 * 5,
+    /**
+     * V2.8: arrows shot from a BOW by a player deal this many times their
+     * vanilla damage (crossbows, tridents, practice-bot arrows unchanged).
+     */
+    bowDamageMult: 2.5,
     /** Below arena floor by this many blocks = void death. */
     voidDepth: 10,
     /** Sumo: falling this far below the platform top loses the round. */
@@ -125,6 +130,20 @@ export const CONFIG = {
      */
     resetChargeOnAttack: false,
     scaleDeltaOnCrit: false,
+    /**
+     * V2.8: a VALID swap (a real bonus-earning swap-hit that landed on a real
+     * player in rated FFA / duels) earns 0.5 Elo. Elo is a whole number, so
+     * halves are banked and credited as +1 every second valid swap.
+     * Anti-farm caps (per attacker, kept for the whole server session, a
+     * relog does not reset them).
+     */
+    elo: {
+      perSwap: 0.5,
+      minGapTicks: 20,
+      maxPerVictimPerMinute: 4,
+      maxPerVictimPerHour: 12,
+      maxPerHour: 30,
+    },
   },
 
   // ---------------------------------------------------------------------------
