@@ -7,7 +7,7 @@ import { session } from "./state.js";
 import { getKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
 import { CONFIG } from "./config.js";
 import { profileOf } from "./data.js";
-import { variantItems, variantOf, layoutKey, resolveSlots, effectsToKeep } from "./loadout.js";
+import { variantItems, variantOf, layoutKey, resolveSlots, effectsToKeep, layoutSlotsFor, OFFHAND_SLOT } from "./loadout.js";
 import { eventOwnsEffect } from "./eventhooks.js";
 
 /**
@@ -166,8 +166,10 @@ export function applyKit(player, kitId, opts = {}) {
   s.maceVariant = variant;
   const items = variantItems(kit, variant);
   const eggSlot = 1;
-  const defaultSlots = [...new Set([...items.map((i) => i.slot), ...(kit.rules.animal ? [eggSlot] : [])])];
-  const slotOf = resolveSlots(defaultSlots, profile?.layouts?.[layoutKey(kit.id, variant)]);
+  // V2.8: the offhand is a layout slot (36): the kit's offhand item may have
+  // been moved into the inventory, an offhand-capable item into the offhand.
+  const { defaults: defaultSlots, offhandOk } = layoutSlotsFor(kit, items);
+  const slotOf = resolveSlots(defaultSlots, profile?.layouts?.[layoutKey(kit.id, variant)], offhandOk);
   const to = (slot) => slotOf.get(slot) ?? slot;
   const inv = player.getComponent("minecraft:inventory")?.container;
   const eq = player.getComponent("minecraft:equippable");
@@ -179,18 +181,31 @@ export function applyKit(player, kitId, opts = {}) {
       if (a) eq.setEquipment(slot, makeItem(a.id, 1, a.ench));
     }
   }
-  if (kit.offhand && eq) eq.setEquipment(EquipmentSlot.Offhand, makeItem(kit.offhand.id, kit.offhand.count ?? 1, kit.offhand.ench));
+  if (kit.offhand) {
+    const off = to(OFFHAND_SLOT);
+    try {
+      const stack = makeItem(kit.offhand.id, kit.offhand.count ?? 1, kit.offhand.ench);
+      if (off === OFFHAND_SLOT) eq?.setEquipment(EquipmentSlot.Offhand, stack);
+      else inv?.setItem(off, stack);
+    } catch (e) {
+      console.warn(`[TierPvP] kit ${kit.id}: cannot create the offhand item: ${e}`);
+    }
+  }
 
   for (const item of items) {
     if (item.modes && opts.mode && !item.modes.includes(opts.mode)) continue;
     const slot = to(item.slot);
     if (item.data !== undefined) {
       // Potions: aux data value via /replaceitem (stable API has no potion constructor).
-      const slotArg = slot < 9 ? `slot.hotbar ${slot}` : `slot.inventory ${slot - 9}`;
+      const slotArg = slot === OFFHAND_SLOT ? "slot.weapon.offhand 0" : slot < 9 ? `slot.hotbar ${slot}` : `slot.inventory ${slot - 9}`;
       cmd(`replaceitem entity @s ${slotArg} ${item.id} ${item.count} ${item.data}`, player);
       continue;
     }
     try {
+      if (slot === OFFHAND_SLOT) {
+        eq?.setEquipment(EquipmentSlot.Offhand, makeItem(item.id, item.count, item.ench, item.name, item));
+        continue;
+      }
       inv?.setItem(slot, makeItem(item.id, item.count, item.ench, item.name, item));
     } catch (e) {
       console.warn(`[TierPvP] kit ${kit.id}: cannot create ${item.id}: ${e}`);

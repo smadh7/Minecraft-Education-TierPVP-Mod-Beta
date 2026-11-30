@@ -23,8 +23,8 @@ import { refreshCompanion } from "./companion.js";
 import { dynHolders } from "./titlefx.js";
 import { previewFlash, watchesFlashes } from "./flash.js";
 import { MACE_VARIANTS, MACE_VARIANT_IDS, SPEAR_VARIANTS, maceVariantOf, spearVariantOf, hasVariants, variantOf, variantsFor, variantName, variantField, MAX_SLOT } from "./loadout.js";
-import { editorItems, defaultSlotsOf, layoutOf, storeLayout, moveItem, slotLabel, startInventoryEdit } from "./layout.js";
-import { resolveSlots } from "./loadout.js";
+import { editorItems, defaultSlotsOf, offhandSlotsOf, layoutOf, storeLayout, moveItem, slotLabel, startInventoryEdit } from "./layout.js";
+import { resolveSlots, OFFHAND_SLOT } from "./loadout.js";
 import { updateNameTag } from "./lobby.js";
 
 const BACK = "§0« Back";
@@ -569,8 +569,9 @@ export function layoutSummary(items, slots) {
   for (const it of items) bySlot.set(slots.get(it.from) ?? it.from, it.name);
   const hot = [];
   for (let i = 0; i < 9; i++) if (bySlot.has(i)) hot.push(`§f${i + 1}§7 ${String(bySlot.get(i)).slice(0, 14)}`);
-  const inv = [...bySlot.keys()].filter((k) => k >= 9).length;
-  return `§7Hotbar: ${hot.join("§8 | ") || "§8empty"}\n§7+ ${inv} item${inv === 1 ? "" : "s"} in the inventory`;
+  const inv = [...bySlot.keys()].filter((k) => k >= 9 && k !== OFFHAND_SLOT).length;
+  const off = bySlot.has(OFFHAND_SLOT) ? `\n§7Offhand: §f${String(bySlot.get(OFFHAND_SLOT)).slice(0, 18)}` : "";
+  return `§7Hotbar: ${hot.join("§8 | ") || "§8empty"}\n§7+ ${inv} item${inv === 1 ? "" : "s"} in the inventory${off}`;
 }
 
 async function kitLayoutMenu(player, kitId, variant) {
@@ -580,7 +581,8 @@ async function kitLayoutMenu(player, kitId, variant) {
     if (!kit) return "";
     const items = editorItems(kitId, variant);
     const defaults = defaultSlotsOf(kitId, variant);
-    const slots = resolveSlots(defaults, layoutOf(p, kitId, variant));
+    const offOk = offhandSlotsOf(kitId, variant);
+    const slots = resolveSlots(defaults, layoutOf(p, kitId, variant), offOk);
     const sorted = [...items].sort((a, b) => (slots.get(a.from) ?? 0) - (slots.get(b.from) ?? 0));
     const vName = variant ? variantName(kit, variant) : "";
     const form = new ActionFormData()
@@ -608,32 +610,34 @@ async function kitLayoutMenu(player, kitId, variant) {
     }
     const it = sorted[res.selection - 2];
     if (!it) return "";
-    const target = await pickSlot(player, it, slots, items);
+    const target = await pickSlot(player, it, slots, items, offOk.includes(it.from));
     if (target === undefined) continue;
     const from = slots.get(it.from) ?? it.from;
     if (target === from) continue;
     const other = items.find((x) => (slots.get(x.from) ?? x.from) === target);
-    if (!(await confirmMove(player, it, from, target, other))) continue;
+    if (!(await confirmMove(player, it, from, target, other && (from !== OFFHAND_SLOT || offOk.includes(other.from)) ? other : undefined))) continue;
     // Re-read: the layout may have changed while the form was open.
     const fresh = profileOf(player);
-    const next = moveItem(defaults, layoutOf(fresh, kitId, variant), it.from, target);
+    const next = moveItem(defaults, layoutOf(fresh, kitId, variant), it.from, target, offOk);
     if (storeLayout(fresh, kitId, variant, next)) save(fresh);
     msg(player, `§7${it.name} §8-> §f${slotLabel(target)}${other ? ` §8(${other.name} -> ${slotLabel(from)})` : ""}`);
     sound(player, "random.click", 1.2);
   }
 }
 
-async function pickSlot(player, it, slots, items) {
+/** Slot picker. V2.8: offhand-capable items also get "Offhand" (index 36). */
+async function pickSlot(player, it, slots, items, offhandOk = false) {
   const byTarget = new Map();
   for (const x of items) byTarget.set(slots.get(x.from), x.name);
   const opts = [];
-  for (let s = 0; s <= MAX_SLOT; s++) opts.push(`${slotLabel(s)}${byTarget.has(s) ? ` §8(${byTarget.get(s)})` : " §2(empty)"}`);
+  const last = offhandOk ? OFFHAND_SLOT : MAX_SLOT;
+  for (let s = 0; s <= last; s++) opts.push(`${slotLabel(s)}${byTarget.has(s) ? ` §8(${byTarget.get(s)})` : " §2(empty)"}`);
   const cur = slots.get(it.from) ?? it.from;
-  const form = new ModalFormData().title(`§lMove: ${it.name}`).dropdown(`§7Now in §f${slotLabel(cur)}§7. Choose the new slot:`, opts, { defaultValueIndex: cur });
+  const form = new ModalFormData().title(`§lMove: ${it.name}`).dropdown(`§7Now in §f${slotLabel(cur)}§7. Choose the new slot:`, opts, { defaultValueIndex: Math.min(cur, last) });
   const res = await showForm(player, form);
   if (!res || res.canceled || !res.formValues) return undefined;
   const v = Number(res.formValues[0]);
-  return Number.isInteger(v) && v >= 0 && v <= MAX_SLOT ? v : undefined;
+  return Number.isInteger(v) && v >= 0 && v <= last ? v : undefined;
 }
 
 async function confirmMove(player, it, from, target, other) {

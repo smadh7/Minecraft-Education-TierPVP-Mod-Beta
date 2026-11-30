@@ -126,7 +126,7 @@ test("layouts: editor arrangement -> layout; RESTORE DEFAULTS deletes it; per Ma
   const it = editorItems("mace", "fireworks");
   assert.ok(it.some((i) => i.id === "minecraft:firework_rocket"));
   assert.ok(editorItems("mace", "noely").every((i) => i.id !== "minecraft:elytra"));
-  assert.match(src("kitapply.js"), /resolveSlots\(defaultSlots, profile\?\.layouts\?\.\[layoutKey\(kit\.id, variant\)\]\)/, "applied on every give / refill");
+  assert.match(src("kitapply.js"), /resolveSlots\(defaultSlots, profile\?\.layouts\?\.\[layoutKey\(kit\.id, variant\)\](, offhandOk)?\)/, "applied on every give / refill");
   assert.match(src("layout.js"), /ItemLockMode\.inventory/, "editor items can be moved but not dropped");
 });
 

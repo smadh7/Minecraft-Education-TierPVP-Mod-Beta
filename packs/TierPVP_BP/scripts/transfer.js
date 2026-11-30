@@ -27,7 +27,7 @@ import { cleanFeats, mergeFeats } from "./streaklogic.js";
 import { getKit } from "./kits.js";
 import { isAdminName } from "./titles.js";
 import { QUESTS } from "./questlogic.js";
-import { MACE_VARIANTS, MAX_SLOT } from "./loadout.js";
+import { MACE_VARIANTS, LAYOUT_SLOT_MAX } from "./loadout.js";
 import { cleanClutch, clutchChoice, mergeClutch, sameClutch } from "./clutchlogic.js";
 import { cleanPk, cleanEggs, mergePk } from "./annexlogic.js";
 import { CONFIG as CFG25 } from "./config.js";
@@ -649,7 +649,8 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
       const used = new Set();
       for (const [from, to] of Object.entries(lay)) {
         const f = Number(from);
-        if (!Number.isInteger(f) || f < 0 || f > MAX_SLOT || !Number.isInteger(to) || to < 0 || to > MAX_SLOT || used.has(to)) continue;
+        // V2.8: 36 = the offhand (older exports only use 0-35 and import unchanged).
+        if (!Number.isInteger(f) || f < 0 || f > LAYOUT_SLOT_MAX || !Number.isInteger(to) || to < 0 || to > LAYOUT_SLOT_MAX || used.has(to)) continue;
         clean[String(f)] = to;
         used.add(to);
       }

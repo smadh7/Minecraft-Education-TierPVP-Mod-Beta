@@ -11,15 +11,21 @@
 //      safety net); items are found by a hidden lore tag and, if a client
 //      strips lore, by item type. Finish with SNEAK twice, /layout done,
 //      /spawn - or just join a game (it saves first).
-//  RESTORE DEFAULTS deletes the layout. Only kit items move: armour,
-//  offhand, event items and temporary items are never part of a layout.
+//  RESTORE DEFAULTS deletes the layout. Only kit items move: armour, event
+//  items and temporary items are never part of a layout.
+//  V2.8: the OFFHAND is a layout slot (36). The kit's own offhand item
+//  (shield / totem) can be moved into the inventory, and an offhand-capable
+//  kit item (totem, shield, arrows, rockets) can be put into the offhand -
+//  in the drag & drop editor (the real offhand slot is read on save) and in
+//  the menu ("Offhand" in the slot list). Before V2.8 the editor never read
+//  the offhand, so such a change was silently lost.
 // =============================================================================
-import { world, system, ItemLockMode, InputButton, ButtonState } from "@minecraft/server";
+import { world, system, ItemLockMode, InputButton, ButtonState, EquipmentSlot } from "@minecraft/server";
 import { session } from "./state.js";
 import { profileOf, save } from "./data.js";
 import { getKit } from "./kits.js";
 import { makeItem, giveLobbyItems, onBeforeInventoryReset } from "./kitapply.js";
-import { variantItems, variantOf, variantName, hasVariants, cleanVariant, layoutKey, resolveSlots, layoutFromEntries, isDefaultLayout, cleanLayout } from "./loadout.js";
+import { variantItems, variantOf, variantName, hasVariants, cleanVariant, layoutKey, resolveSlots, layoutFromEntries, isDefaultLayout, cleanLayout, OFFHAND_SLOT, offhandCapable } from "./loadout.js";
 import { msg, sound, now, isValid } from "./util.js";
 
 const MARK = "§8§o#layout:";
@@ -31,24 +37,31 @@ export function editorItems(kitId, variant) {
   const pretty = (id) => id.replace("minecraft:", "").replace(/_/g, " ");
   const items = variantItems(kit, variant).map((i) => ({ from: i.slot, id: i.id, count: i.count ?? 1, name: (i.name ?? "").replace(/§./g, "") || pretty(i.id), data: i.data, ench: i.ench, src: i }));
   if (kit.rules.animal && !items.some((i) => i.from === 1)) items.push({ from: 1, id: "minecraft:wolf_spawn_egg", count: 1, name: "Animal egg", data: undefined, ench: undefined, src: { slot: 1, id: "minecraft:wolf_spawn_egg" } });
+  // V2.8: the kit's offhand item is part of the layout (default slot 36).
+  if (kit.offhand) items.push({ from: OFFHAND_SLOT, id: kit.offhand.id, count: kit.offhand.count ?? 1, name: pretty(kit.offhand.id), data: undefined, ench: kit.offhand.ench, src: { slot: OFFHAND_SLOT, id: kit.offhand.id, ench: kit.offhand.ench } });
   return items;
 }
 
-/** Default slots of a kit (+ the animal egg slot). */
+/** Default slots of a kit (+ the animal egg slot, + 36 for the kit's offhand item). */
 export function defaultSlotsOf(kitId, variant) {
   return [...new Set(editorItems(kitId, variant).map((i) => i.from))];
 }
 
+/** V2.8: default slots whose item may sit in the offhand. */
+export function offhandSlotsOf(kitId, variant) {
+  return [...new Set(editorItems(kitId, variant).filter((i) => i.from === OFFHAND_SLOT || offhandCapable(i.id)).map((i) => i.from))];
+}
+
 /** The stored layout (cleaned) for a kit/variant. */
 export function layoutOf(p, kitId, variant) {
-  return cleanLayout(p.layouts?.[layoutKey(kitId, variant)], defaultSlotsOf(kitId, variant));
+  return cleanLayout(p.layouts?.[layoutKey(kitId, variant)], defaultSlotsOf(kitId, variant), offhandSlotsOf(kitId, variant));
 }
 
 /** Save (or delete when it changes nothing). @returns {boolean} changed */
 export function storeLayout(p, kitId, variant, layout) {
   if (!p.layouts || typeof p.layouts !== "object") p.layouts = {};
   const key = layoutKey(kitId, variant);
-  const clean = cleanLayout(layout, defaultSlotsOf(kitId, variant));
+  const clean = cleanLayout(layout, defaultSlotsOf(kitId, variant), offhandSlotsOf(kitId, variant));
   const before = JSON.stringify(p.layouts[key] ?? null);
   if (!clean || isDefaultLayout(clean)) delete p.layouts[key];
   else p.layouts[key] = clean;
@@ -60,18 +73,27 @@ export function storeLayout(p, kitId, variant, layout) {
  * target slot swaps into the item's old slot - so no slot is ever used twice.
  * @returns {Record<string, number>} the new full layout
  */
-export function moveItem(defaultSlots, layout, from, target) {
-  const cur = resolveSlots(defaultSlots, layout);
+export function moveItem(defaultSlots, layout, from, target, offhandOk = []) {
+  const cur = resolveSlots(defaultSlots, layout, offhandOk);
   const oldSlot = cur.get(from);
   const out = /** @type {Record<string, number>} */ ({});
   for (const [f, s] of cur) out[String(f)] = s;
   if (oldSlot === undefined) return out;
-  for (const [f, s] of cur) if (s === target && f !== from) out[String(f)] = oldSlot;
+  const okOff = (f) => f === OFFHAND_SLOT || offhandOk.includes(f);
+  if (target === OFFHAND_SLOT && !okOff(from)) return out; // Bedrock won't hold it there
+  for (const [f, s] of cur) {
+    if (s !== target || f === from) continue;
+    // V2.8: an item that can't be held in the offhand never swaps into it;
+    // it takes the first free inventory slot instead.
+    if (oldSlot === OFFHAND_SLOT && !okOff(f)) delete out[String(f)];
+    else out[String(f)] = oldSlot;
+  }
   out[String(from)] = target;
   return out;
 }
 
 export function slotLabel(s) {
+  if (s === OFFHAND_SLOT) return "Offhand";
   return s < 9 ? `Hotbar ${s + 1}` : `Inventory ${s - 8}`;
 }
 
@@ -137,13 +159,23 @@ export function startInventoryEdit(player, kitId, variant) {
   if (!inv) return false;
   inv.clearAll();
   const items = editorItems(kitId, v);
-  const slots = resolveSlots(defaultSlotsOf(kitId, v), layoutOf(profileOf(player), kitId, v));
+  const slots = resolveSlots(defaultSlotsOf(kitId, v), layoutOf(profileOf(player), kitId, v), offhandSlotsOf(kitId, v));
+  const eq = player.getComponent("minecraft:equippable");
+  try {
+    eq?.setEquipment(EquipmentSlot.Offhand, undefined);
+  } catch {}
   for (const it of items) {
     const label = it.data !== undefined ? `§d${it.name}` : it.src.name ?? undefined;
     try {
       const stack = makeItem(editorStackId(it), it.count, undefined, label, { lore: [...(it.src.lore ?? []), `${MARK}${it.from}`] });
-      stack.lockMode = ItemLockMode.inventory;
-      inv.setItem(slots.get(it.from) ?? it.from, stack);
+      // V2.8: offhand-capable items are not locked, so they can be put into
+      // (and taken out of) the offhand slot; the rest stay inventory-locked.
+      // A dropped editor item is removed by the lobby drop sweep (it is only
+      // an editor copy) and keeps its saved slot.
+      stack.lockMode = it.from === OFFHAND_SLOT || offhandCapable(editorStackId(it)) ? ItemLockMode.none : ItemLockMode.inventory;
+      const to = slots.get(it.from) ?? it.from;
+      if (to === OFFHAND_SLOT) eq?.setEquipment(EquipmentSlot.Offhand, stack);
+      else inv.setItem(to, stack);
     } catch (e) {
       console.warn(`[TierPvP] layout editor: ${it.id}: ${e}`);
     }
@@ -155,7 +187,18 @@ export function startInventoryEdit(player, kitId, variant) {
   return true;
 }
 
-/** Read the arrangement from the inventory and save it. @returns {boolean} changed */
+/** One editor stack as identifyStacks() wants it. */
+function readStack(it, slot) {
+  let lore = [];
+  try {
+    lore = it.getLore();
+  } catch {}
+  const tag = lore.find((l) => l.startsWith(MARK));
+  const from = tag ? Number(tag.slice(MARK.length)) : undefined;
+  return { slot, id: it.typeId, count: it.amount, from: Number.isInteger(from) ? from : undefined };
+}
+
+/** Read the arrangement from the inventory (+ offhand) and save it. @returns {boolean} changed */
 export function saveInventoryEdit(player) {
   const s = session(player);
   const ed = s.layoutEdit;
@@ -174,10 +217,16 @@ export function saveInventoryEdit(player) {
     const from = tag ? Number(tag.slice(MARK.length)) : undefined;
     stacks.push({ slot: i, id: it.typeId, count: it.amount, from: Number.isInteger(from) ? from : undefined });
   }
+  // V2.8: the offhand slot is part of the layout too.
+  try {
+    const off = player.getComponent("minecraft:equippable")?.getEquipment(EquipmentSlot.Offhand);
+    if (off) stacks.push(readStack(off, OFFHAND_SLOT));
+  } catch {}
   const defaults = defaultSlotsOf(ed.kitId, ed.variant);
+  const offOk = offhandSlotsOf(ed.kitId, ed.variant);
   const prev = layoutOf(profileOf(player), ed.kitId, ed.variant) ?? {};
-  const entries = identifyStacks(stacks, editorItems(ed.kitId, ed.variant), resolveSlots(defaults, prev));
-  const { layout } = layoutFromEntries(entries, defaults);
+  const entries = identifyStacks(stacks, editorItems(ed.kitId, ed.variant), resolveSlots(defaults, prev, offOk));
+  const { layout } = layoutFromEntries(entries, defaults, offOk);
   // Items missing (e.g. still on the cursor) keep their saved slot.
   const merged = { ...layout };
   const used = new Set(Object.values(layout));
