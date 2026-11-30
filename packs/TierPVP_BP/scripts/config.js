@@ -184,6 +184,10 @@ export const CONFIG = {
       colosseum: { x: 1000, z: 0 },
       forest: { x: 1000, z: 200 },
       citadel: { x: 1000, z: 400 },
+      // V2.8 maps (built on first use / by /tpvp setup; nothing existing moves)
+      sift: { x: 1000, z: 600 },
+      ocean: { x: 1000, z: 800 },
+      end: { x: 1000, z: 1000 },
     },
     ffaRadius: 32,
     duelY: 140,
@@ -191,6 +195,8 @@ export const CONFIG = {
     duelSpacing: 100,
     duelRadius: 21,
     sumoZ: 400,
+    /** V2.8: duel rows (z) of the new maps - row 4 (z 400) is the sumo row, so they continue at 500+. */
+    duelRows: { sift: 500, ocean: 600, end: 700 },
     sumoSpacing: 60,
     /** Bump to force every arena to rebuild after an update. */
     buildVersion: 2,

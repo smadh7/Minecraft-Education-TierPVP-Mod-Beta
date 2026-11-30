@@ -49,6 +49,7 @@ import "./fx.js";
 // V2.8: BUILD / DEV roles (build mode loop).
 import "./roles.js";
 import "./cartpvp.js"; // V2.8 Cart PvP cart cleanup
+import "./mapfog.js"; // V2.8 map fog (The End Dimension)
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));

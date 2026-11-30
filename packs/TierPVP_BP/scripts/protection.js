@@ -18,6 +18,7 @@ import { world, system, BlockVolume, GameMode } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit } from "./kits.js";
+import { MAPS } from "./maps.js";
 import { arenaAt, inLobby, inAfk, FFA_ARENAS, arenaBounds, innerBounds, onArenaRebuild } from "./arenas.js";
 import { isTrapper, trapperMayEdit, journalChange, trackTrapperBucket, trapperKeeps, BUCKETS, bucketTarget, bucketCandidates, bucketBlockReason, spawnEggBlockReason, noteEggUse, setPlacedGuard, GRAVITY_BLOCKS, trackFallingBlock } from "./kitrules.js";
 import { isAfkLeaveItem, leaveAfk } from "./afk.js";
@@ -274,6 +275,16 @@ const SWEEP_TYPES = ["minecraft:water", "minecraft:flowing_water", "minecraft:la
 const LIQUIDS = new Set(["minecraft:water", "minecraft:flowing_water", "minecraft:lava", "minecraft:flowing_lava"]);
 
 /**
+ * V2.8: map water on a sea map (Ocean Island) at or below the floor level is
+ * part of the map and never swept; anything above it (player buckets) is.
+ */
+export function seaKeeps(arena, loc, block) {
+  if (!MAPS[arena?.mapId]?.sea) return false;
+  const t = block?.typeId ?? "";
+  return (t === "minecraft:water" || t === "minecraft:flowing_water") && loc.y <= arena.floorY;
+}
+
+/**
  * Should the sweeper remove this liquid block? Only sources: flowing
  * liquid dries up by itself once its source is gone (removing flowing
  * blocks under a live source just makes them flicker back).
@@ -332,6 +343,7 @@ system.runInterval(() => {
         if (info && now() - info.tick < CONFIG.combat.ffaBlockDecayTicks) continue;
         const block = d.getBlock(loc);
         if (block && !isLiquidSource(block)) continue;
+        if (seaKeeps(arena, loc, block)) continue; // V2.8 Ocean Island: the lagoon is part of the map
         d.setBlockType(loc, "minecraft:air");
         placed.delete(k);
       }

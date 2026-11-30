@@ -21,7 +21,7 @@ import { pushSky, popSky } from "./skyframe.js";
 import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, ItemLockMode, BlockVolume, StructureSaveMode, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
-import { FFA_ARENAS, arenaById, innerBounds } from "./arenas.js";
+import { FFA_ARENAS, arenaById, innerBounds, mapOfArena } from "./arenas.js";
 import { ffaPlayers } from "./ffa.js";
 import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
 import { makeItem, applyKit, heal, onBeforeInventoryReset } from "./kitapply.js";
@@ -393,7 +393,7 @@ function loop() {
     nextAt = t + ticksOf(E.retrySeconds);
     return;
   }
-  const kind = L.pickKind(E.weights, rand, lastKind);
+  const kind = L.pickKind(L.weightsForMap(E.weights, mapOfArena(arenaById(arenaId))?.noEvents), rand, lastKind);
   if (!kind || !announce(kind, arenaId)) nextAt = t + ticksOf(E.retrySeconds);
 }
 
@@ -2056,6 +2056,7 @@ export function forceEvent(kind, arenaId = undefined) {
   if (!KINDS[kind]) return "Unknown event.";
   const id = arenaId ?? L.pickArena(candidateArenas(), 1);
   if (!id) return "Nobody is in an FFA arena.";
+  if (mapOfArena(arenaById(id))?.noEvents?.includes(kind)) return `${name(kind)} can't run on ${arenaById(id)?.name} (the map opts out of it).`;
   announce(kind, id, true);
   return undefined;
 }

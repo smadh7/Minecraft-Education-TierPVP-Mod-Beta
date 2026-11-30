@@ -1,0 +1,143 @@
+// V2.8 maps: THE SIFT, OCEAN ISLAND, THE END DIMENSION. Plans are built into
+// a simulated voxel world (tests/maps.test.mjs also seals / spawn-checks every
+// map). How they look and play is an in-game check.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { world, system } from "@minecraft/server";
+
+const handlers = {};
+const capture = (scope) => new Proxy({}, { get: (_t, name) => ({ subscribe: (f) => ((handlers[`${scope}.${String(name)}`] ??= []).push(f), f), unsubscribe: () => {} }) });
+world.beforeEvents = capture("before");
+world.afterEvents = capture("after");
+system.runInterval = () => 0;
+let players = [];
+world.getAllPlayers = () => players;
+
+const { Plan } = await import("../packs/TierPVP_BP/scripts/builder.js");
+const M = await import("../packs/TierPVP_BP/scripts/maps.js");
+const A = await import("../packs/TierPVP_BP/scripts/arenas.js");
+const EL = await import("../packs/TierPVP_BP/scripts/eventlogic.js");
+const { CONFIG } = await import("../packs/TierPVP_BP/scripts/config.js");
+const { LOBBY2_HOLOS } = await import("../packs/TierPVP_BP/scripts/lobbymap.js");
+const PR = await import("../packs/TierPVP_BP/scripts/protection.js");
+const MF = await import("../packs/TierPVP_BP/scripts/mapfog.js");
+const src = (f) => readFileSync(new URL(`../packs/TierPVP_BP/scripts/${f}`, import.meta.url), "utf8");
+
+function simulate(map, arena, variant) {
+  const p = new Plan();
+  map.build(p, arena.center, arena.radius, variant);
+  const w = new Map();
+  for (const op of p.allOps()) {
+    const id = typeof op.block === "string" ? op.block : op.block.id;
+    for (let x = op.a.x; x <= op.b.x; x++) for (let y = op.a.y; y <= op.b.y; y++) for (let z = op.a.z; z <= op.b.z; z++) (id === "minecraft:air" ? w.delete(`${x},${y},${z}`) : w.set(`${x},${y},${z}`, id));
+  }
+  return w;
+}
+
+test("6 maps: the 3 originals keep their ids, order and arenas; the new ones are appended", () => {
+  assert.deepEqual(M.MAP_IDS, ["colosseum", "forest", "citadel", "sift", "ocean", "end"]);
+  for (const id of ["colosseum", "forest", "citadel"]) assert.equal(A.ffaArena(id).id, `ffa_${id}`);
+  // original duel copies did not move (their built state stays valid)
+  assert.equal(A.arenaById("duel_citadel_0").center.z, 200);
+  assert.equal(A.arenaById("duel_sift_0").center.z, 500, "new duel rows skip the sumo row (z 400)");
+  assert.equal(A.arenaById("duel_end_4").center.z, 700);
+  assert.deepEqual(A.ffaArena("end").center, { x: 1000, y: CONFIG.world.ffaY, z: 1000 });
+  for (const id of ["sift", "ocean", "end"]) assert.ok(LOBBY2_HOLOS[`ffaMap_${id}`], `lobby counter for ${id}`);
+  assert.match(src("ui.js"), /Any of the \$\{MAP_IDS\.length\} arenas/);
+});
+
+test("THE SIFT: two grated decks with 3x3 drop holes over a solid floor, scaffolding to climb", () => {
+  const arena = A.ffaArena("sift");
+  const w = simulate(M.MAPS.sift, arena, "ffa");
+  const c = arena.center;
+  for (const h of M.SIFT_DECKS) {
+    let holes = 0;
+    let solid = 0;
+    for (let x = c.x - 28; x <= c.x + 28; x++)
+      for (let z = c.z - 28; z <= c.z + 28; z++) {
+        if (w.get(`${x},${c.y + h},${z}`)) solid++;
+        else holes++;
+      }
+    assert.ok(holes > 200 && solid > holes, `deck +${h}: ${holes} hole cells, ${solid} solid`);
+  }
+  // a hole is a full 3x3 opening (a player fits through)
+  const d = 0;
+  let found = false;
+  for (let dx = -20; dx <= 20 && !found; dx++)
+    for (let dz = -20; dz <= 20 && !found; dz++) {
+      let all = true;
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (!M.siftHole(c.x + dx + i, c.z + dz + j, c, arena.radius, d)) all = false;
+      found = all;
+    }
+  assert.ok(found, "3x3 drop hole exists");
+  assert.ok(!M.siftHole(c.x, c.z, c, arena.radius, 0), "the centre is solid");
+  let scaff = 0;
+  for (const v of w.values()) if (v === "minecraft:scaffolding") scaff++;
+  assert.ok(scaff >= 8 * M.SIFT_DECKS[1], "8 scaffolding towers reach the top deck");
+  // ground floor solid everywhere
+  for (let x = c.x - arena.radius; x <= c.x + arena.radius; x += 5) for (let z = c.z - arena.radius; z <= c.z + arena.radius; z += 5) assert.ok(w.get(`${x},${c.y},${z}`));
+});
+
+test("OCEAN ISLAND: real lagoon water, island + islet spawns; sea water never swept; no FLOOR IS LAVA", () => {
+  const arena = A.ffaArena("ocean");
+  const w = simulate(M.MAPS.ocean, arena, "ffa");
+  const c = arena.center;
+  let water = 0;
+  for (const v of w.values()) if (v === "minecraft:water") water++;
+  assert.ok(water > 10000, `lagoon (${water} water blocks)`);
+  assert.equal(w.get(`${c.x + 20},${c.y},${c.z + 6}`), "minecraft:water", "open water between the islets");
+  assert.ok(w.get(`${c.x + 20},${c.y - 4},${c.z + 6}`), "sea bed under it");
+  assert.ok(c.y - 4 > c.y - CONFIG.combat.voidDepth, "swimming at the bottom is not a void death");
+  // sweep exemption
+  assert.equal(PR.seaKeeps(arena, { x: 0, y: arena.floorY, z: 0 }, { typeId: "minecraft:water" }), true);
+  assert.equal(PR.seaKeeps(arena, { x: 0, y: arena.floorY + 1, z: 0 }, { typeId: "minecraft:water" }), false, "a placed bucket above sea level still decays");
+  assert.equal(PR.seaKeeps(arena, { x: 0, y: arena.floorY, z: 0 }, { typeId: "minecraft:lava" }), false);
+  assert.equal(PR.seaKeeps(A.ffaArena("forest"), { x: 0, y: 0, z: 0 }, { typeId: "minecraft:water" }), false, "only sea maps");
+  assert.match(src("protection.js"), /if \(seaKeeps\(arena, loc, block\)\) continue;/);
+  // events
+  const wts = EL.weightsForMap(CONFIG.events.weights, M.MAPS.ocean.noEvents);
+  assert.equal(wts.lava, 0);
+  assert.equal(EL.weightsForMap(CONFIG.events.weights, undefined).lava, CONFIG.events.weights.lava);
+  for (let i = 0; i < 50; i++) assert.notEqual(EL.pickKind(wts, Math.random, undefined), "lava");
+  assert.match(src("events.js"), /noEvents\?\.includes\(kind\)\) return/, "admins can't force it there either");
+});
+
+test("THE END DIMENSION: floating island over the void, bridges to every spawn islet, End fog", () => {
+  const arena = A.ffaArena("end");
+  const w = simulate(M.MAPS.end, arena, "ffa");
+  const c = arena.center;
+  let es = 0;
+  for (const v of w.values()) if (v === "minecraft:end_stone") es++;
+  assert.ok(es > 500);
+  // void between two islets (nothing below the floor level there, down to the basin)
+  const a = Math.PI / 8;
+  const vx = Math.round(c.x + Math.cos(a) * 25);
+  const vz = Math.round(c.z + Math.sin(a) * 25);
+  for (let y = c.y; y > c.y - 10; y--) assert.equal(w.get(`${vx},${y},${vz}`), undefined, `void at ${vx},${y},${vz}`);
+  // every spawn is connected: walk the bridge from the islet to the island
+  for (const sp of M.MAPS.end.layout(c, arena.radius, "ffa").ffa) {
+    const ang = Math.atan2(sp.pos.z - c.z, sp.pos.x - c.x);
+    for (let d = Math.floor(arena.radius * 0.5) - 1; d <= Math.floor(arena.radius * 0.78) - 2; d++) {
+      const bx = Math.round(c.x + Math.cos(ang) * d);
+      const bz = Math.round(c.z + Math.sin(ang) * d);
+      assert.ok(w.get(`${bx},${c.y},${bz}`), `bridge cell ${d} towards spawn ${sp.pos.x},${sp.pos.z}`);
+    }
+  }
+  // fog
+  assert.equal(M.MAPS.end.fog, "tpvp:map_end");
+  const fog = JSON.parse(readFileSync(new URL("../packs/TierPVP_RP/fogs/tpvp_map_end.json", import.meta.url), "utf8"));
+  assert.equal(fog["minecraft:fog_settings"].description.identifier, "tpvp:map_end");
+  const cmds = [];
+  const p = { id: "p1", location: { x: c.x, y: c.y + 1, z: c.z }, runCommand: (s) => cmds.push(s) };
+  players = [p];
+  MF.tickMapFog();
+  assert.deepEqual(cmds, ["fog @s remove tpvp_map", "fog @s push tpvp:map_end tpvp_map"]);
+  MF.tickMapFog();
+  assert.equal(cmds.length, 2, "not re-sent every second");
+  p.location = { ...CONFIG.world.lobbySpawn };
+  MF.tickMapFog();
+  assert.deepEqual(cmds.slice(2), ["fog @s remove tpvp_map"], "removed outside the arena");
+  assert.match(src("main.js"), /import "\.\/mapfog\.js"/);
+  assert.ok(existsSync(new URL("../packs/TierPVP_RP/fogs/tpvp_map_end.json", import.meta.url)));
+});

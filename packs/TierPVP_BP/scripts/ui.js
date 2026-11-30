@@ -190,7 +190,7 @@ export async function pickMap(player, titleText, withRandom = true, extra = (id)
   const ids = withRandom ? ["random", ...MAP_IDS] : MAP_IDS;
   const form = new ActionFormData().title(titleText);
   for (const id of ids) {
-    if (id === "random") form.button("§0Random map\n§8Any of the 3 arenas", "textures/items/compass_item");
+    if (id === "random") form.button(`§0Random map\n§8Any of the ${MAP_IDS.length} arenas`, "textures/items/compass_item");
     else form.button(`§0${MAPS[id].name}${extra(id)}\n§8${MAPS[id].desc.slice(0, 40)}`, MAPS[id].icon);
   }
   const res = await showForm(player, form);

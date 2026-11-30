@@ -7,6 +7,9 @@
 //    1. Colosseum      — sandstone arena, pillars, central dais
 //    2. Forest Ruins   — rolling grass hills, trees, crumbling walls, tower
 //    3. Nether Citadel — blackstone courtyard, nether-brick keep, obsidian
+//    4. The Sift       — V2.8: three stacked sieve floors (drop holes, scaffolding)
+//    5. Ocean Island   — V2.8: palm island, spawn islets, real lagoon water
+//    6. The End        — V2.8: floating end island over the void, End fog
 //    +  Sumo Platform  — tiny ring floating in the void (Sumo kit only)
 //    +  Training Pit   — private practice ring
 //    +  AFK Garden     — small protected island for /afk (V2.1)
@@ -35,6 +38,9 @@ const leaves = (type) => ({ id: `minecraft:${type}_leaves`, states: { persistent
  * @property {number} [height] ceiling height above the floor
  * @property {(c:V3, R:number, variant:"ffa"|"duel") => {ffa:Spawn[], duel:[Spawn,Spawn], floorY:number}} layout
  * @property {(p:Plan, c:V3, R:number, variant:"ffa"|"duel") => void} build
+ * @property {boolean} [sea]        V2.8: map water at/below the floor level belongs to the map (never swept)
+ * @property {string[]} [noEvents]  V2.8: FFA events never run on this map
+ * @property {string} [fog]         V2.8: fog players inside the arena see (RP fogs/)
  */
 
 /** Depth of the sealed basin below the floor surface (kill plane sits above it). */
@@ -509,7 +515,237 @@ const afkGarden = {
   },
 };
 
-export const MAPS = { colosseum, forest, citadel };
+
+// =============================================================================
+//  V2.8  4. THE SIFT
+//  Three stacked sieve floors: a solid deepslate ground floor and two grated
+//  copper decks above it with a seeded pattern of 3x3 drop holes. Fight on a
+//  deck, drop through a hole onto your enemy, climb back up the scaffolding
+//  towers. (Interpretation of "THE SIFT": a vertical map that sifts players
+//  down through its floors.)
+// =============================================================================
+/** Deck heights above the floor. */
+export const SIFT_DECKS = [6, 12];
+/** Is (x,z) a drop hole on deck `d`? Seeded 4x4-cell sieve, never at the centre or the spawns. */
+export function siftHole(x, z, c, R, d) {
+  const dx = x - c.x;
+  const dz = z - c.z;
+  if (Math.max(Math.abs(dx), Math.abs(dz)) > R - 4) return false; // solid rim
+  if (dx * dx + dz * dz <= 9) return false; // solid centre
+  const cx = Math.floor((dx + 64) / 4);
+  const cz = Math.floor((dz + 64) / 4);
+  if ((dx + 64) % 4 === 3 || (dz + 64) % 4 === 3) return false; // 1-wide grate between holes
+  return (cx * 7 + cz * 11 + d * 5) % 4 === 0;
+}
+/** @type {MapDef} */
+const sift = {
+  id: "sift",
+  name: "The Sift",
+  icon: "textures/blocks/copper_grate",
+  desc: "Three stacked sieve floors. Drop through the holes, climb the scaffolding.",
+  pad: 2,
+  height: 34,
+  layout(c, R) {
+    const y = c.y + 1;
+    return { ffa: ringSpawns(c, Math.floor(R * 0.78), 8, y), duel: duelPair(c, Math.floor(R * 0.7), y), floorY: c.y };
+  },
+  build(p, c, R, variant) {
+    shell(p, c, R, this.pad, this.height);
+    const y = c.y;
+    const H = R + this.pad;
+    // Ground floor (solid to the barrier, no void).
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:deepslate_tiles");
+    p.box(c.x - H, y, c.z - H, c.x + H, y, c.z + H, "minecraft:polished_deepslate");
+    p.grid(c.x - R, c.z - R, c.x + R, c.z + R, y, y, (x, z) => ((x + z) % 9 === 0 && (x - z) % 9 === 0 ? "minecraft:sea_lantern" : undefined));
+    // Outer wall up to the top deck.
+    p.walls(c.x - R, y + 1, c.z - R, c.x + R, y + SIFT_DECKS[1] + 2, c.z + R, "minecraft:tuff_bricks");
+    // Decks with drop holes (merged row runs).
+    SIFT_DECKS.forEach((h, d) => {
+      p.grid(c.x - R + 1, c.z - R + 1, c.x + R - 1, c.z + R - 1, y + h, y + h, (x, z) => {
+        if (siftHole(x, z, c, R, d)) return undefined;
+        const edge = Math.max(Math.abs(x - c.x), Math.abs(z - c.z));
+        return edge > R - 4 ? "minecraft:waxed_cut_copper" : (x + z + d) % 2 === 0 ? "minecraft:waxed_copper_grate" : "minecraft:waxed_oxidized_cut_copper";
+      });
+      // Light under every deck so the ground floor is never dark.
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) p.set(c.x + sx * Math.floor(R / 2), y + h, c.z + sz * Math.floor(R / 2), "minecraft:sea_lantern");
+    });
+    // Scaffolding towers (climbable) at the corners and mid-sides, ground floor to the top deck.
+    const towers = variant === "ffa" ? 8 : 4;
+    const tr = R - 2;
+    const spots = [[1, 1], [-1, -1], [1, -1], [-1, 1], [1, 0], [-1, 0], [0, 1], [0, -1]].slice(0, towers);
+    for (const [sx, sz] of spots) {
+      const x = c.x + sx * tr;
+      const z = c.z + sz * tr;
+      p.box(x, y + 1, z, x, y + SIFT_DECKS[1], z, "minecraft:scaffolding");
+    }
+    // Central pillar with a crown on the top deck.
+    p.box(c.x - 1, y + 1, c.z - 1, c.x + 1, y + SIFT_DECKS[1] - 1, c.z + 1, "minecraft:polished_tuff");
+    p.set(c.x, y + SIFT_DECKS[1] + 1, c.z, "minecraft:sea_lantern");
+  },
+};
+
+// =============================================================================
+//  V2.8  5. OCEAN ISLAND
+//  A palm island in a shallow lagoon, with a ring of sand islets (the spawns)
+//  and a sunken shipwreck. The lagoon is real water: swim, clutch, fight in
+//  it. Its water is part of the map (protection.js never sweeps sea-level
+//  water on this map; water a player places above it still decays). The FLOOR
+//  IS LAVA event is not run here (lava + sea water would turn into stone).
+// =============================================================================
+/** @type {MapDef & {sea:boolean, noEvents:string[]}} */
+const ocean = {
+  id: "ocean",
+  name: "Ocean Island",
+  icon: "textures/blocks/sand",
+  desc: "Palm island in a lagoon: islets, a shipwreck and open water.",
+  pad: 2,
+  height: 34,
+  sea: true,
+  noEvents: ["lava"],
+  layout(c, R) {
+    const y = c.y + 2;
+    const rr = Math.floor(R * 0.78);
+    return { ffa: ringSpawns(c, rr, 8, y), duel: duelPair(c, rr, y), floorY: c.y };
+  },
+  build(p, c, R, variant) {
+    const r = rng(9090 + R);
+    shell(p, c, R, this.pad, this.height);
+    const y = c.y;
+    const H = R + this.pad;
+    // Sea bed + 4-deep lagoon up to the floor level.
+    p.box(c.x - H, y - 6, c.z - H, c.x + H, y - 5, c.z + H, "minecraft:sandstone");
+    p.box(c.x - H, y - 4, c.z - H, c.x + H, y - 4, c.z + H, "minecraft:sand");
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y, c.z + H, "minecraft:water");
+    // Coral patches on the sea bed.
+    const corals = ["minecraft:tube_coral_block", "minecraft:brain_coral_block", "minecraft:fire_coral_block", "minecraft:horn_coral_block"];
+    for (let i = 0; i < (variant === "ffa" ? 40 : 18); i++) {
+      const x = Math.round(c.x + (r() * 2 - 1) * (H - 1));
+      const z = Math.round(c.z + (r() * 2 - 1) * (H - 1));
+      p.set(x, y - 3, z, corals[Math.floor(r() * corals.length)]);
+    }
+    // Main island: sand cone with a grassy top and palms.
+    const ri = Math.floor(R * 0.38);
+    p.disc(c.x, c.z, y - 3, y, ri + 2, "minecraft:sand");
+    p.disc(c.x, c.z, y + 1, y + 1, ri, "minecraft:sand");
+    p.disc(c.x, c.z, y + 1, y + 1, ri - 2, "minecraft:grass_block");
+    p.disc(c.x, c.z, y + 2, y + 2, Math.max(2, ri - 5), "minecraft:grass_block");
+    const palms = variant === "ffa" ? 5 : 3;
+    for (let i = 0; i < palms; i++) {
+      const a = (i / palms) * Math.PI * 2 + 0.4;
+      const px = Math.round(c.x + Math.cos(a) * (ri - 3));
+      const pz = Math.round(c.z + Math.sin(a) * (ri - 3));
+      const base = y + 2;
+      const h = 4 + (i % 2);
+      p.box(px, base, pz, px, base + h, pz, "minecraft:jungle_log");
+      const lv = { id: "minecraft:jungle_leaves", states: { persistent_bit: true } };
+      p.box(px - 2, base + h + 1, pz, px + 2, base + h + 1, pz, lv);
+      p.box(px, base + h + 1, pz - 2, px, base + h + 1, pz + 2, lv);
+      p.set(px, base + h + 2, pz, lv);
+    }
+    // Lookout hut in the middle (cover).
+    p.box(c.x - 1, y + 3, c.z - 1, c.x + 1, y + 3, c.z + 1, "minecraft:oak_planks");
+    p.box(c.x - 1, y + 3, c.z, c.x + 1, y + 4, c.z, "minecraft:air");
+    p.box(c.x, y + 3, c.z - 1, c.x, y + 4, c.z + 1, "minecraft:air");
+    p.set(c.x, y + 2, c.z, "minecraft:sea_lantern");
+    // Spawn islets (one per spawn point).
+    const rr = Math.floor(R * 0.78);
+    for (const s of ringSpawns(c, rr, 8, y + 2)) {
+      const x = Math.floor(s.pos.x);
+      const z = Math.floor(s.pos.z);
+      p.disc(x, z, y - 3, y + 1, 2, "minecraft:sand");
+      p.set(x, y + 1, z, "minecraft:sandstone");
+    }
+    // Sunken shipwreck between two islets (spruce hull, partly under water).
+    const wx = c.x + Math.round(Math.cos(-Math.PI / 8) * R * 0.6);
+    const wz = c.z + Math.round(Math.sin(-Math.PI / 8) * R * 0.6);
+    p.box(wx - 4, y - 3, wz - 1, wx + 4, y - 3, wz + 1, "minecraft:spruce_planks");
+    p.walls(wx - 4, y - 2, wz - 1, wx + 4, y, wz + 1, "minecraft:spruce_planks");
+    p.box(wx - 3, y - 2, wz, wx + 3, y, wz, "minecraft:water");
+    p.box(wx, y - 2, wz, wx, y + 4, wz, "minecraft:stripped_spruce_log");
+    // Sea lanterns on the sea bed for light.
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+      p.set(Math.round(c.x + Math.cos(a) * (R * 0.6)), y - 4, Math.round(c.z + Math.sin(a) * (R * 0.6)), "minecraft:sea_lantern");
+    }
+  },
+};
+
+// =============================================================================
+//  V2.8  6. THE END DIMENSION
+//  An End-style arena: a floating end-stone island over the void, obsidian
+//  spikes with end rods, purpur bridges to a ring of spawn islets and a
+//  bedrock exit-portal plinth. Falling = void death. It is built in the
+//  overworld like every other arena (the whole add-on runs in one dimension,
+//  and stable scripts cannot keep players / arenas in the real End safely);
+//  players inside get a dark-violet End fog (skyframe.js map fog).
+// =============================================================================
+/** @type {MapDef & {fog:string}} */
+const end = {
+  id: "end",
+  name: "The End Dimension",
+  icon: "textures/blocks/end_stone",
+  desc: "Floating end island over the void: spikes, purpur bridges. Don't fall.",
+  pad: 4,
+  height: 34,
+  fog: "tpvp:map_end",
+  layout(c, R) {
+    const y = c.y + 1;
+    const rr = Math.floor(R * 0.78);
+    return { ffa: ringSpawns(c, rr, 8, y), duel: duelPair(c, rr, y), floorY: c.y };
+  },
+  build(p, c, R, variant) {
+    const r = rng(1010 + R);
+    shell(p, c, R, this.pad, this.height);
+    const y = c.y;
+    // Main island (tapered underside = floating island).
+    const ri = Math.floor(R * 0.5);
+    p.disc(c.x, c.z, y - 1, y, ri, "minecraft:end_stone");
+    p.disc(c.x, c.z, y - 2, y - 2, ri - 2, "minecraft:end_stone");
+    p.disc(c.x, c.z, y - 3, y - 3, Math.max(2, ri - 4), "minecraft:end_stone");
+    p.disc(c.x, c.z, y - 5, y - 4, Math.max(1, ri - 7), "minecraft:end_stone");
+    p.grid(c.x - ri, c.z - ri, c.x + ri, c.z + ri, y, y, (x, z) => ((x - c.x) ** 2 + (z - c.z) ** 2 <= ri * ri && (x * 5 + z * 3) % 13 === 0 ? "minecraft:end_bricks" : undefined));
+    // Exit-portal plinth.
+    p.disc(c.x, c.z, y + 1, y + 1, 2, "minecraft:bedrock");
+    p.box(c.x, y + 2, c.z, c.x, y + 4, c.z, "minecraft:bedrock");
+    for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) p.set(c.x + sx, y + 4, c.z + sz, { id: "minecraft:end_rod", states: { facing_direction: 1 } });
+    // Obsidian spikes with an end rod on top (cover).
+    const spikes = variant === "ffa" ? 6 : 4;
+    for (let i = 0; i < spikes; i++) {
+      const a = (i / spikes) * Math.PI * 2 + Math.PI / spikes;
+      const sx = Math.round(c.x + Math.cos(a) * (ri * 0.6));
+      const sz = Math.round(c.z + Math.sin(a) * (ri * 0.6));
+      const h = 5 + Math.floor(r() * 4);
+      p.box(sx, y + 1, sz, sx + 1, y + h, sz + 1, i % 3 === 0 ? "minecraft:crying_obsidian" : "minecraft:obsidian");
+      p.set(sx, y + h + 1, sz, { id: "minecraft:end_rod", states: { facing_direction: 1 } });
+    }
+    // Chorus on the island rim.
+    for (let i = 0; i < (variant === "ffa" ? 6 : 3); i++) {
+      const a = r() * Math.PI * 2;
+      const x = Math.round(c.x + Math.cos(a) * (ri - 2));
+      const z = Math.round(c.z + Math.sin(a) * (ri - 2));
+      p.box(x, y + 1, z, x, y + 2, z, "minecraft:chorus_plant");
+      p.set(x, y + 3, z, "minecraft:chorus_flower");
+    }
+    // Spawn islets + purpur bridges to the main island.
+    const rr = Math.floor(R * 0.78);
+    for (const s of ringSpawns(c, rr, 8, y + 1)) {
+      const x = Math.floor(s.pos.x);
+      const z = Math.floor(s.pos.z);
+      p.disc(x, z, y - 1, y, 2, "minecraft:end_stone");
+      p.set(x, y - 2, z, "minecraft:end_stone");
+      const ang = Math.atan2(z - c.z, x - c.x);
+      for (let d = ri - 1; d <= rr - 2; d++) {
+        const bx = Math.round(c.x + Math.cos(ang) * d);
+        const bz = Math.round(c.z + Math.sin(ang) * d);
+        p.box(bx, y, bz, bx + (Math.abs(Math.sin(ang)) > 0.5 ? 1 : 0), y, bz + (Math.abs(Math.sin(ang)) > 0.5 ? 0 : 1), "minecraft:purpur_block");
+      }
+      p.set(x, y, z, "minecraft:purpur_pillar");
+    }
+  },
+};
+
+/** V2.8: + The Sift, Ocean Island, The End Dimension (appended: existing arena ids unchanged). */
+export const MAPS = { colosseum, forest, citadel, sift, ocean, end };
 export const AFK_MAP = afkGarden;
 export const SUMO_MAP = sumo;
 export const PRACTICE_MAP = practice;

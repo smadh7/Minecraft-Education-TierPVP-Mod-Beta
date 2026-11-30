@@ -67,7 +67,7 @@ for (const id of MAP_IDS) {
 }
 MAP_IDS.forEach((id, i) => {
   for (let s = 0; s < CONFIG.duels.slotsPerMap; s++) {
-    const c = { x: W.duelBaseX + s * W.duelSpacing, y: W.duelY, z: i * W.duelSpacing };
+    const c = { x: W.duelBaseX + s * W.duelSpacing, y: W.duelY, z: W.duelRows?.[id] ?? i * W.duelSpacing };
     DUEL_ARENAS.push(makeArena(`duel_${id}_${s}`, "duel", MAPS[id], c, W.duelRadius));
   }
 });
@@ -85,6 +85,11 @@ export const ALL_ARENAS = [...FFA_ARENAS, ...DUEL_ARENAS, ...PRACTICE_ARENAS];
 
 /** The AFK garden (not a combat arena: protected like the lobby). */
 export const AFK_ARENA = makeArena("afk", "afk", AFK_MAP, { ...W.afk }, W.afkRadius);
+
+/** V2.8: the map definition of an arena (sea / noEvents / fog flags). */
+export function mapOfArena(a) {
+  return a ? mapOf(a) : undefined;
+}
 
 export function arenaById(id) {
   return ALL_ARENAS.find((a) => a.id === id);

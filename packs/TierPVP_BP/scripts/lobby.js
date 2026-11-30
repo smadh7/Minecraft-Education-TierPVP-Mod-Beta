@@ -194,7 +194,7 @@ function holoText(id) {
       return [
         "§e§lHOW TO PLAY",
         "§fSword item §7- Duels (ranked queue / challenge)",
-        "§fAxe item §7- Free For All (3 maps)",
+        `§fAxe item §7- Free For All (${MAP_IDS.length} maps)`,
         "§fStar §7- Profile & leaderboards",
         `§7${KITS.length} kits | /duel <name> | /accept | /spawn`,
       ].join("\n");

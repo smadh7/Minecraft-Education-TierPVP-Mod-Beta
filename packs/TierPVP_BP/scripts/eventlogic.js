@@ -50,6 +50,18 @@ export function pickKind(weights, rand, last) {
 }
 
 /**
+ * V2.8: event weights for one map - kinds the map opts out of (MapDef
+ * noEvents, e.g. FLOOR IS LAVA on Ocean Island) get weight 0.
+ * @param {Record<string, number>} weights
+ * @param {string[]|undefined} noEvents
+ */
+export function weightsForMap(weights, noEvents) {
+  const out = { ...weights };
+  for (const k of noEvents ?? []) out[k] = 0;
+  return out;
+}
+
+/**
  * The FFA arena with the most players (ties: first listed), if it has at
  * least `min`. Duels / practice are never candidates.
  * @param {{id:string, count:number, ready:boolean}[]} arenas

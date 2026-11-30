@@ -54,6 +54,10 @@ export const LOBBY2_HOLOS = {
   ffaMap_colosseum: { x: 38.5, y: 3.6, z: -8.5, lines: 2 },
   ffaMap_forest: { x: 38.5, y: 3.6, z: 0.5, lines: 2 },
   ffaMap_citadel: { x: 38.5, y: 3.6, z: 9.5, lines: 2 },
+  // V2.8 maps: a second row of counters above the first (holograms only, no blocks change)
+  ffaMap_sift: { x: 38.5, y: 4.9, z: -8.5, lines: 2 },
+  ffaMap_ocean: { x: 38.5, y: 4.9, z: 0.5, lines: 2 },
+  ffaMap_end: { x: 38.5, y: 4.9, z: 9.5, lines: 2 },
   // Duels wing (west)
   duelInfo: { x: -38.5, y: 3.8, z: 0.5, lines: 4 },
   kitsA: { x: -41.5, y: 2.6, z: -8.5, lines: 13 },
