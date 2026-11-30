@@ -151,6 +151,7 @@ function onJoin(player, reload = false) {
       const old = LEGACY_LABEL_BY_RANK[t28.rank];
       const yours = old && old !== t28.id ? ` §7Yours: §f${old} §7-> ${tierLabel(t28)}§7 (same Elo, same position).` : "";
       msg(player, `§6TierPvP V2.8: §7the tier ladder is now §fLT5 < LT4 < LT3 < LT2 < LT1 < HT5 < ... < HT1 < GT2 < GT1§7 (two new Grand tiers on top). Nobody moved up or down.${yours}`);
+      msg(player, "§6TierPvP V2.8: §7new maps §fThe Sift§7, §fOcean Island§7, §fThe End§7; the §cCART PVP§7 kit (§fExtra Kits§7); 8 new FFA events; §6KING OF VOWS§7 and two new lobby corners; new pets and the §fTRAIN CHOKE§7 flash. Spawn protection is now §f5s§7 everywhere.");
     }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");

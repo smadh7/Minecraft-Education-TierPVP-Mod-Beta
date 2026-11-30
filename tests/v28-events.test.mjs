@@ -479,3 +479,21 @@ test("regression: the HUSS holder logging out passes it on (nobody is blown up f
   assert.equal(leaver.killed, 0, "the leaver is not blown up");
   assert.equal(players.filter((p) => p.killed > 0).length, 1, "exactly one remaining holder blown up");
 });
+
+test("regression: all kits (25 from V2.7.1 + V2.8 additions) still apply in every mode they allow, with gear, and are unaffected by events", () => {
+  if (EV.eventStatus().state === "running" || EV.eventStatus().state === "warning") EV.stopEvent();
+  assert.ok(KITS_MOD.KIT_IDS.length >= 27, `kit count ${KITS_MOD.KIT_IDS.length}`);
+  const p = fakePlayer("KitTester");
+  players = [p];
+  for (const id of KITS_MOD.KIT_IDS) {
+    const kit = KITS_MOD.fightKit(id);
+    assert.ok(kit, `${id} resolves`);
+    for (const mode of ["ffa", "duel", "practice"]) {
+      if (mode === "ffa" && !kit.rules?.ffa) continue;
+      assert.notEqual(KA.applyKit(p, id, { mode }), false, `${id} (${mode}) applies`);
+      const gear = p.items.filter(Boolean).length + Object.values(p.equip).filter(Boolean).length;
+      assert.ok(gear > 0 || (p.cmds?.length ?? 0) > 0 || id === "boxing", `${id} (${mode}) gives gear (${gear})`);
+      assert.ok(!p.items.some((it) => it?.getLore?.().includes(EV.EVENT_LORE)), `${id}: no event item`);
+    }
+  }
+});

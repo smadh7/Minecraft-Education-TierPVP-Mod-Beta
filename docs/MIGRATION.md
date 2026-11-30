@@ -1,3 +1,75 @@
+# Upgrading to V2.8.0
+
+**Short version:** install `TierPVP-v2.8.0.mcaddon` over V2.7.1 or any older version. The pack UUIDs are the same and the version is 2.8.0; remove older packs if the world still lists them. Install both packs and open the same world. **Nothing is reset.** Then type **`/datacheck`** as the admin: it should list the new `pre_v2_8` backup.
+
+The only build work is the 3 new maps, which are built automatically (see below). Nothing else needs a rebuild.
+
+## What happens on the first start
+1. **Backup first: `pre_v2_8`.**
+   - Every profile is copied exactly as stored (the raw text), and every playtime value goes to `pre_v2_8_playtime`.
+   - This is the same method as V2.7.1. It runs once per world, before V2.8 writes anything, and the backup is listed in `/admin` → Backups.
+   - If it can't be written, the bulk migration is skipped and the admin is told. Profiles are then only written when they change in play.
+   - Older backups (`pre_v2_7_1`, `pre_v2_7`, …) are never touched.
+2. **All the V2.7.1 save-data guards stay:**
+   - temporary profiles until the data is really read;
+   - `save()` refuses outdated copies and empty profiles over progress.
+3. **Still data version 28.** No field is removed or renamed. The new profile data is only written on first use:
+   - the vow state;
+   - pet unlocks (players who already finished CLOCKED OUT get NANAMI'S CLEAVER on their next join);
+   - the one-time tier notice marker.
+
+   The swap Elo bank and the anti-farm counters live in memory only.
+4. **New world properties:**
+   - `tpvp:roles` (BUILD / DEV);
+   - `tpvp:buildzones`;
+   - `tpvp:evstats` (OG NETHERITE tally, separate from profiles);
+   - `tpvp:duovotes` (lobby corner).
+
+## Things that look different (on purpose)
+- **Tier labels:** the ranks are relabelled to LT5 < … < LT1 < HT5 < … < HT1, and **GT2 (2250)** and **GT1 (2500)** are new. The thresholds are unchanged, so nobody's Elo or rank number moves; only the label does. Everyone sees their old and new label once.
+- **NethOP is weaker** (see the CHANGELOG). The original V2.7.1 NethOP only exists inside the OG NETHERITE event.
+- **Kit menu:** first Main Kits or Extra Kits, then the kit.
+- **Spawn protection is 5 s, and you can't attack while protected.**
+- **Maps:** the 3 new FFA arenas and their duel copies are built automatically on the first start. Admins see "Building FFA map …" in chat, and an FFA map that is still being built says so. Existing arenas and the lobby are **not** rebuilt: the GT tiers appear on the ladder hologram, not as pillars.
+- **Bow arrows do 2.5× damage.**
+
+## Settings you may want to check (`config.js`)
+- `admin.build`: player names that get the BUILD role. The DEV role is managed in game with `/dev`.
+- `events.weights`: set an event's weight to 0 to switch it off. ELO RAIN is always 0 (admin only).
+- `events.elo_rain`: pool limits (10–500, default 100) and number of drops.
+- `attributeSwap.elo`: the 0.5 Elo per swap and its anti-farm limits.
+
+## Rolling back
+Install V2.7.1 again. It uses the same data version (28) and keeps unknown top-level fields. This was not tested with V2.8 data: V2.8-only content such as the Cart kit stats, vows and pets is simply not shown, and it may be dropped if V2.7.1 rewrites that block. If you also want the data from before the update, use `/admin` → Backups → **Before V2.8 update**. The current data is backed up first as `before_restore`.
+
+## Known limits (honest notes)
+- **OG NETHERITE:** the restore snapshots live in memory. They survive a death or a reconnect, but **not a server restart** during the event. A player who is outside the arena when the event ends keeps their lobby state.
+- **Bow ×2.5:** an arrow is matched to the bow in the shooter's main hand.
+- **Swap Elo bank:** in memory, so half an Elo not yet paid is lost on a restart.
+- **Sky framing:** there is no per-player skybox, so the backdrop is `/fog` plus camera framing.
+- **TRAIN CHOKE:** the train cars may stutter.
+- **The End map** is in the overworld with an End fog (the add-on runs in one dimension).
+- **CART PVP:** carts are credited as described in the CHANGELOG. The Cart bow has no Power.
+- **New events:**
+  - teams are shown with name-tag lines and coloured particles (no real scoreboard teams);
+  - RED LIGHT GREEN LIGHT checks horizontal movement only, after a grace period;
+  - ELO RAIN drops are particle markers, not items;
+  - players still in placement can't collect ELO RAIN Elo;
+  - late joiners can't win RED LIGHT GREEN LIGHT.
+
+## In-game checklist (not done yet)
+1. Open an upgraded world and run `/datacheck`. The profiles should be loaded and `pre_v2_8` listed.
+2. Check that the Water Clutch water stays and a landing is rated SUCCESS.
+3. Save an offhand layout, rejoin, and check it is applied.
+4. Check the 5 s spawn protection in FFA, duels, Sumo and Practice.
+5. Run each new event once from `/admin` → Events, including ELO RAIN with a small pool.
+6. Play CART PVP on rails.
+7. Visit the 3 new maps.
+8. Check the corners, the KING OF VOWS, the pets and TRAIN CHOKE.
+9. As the BUILD player, check that build mode only works inside a construction zone.
+
+---
+
 # Upgrading to V2.7.1 (save-data hotfix): what happens to player data
 
 **Short version:** install `TierPVP-v2.7.1.mcaddon` over v2.7.0 (or any older version). It uses the same pack UUIDs, version 2.7.1; remove older packs if the world still lists them. Install both packs and open the same world. **Nothing is reset.** Then type **`/datacheck`** (as the admin) and read the result.

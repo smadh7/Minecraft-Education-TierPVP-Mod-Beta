@@ -89,7 +89,7 @@ const profileKeys = (w) => Object.keys(w).filter((k) => k.startsWith("tpvp:p:"))
 //  Upgrade paths (worlds saved by the real older releases)
 // ---------------------------------------------------------------------------
 for (const tag of ["v2.3.0", "v2.6.0", "v2.7.0"]) {
-  test(`${tag} world -> V2.7.1: every stored value kept, pre_v2_7_1 backup = exact copy`, () => {
+  test(`${tag} world -> V2.7.1 / V2.8: every stored value kept, pre_v2_7_1 + pre_v2_8 backups = exact copies`, () => {
     const before = readWorld(FIX(tag));
     const f = tmpWorld(FIX(tag));
     const out = play(f, joinPlayLeave(HOST, GUEST));
@@ -103,6 +103,12 @@ for (const tag of ["v2.3.0", "v2.6.0", "v2.7.0"]) {
     for (const id of [HOST[0], GUEST[0], OFFLINE[0]]) assert.deepEqual(backed.find((p) => p.id === id), JSON.parse(before[P(id)]));
     const times = JSON.parse(after["tpvp:bak:pre_v2_7_1_playtime:0"]);
     assert.deepEqual(Object.fromEntries(times.map((t) => [t.pid, t.s])), { [HOST[0]]: before[T(HOST[0])], [GUEST[0]]: before[T(GUEST[0])], [OFFLINE[0]]: before[T(OFFLINE[0])] });
+    // V2.8: the same exact copy under pre_v2_8 (+ playtimes).
+    const meta8 = JSON.parse(after["tpvp:bak:pre_v2_8:meta"]);
+    assert.equal(meta8.count, 3);
+    const backed8 = JSON.parse(after["tpvp:bak:pre_v2_8:0"]);
+    for (const id of [HOST[0], GUEST[0], OFFLINE[0]]) assert.deepEqual(backed8.find((p) => p.id === id), JSON.parse(before[P(id)]), `pre_v2_8 ${id}`);
+    assert.deepEqual(JSON.parse(after["tpvp:bak:pre_v2_8_playtime:0"]), times);
     // Older backups are never touched.
     for (const k of Object.keys(before)) if (k.startsWith("tpvp:bak:")) assert.equal(after[k], before[k], `${k} changed`);
     assert.ok(!out.log.some((l) => /DATA:/.test(l)), `unexpected data alert:\n${out.log.filter((l) => /DATA:/.test(l)).join("\n")}`);

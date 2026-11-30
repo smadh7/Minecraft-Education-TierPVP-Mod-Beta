@@ -1,43 +1,52 @@
-# Tier PvP v2.7.1 "Save-data hotfix"
+# Tier PvP v2.8.0 "Vows, Carts & Chaos"
 
-**Install:** download **`TierPVP-v2.7.1.mcaddon`** and double-click it, then open your existing world.
-- Use both packs. It has the same pack UUIDs as before; remove older versions if the world still lists them.
-- After opening the world, type **`/datacheck`** as the admin. It shows whether the saved data was read, which backups exist and whether anything was blocked, moved or restored.
-- Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). No world rebuild. **No new features:** every V2.7.0 feature is unchanged.
+**Install:** download **`TierPVP-v2.8.0.mcaddon`** and double-click it, then open your existing world.
+- Use both packs. The pack UUIDs are the same as before; remove older versions if the world still lists them.
+- **Nothing is reset.** A `pre_v2_8` backup of every profile and playtime is written before anything changes. As the admin, type **`/datacheck`** to see it.
+- The 3 new maps are built automatically on the first start. Nothing else is rebuilt.
+- Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). No experiments.
 
-## What was wrong
-Some players' data did not show up after updating to V2.7.0.
+## Fixed
+- **Water Clutch:** the water no longer vanishes, and a good landing is a SUCCESS. The cause was the locked clutch bucket.
+- **Offhand** changes in kit layouts are saved and applied (new layout slot 36).
+- **Spawn protection** lasts at least **5 s** in FFA, duels, Sumo, Practice and events. There is no damage either way while it lasts.
+- **Softlocks:** one owned lock system with expiry times, a watchdog, and an admin Softlock check (`/unstuck [player]`).
+- **Tier ladder:** LT5 < … < LT1 < HT5 < … < HT1, plus the new **GT2** (2250) and **GT1** (2500). Nobody moves; only the labels change.
+- **NethOP** is rebalanced. The new **OG NETHERITE** event hands out the original kit:
+  - no normal Elo or stats; it has its own tally;
+  - everyone gets their exact inventory back at the end.
+- **Cosmic** rework: 30 hearts and the STARFALL BLADE, with fairer abilities.
+- **BUILD** role (Creative only inside construction zones) and **DEV** role.
 
-**The migration was not the cause:** worlds saved by the real V2.3.0, V2.6.0 and V2.7.0 code keep every value in V2.7.0 and V2.7.1 (simulated engine).
+## New
+- **8 events:** RED VS BLUE, WAR, AMERICAN SHENANIGANS, CHAOS, HUSS EM, RED LIGHT GREEN LIGHT, ZOMBIE APOCALYPSE, and the admin-only **ELO RAIN** (choose a 10–500 Elo pool; the top catcher gets the RAINING ELO title).
+- **3 maps:** THE SIFT, OCEAN ISLAND and THE END DIMENSION.
+- **CART PVP kit:** TNT minecarts on rails, with kill credit to whoever set the cart off. The kit menu is now split into **Main Kits** and **Extra Kits**.
+- **Bow damage ×2.5.**
+- **Attribute swap:** a visual effect, and **0.5 Elo per valid swap** (with anti-farm limits, at most 15 Elo an hour).
+- **Pets:** NANAMI'S CLEAVER, TUNG TUNG TUNG SAHUR, COSMIC SHARD and VOW SPIRIT.
+- **Victory Flash overhaul** and the new **TRAIN CHOKE** flash, with framed cutscene cameras.
+- **Lobby:**
+  - the **BRAINROT** corner;
+  - the **TRUMP vs NETANYAHU** corner (temporary paired companions);
+  - the **KING OF VOWS** NPC with **Binding Vows**.
 
-**The cause is a flaw in how profiles were loaded** (present since V2.1, and in V2.7.0):
-1. The data was marked as loaded *before* it was read.
-2. Any player not found in memory got a brand-new 750-Elo profile that was **saved over** their real one.
-
-So a single failed read when the world opened was enough to wipe the profiles of everyone who joined in that session. This is reproduced by `tools/reproduce-v270-loss.mjs`. A player whose **player id changed** also got a new empty profile, while their real one stayed unused.
-
-Which of these happened in your world can only be seen in the game: **`/datacheck`** tells you.
-
-## What V2.7.1 does
-- **Backup first:** `pre_v2_7_1` is an exact copy of every profile plus every playtime, taken before anything is written.
-- **Never overwrites a profile:**
-  - if the data can't be read, nothing is saved, the read is retried, and the admin is told;
-  - stored profiles are always used, never replaced;
-  - an empty profile can never be saved over one with progress;
-  - outdated copies are refused;
-  - failed saves are retried; online players are saved every 60 s and on disconnect.
-- **Recovers what it can:**
-  - empty profiles get their progress back from the automatic backups (`pre_v2_7`, `pre_v2_6`, …), but admin resets are never undone;
-  - a profile whose player id changed is moved to the new id (unique name only; a copy is kept);
-  - unreadable values are kept as backups.
-- **`/datacheck [player]`** (admin, read-only) shows: storage readable, backups, saves, and for one player: profile found, data version, migrated, last save, missing fields.
-- **Export as `.txt`:** Minecraft Education's scripting has no file API, so a real download is not possible. The export help now explains how to save the copy boxes in Notepad. Old codes still import.
+Full details: [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.8.0/docs/CHANGELOG.md) · Upgrade notes and known limits: [MIGRATION.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.8.0/docs/MIGRATION.md)
 
 ## Testing: please read
-- **Checked:** typecheck, the validator and **371 automated tests**. 28 of them are new save-data tests that run the complete add-on in a simulated world that persists between sessions:
-  - upgrades from V2.3.0, V2.6.0 and V2.7.0;
-  - reloads, two players, disconnect / rejoin;
-  - failed reads and writes, damaged data, changed ids and backup recovery.
-- **Not checked:** V2.7.1 has **not been run inside Minecraft Education**, in single player or multiplayer. The checklist is in `MIGRATION.md` → "What still needs testing".
-
-Full details: `CHANGELOG.md` and `MIGRATION.md` (attached). Older releases (v1.0.0 to v2.7.0) are still available unchanged.
+- **Checked:** typecheck, the validator and **485 automated tests**. The tests run the real scripts on a simulated engine, covering:
+  - all 17 events back to back, with cleanup;
+  - logouts during events;
+  - every kit in every mode it allows;
+  - upgrades from worlds saved by the real V2.3.0, V2.6.0 and V2.7.0 code.
+- **Not tested in Minecraft Education yet.** Simulation is not the game. Please check:
+  - pets;
+  - bow damage;
+  - swap particles;
+  - the OG NETHERITE restore;
+  - flashes and TRAIN CHOKE;
+  - the `/fog` backdrop;
+  - CART PVP on rails;
+  - the two-step kit menu;
+  - the 3 new maps;
+  - each new event: team tags, Eagle Dash, CHAOS shuffle, the HUSS blast, RED LIGHT detection, zombies, ELO RAIN pickup.

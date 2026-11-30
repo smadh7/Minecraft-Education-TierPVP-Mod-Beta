@@ -19,7 +19,7 @@ function isDataAdmin(player) {
   }
 }
 
-export const BACKUP_LABELS = ["pre_v2_7_1", "pre_v2_7", "pre_v2_6", "pre_v2_5", "pre_v2_4_1", "pre_v2_4", "pre_v2_2", "pre_v2_1", "manual", "before_restore", "before_import"];
+export const BACKUP_LABELS = ["pre_v2_8", "pre_v2_7_1", "pre_v2_7", "pre_v2_6", "pre_v2_5", "pre_v2_4_1", "pre_v2_4", "pre_v2_2", "pre_v2_1", "manual", "before_restore", "before_import"];
 
 const yes = (b) => (b ? "§ayes" : "§cno");
 

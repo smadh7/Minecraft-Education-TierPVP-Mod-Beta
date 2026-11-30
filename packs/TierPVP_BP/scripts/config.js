@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.7.1";
+export const ADDON_VERSION = "2.8.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */

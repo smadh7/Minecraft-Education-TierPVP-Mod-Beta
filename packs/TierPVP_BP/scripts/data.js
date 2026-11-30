@@ -313,6 +313,26 @@ function loadAll() {
       if (n) console.log(`[TierPvP] backed up ${n} player profiles (+${times.length} playtimes) before the V2.7.1 update`);
     } else alertAdmin(`the "pre_v2_7_1" backup could not be written (tried again next start). Profiles are loaded; the bulk migration is skipped and a profile is only written when it changes in play (the stored fields are always kept).`);
   }
+  // V2.8 safety copy, same method as V2.7.1 (raw text + playtimes), once per
+  // world, before V2.8 writes anything (tier notice, vows, pets, swap Elo).
+  if (!backupExists("pre_v2_8")) {
+    const n = writeBackup("pre_v2_8", raws.map(([, , raw]) => raw));
+    const ok8 = backupExists("pre_v2_8") && n === raws.length;
+    const times = [];
+    for (const k of ids) {
+      if (typeof k !== "string" || !k.startsWith(PLAYTIME_PREFIX)) continue;
+      const r = readKey(k);
+      if (r.ok && r.raw !== undefined) times.push(JSON.stringify({ pid: k.slice(PLAYTIME_PREFIX.length), s: r.raw }));
+    }
+    if (times.length) writeBackup("pre_v2_8_playtime", times);
+    if (ok8) {
+      health.backupsWritten.push("pre_v2_8");
+      if (n) console.log(`[TierPvP] backed up ${n} player profiles (+${times.length} playtimes) before the V2.8 update`);
+    } else {
+      backupOk = false;
+      alertAdmin(`the "pre_v2_8" backup could not be written (tried again next start). Profiles are loaded; the bulk migration is skipped and a profile is only written when it changes in play (the stored fields are always kept).`);
+    }
+  }
   // V2.2 safety copy: the profiles exactly as stored by the previous version
   // (written once per world, before V2.2 changes anything). V2.2 itself
   // only ever adds fields; see docs/MIGRATION.md.

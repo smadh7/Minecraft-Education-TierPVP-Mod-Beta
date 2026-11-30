@@ -2,10 +2,10 @@
 
 A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on for **Minecraft Education 26.32**. It runs on the Bedrock 1.26.3x engine.
 
-- Elo-based tiers from **HT1 to LT5**, plus **Unranked**. Your tier is shown above your head and in chat.
+- Elo-based tiers from **LT5 up to HT1**, and since V2.8 **GT2 / GT1** on top, plus **Unranked**. Your tier is shown above your head and in chat.
 - A live **leaderboard at spawn** that updates on every kill.
 - **FFA** and **Duels**. Duels use private arenas with random matchmaking, or you can challenge someone with `/duel <player>`.
-- **25 kits** (20 popular Java/practice kits + 5 V2.7 kits with passive perks), **3 maps** (plus a sumo platform), and a Java-faithful **attribute swapping** emulation.
+- **26 kits** (20 popular Java/practice kits, 5 V2.7 kits with passive perks and the V2.8 **CART PVP** kit), in a **Main Kits / Extra Kits** menu. **6 maps** (plus a sumo platform), and a Java-faithful **attribute swapping** emulation.
 - **V2:**
   - a network-style **hub lobby** with separate FFA, Duels and Practice wings, clickable NPCs, a leaderboard hall and info boards;
   - **Practice vs AI**, including a Netherite Boss with totems (never affects Elo);
@@ -18,6 +18,15 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
 - **V2.5:** the **Annex**, a new park behind two gates in the lobby's south wall: **WATER CLUTCH** (one water bucket, one drop, its own rating: **+5** clean landing / **−20** miss), a never-rated **training tower** with 5 heights, **3 parkour routes** (Easy / Medium / Hard) with records, spectator **stands** and an elevated **Sky Deck**, a **cosmetic showcase**, a Hall of Fame and three secrets.
 - **V2.6 (polish):** Victory Flashes with real **limb animations** (strikes land on the victim's reaction, a finale per flash) and a cleaner camera hand-back; the **Animal kit** fully fixed (adoption, the cap, targeting, cleanup, own witch, refill eggs); **crystal and anchor kills** now credit the player who set them off; a full [kit audit](docs/KIT_AUDIT_V2.6.md).
+- **V2.8 ("Vows, Carts & Chaos"):**
+  - **Fixes:** Water Clutch water, offhand layouts, **5 s spawn protection everywhere** (no hits either way), softlocks (watchdog + admin `/unstuck`), the tier ladder order (+ GT2 / GT1), the NethOP balance, the Cosmic rework.
+  - **BUILD / DEV roles** and the **OG NETHERITE** event.
+  - **8 new events** (RED VS BLUE, WAR, AMERICAN SHENANIGANS, CHAOS, HUSS EM, RED LIGHT GREEN LIGHT, ZOMBIE APOCALYPSE, admin-only ELO RAIN).
+  - **3 new maps** (THE SIFT, OCEAN ISLAND, THE END DIMENSION) and the **CART PVP** kit.
+  - **Combat:** bow damage ×2.5 and 0.5 Elo per valid attribute swap.
+  - **Cosmetics:** new pets (NANAMI'S CLEAVER, TUNG TUNG TUNG SAHUR, …), the Victory Flash overhaul and **TRAIN CHOKE**.
+  - **Lobby:** the BRAINROT and TRUMP vs NETANYAHU corners, the **KING OF VOWS** with Binding Vows.
+  - See [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - **V2.7.1 (save-data hotfix):** fixes profiles being replaced by fresh 750-Elo ones (a load flaw present since V2.1), recovers profiles after a player-id change and from the automatic backups, `pre_v2_7_1` backup, `/datacheck` admin diagnostics. No new features.
 - **V2.7 (content):** **5 new kits with passive perks** (Assassin, Paladin, Berserker, Tidecaller, Ranger); real **killstreaks** (legit FFA kills only) with milestones and records; **13 quests** in 4 new lines with difficulty levels; **17 titles**; lobby **trails** and win **celebrations**; transformed Animal-kit pets keep their owner. See [docs/KITS_V2.7.md](docs/KITS_V2.7.md).
 - Uses **only stable Script APIs**: `@minecraft/server` 2.6.0 and `@minecraft/server-ui` 2.0.0. It needs **no experiments**, no Beta APIs and no `graphics.pbr`.
@@ -108,6 +117,9 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/wc [join\|leave\|train]` | **V2.5.** Water Clutch: join / leave the queue, or open training. With no argument: leaves the queue if you're in it, otherwise opens the Water Clutch menu |
 | `/wctrain [height]` | **V2.5.** Water Clutch training tower (8, 16, 24, 32 or 40 blocks). Never changes your rating |
 | `/parkour [quit\|times]` | **V2.5.** Stop the current parkour run, or show your best times. With no argument: the parkour menu |
+| `/unstuck [player]` *(admin)* | **V2.8.** Softlock check: diagnose and recover a stuck player (input locks, camera, game mode, session). Never changes Elo |
+| `/build` *(BUILD role)* | **V2.8.** Build Panel: switch build mode on / off (Creative, but only inside construction zones set by the admin) |
+| `/dev [add\|remove\|list] [player]` | **V2.8.** DEV panel. Only admins can add, remove or list developers |
 
 Names with spaces need quotes: `/setelo "Some Name" 1200`. A partial name works; if several players match, a list opens.
 
@@ -147,20 +159,23 @@ Kills by void, fall, lava, crystals or arrows are credited to your last attacker
 
 ### Tiers
 
-| Tier | Elo (V2.1) | Title |
+| Tier | Elo | Title |
 |---|---|---|
-| HT1 | 2000+ | Combat Grandmaster |
-| LT1 | 1800 | Combat Master |
-| HT2 | 1650 | Combat Ace |
-| LT2 | 1500 | Combat Elite |
-| HT3 | 1375 | Combat Specialist |
-| LT3 | 1250 | Combat Veteran |
-| HT4 | 1150 | Combat Cadet |
-| LT4 | 1050 | Combat Fighter |
-| HT5 | 975 | Combat Novice |
+| GT1 **(new)** | 2500+ | Combat Immortal |
+| GT2 **(new)** | 2250 | Combat Legend |
+| HT1 | 2000 | Combat Grandmaster |
+| HT2 | 1800 | Combat Master |
+| HT3 | 1650 | Combat Ace |
+| HT4 | 1500 | Combat Elite |
+| HT5 | 1375 | Combat Specialist |
+| LT1 | 1250 | Combat Veteran |
+| LT2 | 1150 | Combat Cadet |
+| LT3 | 1050 | Combat Fighter |
+| LT4 | 975 | Combat Novice |
 | LT5 | 900 | Combat Rookie |
 | — | < 900 | **Unranked** |
 
+**V2.8** fixed the ladder order to **LT5 < LT4 < LT3 < LT2 < LT1 < HT5 < HT4 < HT3 < HT2 < HT1** and added **GT2** and **GT1** on top. Every rank kept its Elo threshold and only got a new label, so nobody moved up or down; each player sees their old → new label once.
 V2.1 moved every threshold down by exactly 200 Elo (LT5 now starts at 900), so nobody dropped a tier.
 New players are in **placement** until their first 10 kills: their tier shows as Unranked and their rating then starts at **750**.
 
@@ -172,7 +187,7 @@ The titles follow MCTiers' title names.
 
 Kits were redesigned in V2.1. Each kit has its own role and loadout, and every kit has wind charges.
 **Netherite armour is never enchanted. Diamond armour is always enchanted**, except on the Animal kits, which use plain diamond on purpose.
-The kit menu has three pages: **Normal kits**, **Animal Kits** and **Trapper**. Each button shows the kit's role and an equipment preview.
+**V2.8:** the kit menu first asks **Main Kits** (the tier kits) or **Extra Kits** (everything else: the V2.7 perk kits, Sumo / Boxing / NoDebuff-style kits, Trapper, Animal Kits and CART PVP), then shows the kit list. Each button shows the kit's role and an equipment preview.
 
 | Kit | Modes | Role | Highlights |
 |---|---|---|---|
@@ -180,7 +195,7 @@ The kit menu has three pages: **Normal kits**, **Animal Kits** and **Trapper**. 
 | Axe | FFA, Duel | Shield Breaker | Shield, axe, sword, crossbow and bow |
 | UHC | FFA, Duel | Survivalist | Golden Heads, lava, water, cobwebs, rod, blocks |
 | Pot | FFA, Duel | Potion Master | Diamond P4, a full inventory of Healing II, Strength II, Speed II |
-| NethOP | FFA, Duel | Netherite Brawler | Plain netherite, Fire Aspect netherite sword, totems, XP, pots |
+| NethOP | FFA, Duel | Netherite Brawler | Plain netherite. **V2.8 rebalance:** Sharpness IV / Fire Aspect I sword, Strength I, 2 totems, 12 gapples, 14 Healing II, 8 pearls (the original kit lives on in the OG NETHERITE event) |
 | SMP | FFA, Duel | SMP Veteran | Plain netherite, axe, shield, webs, totems, 3 stacks of wind charges |
 | Crystal | FFA, Duel | Crystal Demolitionist | Crystals, anchors, glowstone, obsidian, 10+ totems |
 | Mace | FFA, Duel | Sky Striker | Density and Breach maces, **Elytra (about 20 s of flight)**, 3 stacks of wind charges |
@@ -203,6 +218,7 @@ The kit menu has three pages: **Normal kits**, **Animal Kits** and **Trapper**. 
 | Ranger **(V2.7)** | FFA, Duel | Crossbow Skirmisher | Piercing / Multishot crossbows, tipped arrows. Perk **Fleet Foot**: Speed after a ranged hit |
 | **Trapper** | FFA, Duel, Practice | Trap Engineer | Blocks, pickaxe, redstone, repeaters, comparators, buttons, levers, target blocks, redstone blocks, **pistons, sticky pistons and observers** (every mode since V2.2), tripwires, pressure plates, dispensers, webs, lava, water, powder snow. |
 | **Animal Kits** | FFA, Duel, Practice | Beast Tamer | Plain diamond armour, diamond sword, and spawn eggs of one mob you pick |
+| **CART PVP (V2.8)** | FFA, Duel | Rail Demolitionist | TNT minecarts, rails, activator rails, redstone torches, a Flame bow, Blast Protection III diamond. The kill goes to whoever last hit or Flame-lit the cart, otherwise to the player who placed it. Carts are removed after 60 s or when nobody is within 24 blocks |
 
 **Mace elytra:** the elytra comes with exactly 21 durability. Vanilla elytras use 1 durability per second of gliding and stop at 1, so that is about 20 s of flight.
 The script also counts your gliding time and only ever *lowers* durability, so repairs, Mending and swapping elytras can't extend it.
@@ -247,6 +263,13 @@ You get a **private training pit**. The opponent respawns after every round, and
 Difficulty sets the damage per hit, attack speed, movement speed, strafing, crit and W-tap chance, the number of heals and totems, pearl-style gap closing, and knockback resistance. Admins can also scale bot damage and health server-wide.
 
 > **Honest note:** the opponents are **custom mobs** (zombie/humanoid AI) with a scripted "PvP brain" layered on top: strafing, crits, heals, totems, slam and pearls. Minecraft Education has no API for real player bots (`SimulatedPlayer` only exists in the GameTest framework). They are good sparring partners, but they don't play like humans.
+
+## Spawn protection (V2.8)
+
+After every spawn into a fight you are protected for **5 seconds**: in FFA (every respawn), in duels (the 5 s countdown), between Sumo rounds (a 5 s pause), in Practice (5 s countdown) and when an event moves you.
+- While protected, **nobody can damage you and you can't attack**. The action bar shows the seconds left.
+- The protection ends by itself. Attacking doesn't end it early; you simply can't hit yet.
+- Falling into the void still kills.
 
 ## Combat logging
 
@@ -297,6 +320,20 @@ Every **5–10 minutes** (random) one event starts in the **busiest FFA arena**,
 | **WARDEN "BOBBY"** | A Warden spawns at the centre for 20 s, then digs away | Killing blow **+30** (once) |
 | **BOUNTY** | One player gets a `$ BOUNTY` mark; whoever hits them steals it | Holder after 30 s **+20** (once) |
 | **COSMIC TRANSFORMATION** | One player ascends (cutscene), then 20 s in original violet star-armour with 4 powers: **Mass Sink** (thrown, heavy knockback), **Orbital Sword** (one use, 6 hearts, launch), **God Counter** (3 s, attackers flung away), **Supernova** (ends the mode, black hole that only pulls players in this arena; a direct hit eliminates). Their own kit, armour and effects come back afterwards | Cosmic player **+2** for finishing, no kill Elo meanwhile. Whoever kills them: **0.3×** + Slowness II (killsteal), the top damage dealer **0.6×**; if that's the same player, 0.6× |
+
+**V2.8 events** (17 in total; ELO RAIN is admin-only and never random). Turn any event off by setting its weight to 0 in `config.js`.
+
+| Event | What happens | Elo |
+|---|---|---|
+| **OG NETHERITE** | 60 s: everyone in the arena (late joiners too) gets the original V2.7.1 NethOP. At the end everyone gets back exactly the inventory they had, also after a death or reconnect | None. Its own tally; normal stats untouched |
+| **RED VS BLUE** | 90 s, two teams balanced by Elo, no friendly fire, most team kills wins. Late joiners join the smaller team | Winning team **+3** each |
+| **WAR** | 120 s, two armies, each with a General (Strength I + Resistance I). Kill the enemy General to win at once | Winners **+4**, General slayer **+5** |
+| **AMERICAN SHENANIGANS** | 45 s, fireworks, Jump Boost II + Speed, an Eagle Dash feather (4 s cooldown) | Kills **1.25×** |
+| **CHAOS** | 48 s, a random modifier every 8 s (low gravity, speed, launch, position shuffle, darkness, blast, heal, slow-mo, nausea) | normal |
+| **HUSS EM** | 30 s hot potato: hit someone to pass it. The holder is blown up at the end | No Elo lost; survivors **+2** |
+| **RED LIGHT GREEN LIGHT** | 45 s, PvP off; moving during a red light (after a short grace period) knocks you out | No Elo lost; survivors **+3** |
+| **ZOMBIE APOCALYPSE** | 60 s of zombie waves (4 every 8 s, at most 16) | Zombie deaths cost nothing; top slayer **+5** |
+| **ELO RAIN** | Admin → Events → ELO RAIN, pick a pool of 10–500 Elo. For 30 s glowing drops land in the arena; walk into one to collect it | Never more than the pool; the top catcher gets the **RAINING ELO** title |
 
 Event Elo uses the normal rules: no event Elo during placement, a floor of 0, and anti-farm applies. Every reward is paid at most once. On a crash or restart mid-event, the next start removes the bunker, lava, Warden and projectiles and unfreezes the Cosmic player.
 
@@ -447,6 +484,9 @@ The edge has battlement walls and corner towers. There are also lamp posts and a
 - **Colosseum**: an open sandstone arena with pillars for cover.
 - **Forest Ruins**: hills, trees and crumbling ruins.
 - **Nether Citadel**: a blackstone courtyard around a nether-brick keep, with obsidian for crystal PvP.
+- **The Sift (V2.8)**: three stacked sieve floors. Drop through the holes, climb the scaffolding towers.
+- **Ocean Island (V2.8)**: a palm island in a lagoon with islets and a sunken shipwreck. The sea is part of the map and is never swept; FLOOR IS LAVA doesn't run here.
+- **The End Dimension (V2.8)**: a floating end-stone island over the void with obsidian spikes and an End fog (built in the overworld).
 - **Sumo Platform**: a small round platform over the void (duels only).
 
 **AFK garden (V2.1):** a small cherry garden with a pond and lanterns, away from all arenas. Nobody can attack there.
@@ -504,6 +544,18 @@ The lobby and maps are protected from breaking.
   - **Transformed pets** are paired with the removed pet by time (5 ticks) and place (3 blocks). This relies on `entityRemove` firing for the transforming mob; if it doesn't, the new mob is swept as a stray like in V2.6.
   - **Killstreaks** are session memory: a server restart ends every live streak (the records on the profile are kept).
   - **Trails** sample positions every 8 ticks, so they are a dotted line, not a continuous one.
+- **V2.8 limits:**
+  - **OG NETHERITE:** the inventory snapshots are kept in memory. They survive a death or a reconnect, but not a server restart during the event.
+  - **Bow ×2.5:** an arrow is matched to the bow in the shooter's main hand.
+  - **Swap Elo:** the half-Elo bank is kept in memory.
+  - **Cutscene "sky":** there is no per-player skybox; the backdrop is `/fog` plus camera framing.
+  - **TRAIN CHOKE:** train cars may stutter.
+  - **The End map** is in the overworld with an End fog.
+  - **Cart kills:** these assume the engine reports the TNT minecart as the damaging entity.
+  - **Event teams** use name-tag lines and coloured particles (no real scoreboard teams).
+  - **RED LIGHT GREEN LIGHT** checks horizontal movement only.
+  - **ELO RAIN** drops are particle markers, not items. Players in placement can't collect Elo.
+- **V2.8 is not tested in-game.** It is checked only in Node: typecheck, the validator and 485 automated tests on a simulated engine. These include all 17 events back to back with cleanup, logouts during events, every kit in every mode, and upgrades from real V2.3.0 / V2.6.0 / V2.7.0 worlds. See the in-game checklist in [docs/MIGRATION.md](docs/MIGRATION.md).
 - **V2.7.1 is not tested in-game** (single player or multiplayer). It is checked only in Node: typecheck, the validator and 371 automated tests, including 15 persistence tests that run the complete add-on in a simulated world that persists between sessions (upgrades from the real V2.3.0 / V2.6.0 / V2.7.0 code, reloads, two players, disconnects, failed reads / writes, damaged data, id changes, backup recovery). See [docs/MIGRATION.md](docs/MIGRATION.md) for the in-game checklist.
 - **V2.7 is not tested in-game.** It is checked only in Node: typecheck, the validator (including every trail / celebration particle and sound id) and 343 automated tests. See [docs/KITS_V2.7.md](docs/KITS_V2.7.md) for what still needs an in-game check.
 - **V2.6 is not tested in-game.** It is checked only in Node: typecheck, the validator and 318 automated tests, including the Animal kit, crystal / anchor credit and every flash run on a simulated engine. See [docs/KIT_AUDIT_V2.6.md](docs/KIT_AUDIT_V2.6.md) for what still needs an in-game check.

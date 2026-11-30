@@ -1,5 +1,124 @@
 # Changelog
 
+## v2.8.0 "Vows, Carts & Chaos"
+
+Bug fixes from V2.7.1 play, a new tier ladder, roles, eight new events, three new maps, the CART PVP kit, new pets, flashes and lobby corners. **Every V2.7.1 feature and every stored player value is kept.** Upgrade notes: [MIGRATION.md](MIGRATION.md), section "V2.8.0". **None of this has been tested in Minecraft Education yet.** The in-game checklist is at the end of this entry.
+
+### Bug fixes
+- **Water Clutch water vanished, and a good landing counted as a FAIL.**
+  - *Root cause:* the clutch bucket was the only item-locked bucket (`lockMode` slot + `keepOnDeath`). The server refused the use and rolled the water back.
+  - *Fix:* it is now a plain stack, like the kit buckets that work. The script also confirms the placement on the server side: if the engine refused it, the script places the water and empties the bucket. The landing check uses the block the player is in.
+  - Rating unchanged: start 1000, +5 for a clean landing, −20 for a miss.
+- **Offhand changes in kit layouts were lost.**
+  - *Root cause:* the drag-and-drop editor never read the offhand slot when saving, and `applyKit` always put the kit's own offhand item back.
+  - *Fix:* the offhand is now layout slot **36**. Old layouts (slots 0–35) are unchanged. Layouts apply on every give, refill and respawn, Mace and Spear variants keep separate offhand layouts, and export/import accepts slot 36.
+- **Spawn protection is now at least 5 s everywhere** (FFA, duels, Sumo rounds, Practice and events).
+  - Before: 3 s, FFA only, and attacking ended it.
+  - Now there is no damage either way: a protected player can't be hit and can't attack. The protection ends by itself. A void fall still kills.
+  - The duel countdown and the Practice countdown are 5 s, and Sumo pauses for 5 s between rounds.
+- **Softlocks** (players stuck frozen or unable to move).
+  - *Root cause:* five systems toggled the same movement permission without knowing about each other.
+  - *Fix:* an owned input-lock registry with hard expiry times, and cleanup on join that keeps teacher freezes.
+  - A per-player watchdog (1 s) recovers stuck players and logs it. Admins get **Softlock check** in the panel and **`/unstuck [player]`** (it never changes Elo).
+  - No event can run longer than 600 s.
+- **Tier ladder order fixed:** LT5 < LT4 < LT3 < LT2 < LT1 < HT5 < HT4 < HT3 < HT2 < HT1, plus two new tiers on top: **GT2** at 2250 Elo (Combat Legend) and **GT1** at 2500 Elo (Combat Immortal).
+  - Each rank is relabelled; the thresholds are unchanged, so **nobody moves up or down**.
+  - Each player sees a one-time notice with their old and new label.
+- **NethOP rebalanced:** Sharpness IV / Fire Aspect I, Strength I, 2 totems, 12 golden apples, 14 Healing II and 8 pearls. Still plain netherite, and the kit id is unchanged.
+- **OG NETHERITE event (60 s):** everyone in the arena, late joiners included, gets the **exact V2.7.1 NethOP** as a loan kit.
+  - Kills **never** change normal Elo, kills, deaths, streaks or per-kit stats. The event keeps its own tally (`tpvp:evstats`), and combat logs during it are unrated.
+  - At the end, each player gets back **exactly** the inventory they had when the event started, used-up items included. This also works after a death or a reconnect.
+- **Cosmic rework:**
+  - 30 hearts, netherite star armour and the **STARFALL BLADE**;
+  - the Orbital blade can be dodged;
+  - God Counter's cooldown starts after its window ends;
+  - spawn protection is respected and cooldowns no longer fizzle;
+  - a clean reset on death, kit switch or stop.
+- **BUILD and DEV roles:**
+  - **BUILD** (`CONFIG.admin.build`): build mode is Creative, but **only inside construction zones**. The zone has a fence, and Creative is re-checked every 10 ticks. Griefing items (TNT, lava, spawn eggs, projectiles…) are disabled in build mode. Builders have no admin, Elo or data powers.
+  - **DEV**: the exclusive DEV title. Admins manage it with `/dev add|remove|list`.
+  - ADMIN is still set in `config.js` only.
+
+### Combat
+- **Bow damage ×2.5** (arrows shot from a bow).
+- **Attribute swap:** a visual effect on every valid swap, and **0.5 Elo per valid swap**.
+  - Elo is a whole number, so the halves are banked and paid as +1 for every 2 valid swaps.
+  - Rated FFA and duels only, against real players.
+  - Anti-farm limits: 1 s between swaps, 4 per victim per minute, 12 per victim per hour, 30 per hour (at most 15 Elo).
+
+### Kits: Main Kits / Extra Kits, CART PVP
+- The kit menu is now two steps: **Main Kits** (the tier kits) and **Extra Kits** (everything else: V2.7 perk kits, Practice-style kits, Trapper, Animal, Cart).
+- **CART PVP** (new, FFA and duels):
+  - gear: TNT minecarts, rails, activator rails, redstone torches, a Flame bow, and diamond armour with Blast Protection III;
+  - **kill credit:** the last player to hit the cart or set it alight with Flame, otherwise the player who placed it. An activator rail credits the placer;
+  - placed carts are removed after 60 s, or when nobody is within 24 blocks.
+
+### Events: 9 → 17
+All the new events use the same framework as before: FFA only, one at a time, announced first, and every reward is paid at most once (only to players still in the arena). The first three below were already listed above; the next seven are new random events, and ELO RAIN can only be started by an admin.
+
+| Event | Length | What happens | Reward |
+|---|---|---|---|
+| **OG NETHERITE** | 60 s | Everyone gets the original V2.7.1 NethOP (see Bug fixes) | No Elo; own tally |
+| **RED VS BLUE** | 90 s | Two balanced teams (snake draft by Elo). No friendly fire; team kills scored. Ends early if a team is empty. Late joiners go to the smaller team | Winning team **+3** each |
+| **WAR** | 120 s | Two armies, each with a **General** (Strength I + Resistance I). Killing the enemy General wins at once. A General who leaves is replaced | Winners **+4**, General slayer **+5** |
+| **AMERICAN SHENANIGANS** | 45 s | Fireworks, Jump Boost II + Speed, and an **Eagle Dash** feather (4 s cooldown) | Kills give **1.25×** Elo |
+| **CHAOS** | 48 s | A random modifier every 8 s (9 modifiers, never the same one twice in a row) | — |
+| **HUSS EM** | 30 s | Hot potato: a hit from the holder passes it on. Whoever holds it at the end is blown up (no Elo lost) | Survivors **+2** |
+| **RED LIGHT GREEN LIGHT** | 45 s | PvP off. Moving on red (after a short grace period) = out, no Elo lost | Survivors **+3** |
+| **ZOMBIE APOCALYPSE** | 60 s | Zombie waves every 8 s (4 per wave, at most 16). Dying to a zombie costs no Elo | Top slayer **+5** |
+| **ELO RAIN** (admin only) | 30 s | Admin → Events → ELO RAIN → choose the pool (10–500, default 100). Glowing drops fall around the arena; walk into one to collect it. Never pays more than the pool | Elo from drops; top catcher gets the **RAINING ELO** title |
+
+- Event buffs (Speed, Jump Boost, General buffs) are removed when you leave the arena. A kit's own permanent effect (for example permanent Speed) is given back.
+- Fix: the event loop runs every 2 ticks. A check like "every second" could be skipped for a whole event if the loop started on an odd tick. The tick is now rounded to an even number, and the new waves, drops and modifiers use time stamps instead.
+
+### Maps: 3 → 6
+- **THE SIFT:** three stacked sieve floors (copper grates). You drop through the holes and climb back up the scaffolding towers. This is an interpretation of the name; it is documented in `maps.js`.
+- **OCEAN ISLAND:** a palm island in a 4-deep lagoon, with islets and a sunken shipwreck.
+  - The sea water is part of the map and is never swept.
+  - A player block or bucket in the lagoon turns back into **water**, not air, when it decays.
+  - FLOOR IS LAVA is never run here (lava and sea water would make stone).
+- **THE END DIMENSION:** a floating end-stone island over the void, with obsidian spikes, purpur bridges and a dark-violet End fog. It is built in the overworld.
+- The new duel rows sit at z 500 / 600 / 700, so there are no overlaps with the old arenas.
+
+### Cosmetics, lobby and quests
+- **Pets:** **NANAMI'S CLEAVER** (a floating, cloth-wrapped cleaver, not a suit and tie: quest line CLOCKED OUT; players who already finished it get it on their next join), **TUNG TUNG TUNG SAHUR**, **COSMIC SHARD** and **VOW SPIRIT**.
+- **Victory Flash overhaul:**
+  - smooth Catmull-Rom limb motion with a wrist/hand bone, plus anticipation and follow-through;
+  - new flash **TRAIN CHOKE** (Omni-Man reference), unlocked by the new quest **EXPRESS LINE**;
+  - cutscene "sky framing": a per-player fog backdrop and framed cameras.
+- **BRAINROT corner** (SW garden): a rotating billboard of five original absurd-creature pictures. Watch them all to earn the **BRAINROT** title, then knock on the log statue 3 times for the Tung Tung Tung Sahur pet.
+- **TRUMP vs NETANYAHU corner** (SE garden): two statues. Tap one and both follow you for a while as a temporary pair (lobby only, never stored), with a vote counter.
+- **KING OF VOWS** NPC (NW garden) and **Binding Vows**:
+  - you bind one of 3 vows; its rule is watched on every legit kill, death and duel;
+  - breaking a vow means you can't bind again for 10 minutes;
+  - keeping a vow unlocks titles (Vow Keeper, BOUND BY VOWS) and the VOW SPIRIT pet;
+  - vows never give Elo.
+
+### Data
+- **New `pre_v2_8` backup:** an exact copy of every profile (raw text) plus every playtime value. It is written once per world **before** V2.8 writes anything, and it is listed in `/admin` → Backups and `/datacheck`. If it can't be written, the bulk migration is skipped, like in V2.7.1.
+- Still data version 28. No profile field was removed. The new blocks (vows, pets, swap bank) are only written on first use.
+- New world properties: `tpvp:roles`, `tpvp:buildzones`, `tpvp:evstats` and `tpvp:duovotes`.
+
+### Tests: 485, all passing (simulated engine, not the game)
+- New V2.8 test files cover the clutch, offhand, spawn protection, softlocks, tiers, netherite/OG, roles, Cosmic, pets/corners/vows, flashes, kits/Cart, maps and **events**.
+- The event tests include:
+  - all 17 kinds back to back, both stopped by an admin and ending normally, with no leftover tag lines, event items, mobs or pending cleanup;
+  - a WAR General and a HUSS holder logging out;
+  - every kit applying in every mode it allows.
+- The persistence tests now also check the `pre_v2_8` backup against worlds saved by the real V2.3.0, V2.6.0 and V2.7.0 code.
+
+### Needs in-game testing (Minecraft Education)
+- Pets, bow damage and arrow marking, swap particles, the OG NETHERITE restore, flashes and TRAIN CHOKE, `/fog` in Education, CART PVP (whether carts are reported as the damaging entity, and how they behave on rails), the two-step kit menu, the new maps.
+- All 8 new events:
+  - team tags;
+  - Eagle Dash knockback;
+  - CHAOS teleport shuffle;
+  - the HUSS blast;
+  - RED LIGHT movement detection;
+  - zombie spawning and fire resistance;
+  - ELO RAIN pickup.
+
+
 ## v2.7.1 "Save-data hotfix"
 
 Emergency fix for player data that did not show up (or was replaced by a fresh 750-Elo profile) after updating to V2.7.0. **No new features; every V2.7.0 feature is unchanged.** Details and evidence: [MIGRATION.md](MIGRATION.md) → "V2.7.1".
