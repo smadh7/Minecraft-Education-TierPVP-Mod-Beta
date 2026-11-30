@@ -65,6 +65,10 @@ export const LOBBY2_HOLOS = {
   // Corners
   tiers: { x: 35.5, y: 2.4, z: -31.5, lines: 14 },
   rules: { x: -31.5, y: 2.6, z: -41.5, lines: 10 },
+  // V2.8 corners (entities + holograms only - the built lobby is not touched)
+  brainrot: { x: -36.5, y: 4.2, z: 30.5, lines: 4 },
+  duo: { x: 38.0, y: 4.4, z: 30.5, lines: 4 },
+  vows: { x: -31.5, y: 3.9, z: -35.5, lines: 2 },
 };
 
 /**
@@ -106,6 +110,8 @@ export const LOBBY2_NPCS = [
   },
   { id: "stats", name: "§6§lSTATS\n§r§7Your profile", action: "profile", x: -9.5, y: 1, z: -30.5, variant: 1, gear: { "slot.weapon.mainhand": "nether_star" } },
   { id: "guide", name: "§e§lGUIDE\n§r§7Help & settings", action: "help", x: 5.5, y: 1, z: 11.5, variant: 0, gear: { "slot.weapon.mainhand": "book" } },
+  // V2.8: an entity only (no lobby rebuild) in the NW reading garden.
+  { id: "vows", name: "§6§lKING OF VOWS\n§r§7Binding Vows", action: "vows", x: -31.5, y: 1, z: -35.5, variant: 3, gear: { "slot.armor.head": "golden_helmet", "slot.weapon.mainhand": "golden_sword", "slot.armor.chest": "golden_chestplate" } },
 ];
 
 /** Where players appear (relative). Also used by tests. */

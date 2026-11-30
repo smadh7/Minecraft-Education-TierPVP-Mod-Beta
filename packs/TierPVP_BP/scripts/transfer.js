@@ -22,6 +22,7 @@
 //  Nothing in here touches the world: transferui.js does the I/O.
 // =============================================================================
 
+import { vowsOf } from "./vowlogic.js";
 import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS, roleTitleHeld } from "./cosmetics.js";
 import { cleanFeats, mergeFeats } from "./streaklogic.js";
 import { getKit } from "./kits.js";
@@ -702,6 +703,14 @@ export function cleanV27Fields(raw, name = "?", notes = [], ctx = {}) {
     if (f) out.feats = f;
     else notes.push(`${name}: damaged killstreak records dropped`);
   }
+  // V2.8: Binding Vows (vowlogic.js sanitises; an empty record is dropped).
+  if (raw.vows !== undefined) {
+    if (raw.vows && typeof raw.vows === "object" && !Array.isArray(raw.vows)) {
+      const tmp = { vows: JSON.parse(JSON.stringify(raw.vows)) };
+      const v = vowsOf(tmp);
+      if (v.active || v.kept.length || v.cd) out.vows = v;
+    } else notes.push(`${name}: damaged vow record dropped`);
+  }
   if (raw.fx !== undefined) {
     const x = raw.fx;
     if (x && typeof x === "object" && !Array.isArray(x)) {
@@ -776,6 +785,12 @@ export function mergeV24(incoming, existing, policy = "skip") {
     const f = mergeFeats(e.feats, p.feats);
     if (f) p.feats = f;
   }
+  // V2.8: kept vows are unioned; the destination's bound vow wins.
+  if (e.vows || p.vows) {
+    const ev = vowsOf({ vows: e.vows });
+    const pv = vowsOf({ vows: p.vows });
+    p.vows = { active: pv.active || ev.active, prog: pv.active ? pv.prog : ev.prog, kept: union(ev.kept, pv.kept), cd: Math.max(ev.cd, pv.cd) };
+  }
   if (e.fx || p.fx) {
     const ef = e.fx ?? {};
     const pf = p.fx ?? {};
@@ -788,7 +803,7 @@ export function mergeV24(incoming, existing, policy = "skip") {
   return p;
 }
 
-const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear", "clutch", "pk", "feats", "fx"];
+const V24_KEYS = ["cos", "quests", "layouts", "secret", "mace", "spear", "clutch", "pk", "feats", "fx", "vows"];
 
 /** JSON with sorted object keys and sorted string arrays (order-insensitive compare). */
 function canon(v) {

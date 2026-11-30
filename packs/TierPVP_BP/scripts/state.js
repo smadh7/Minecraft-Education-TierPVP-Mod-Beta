@@ -53,6 +53,9 @@
  * @property {number} [liftTicks]    V2.5: ticks standing on an annex lift pad
  * @property {boolean} [annexHint]   V2.5: saw the annex orientation line this session
  * @property {{n:number, victims:Record<string,number>, lastKill?:{victim:string,tick:number}, kit?:string}} [ks] V2.7: live killstreak (session only: ends with the life / a restart)
+ * @property {number[]} [brainrotSeen] V2.8: billboard pictures seen this session (corners.js)
+ * @property {number[]} [knocks]      V2.8: recent knocks on the log statue
+ * @property {number} [duoTick]       V2.8: last duo statue tap
  */
 
 /** @type {Map<string, Session>} */

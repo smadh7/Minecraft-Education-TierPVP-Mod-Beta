@@ -1,6 +1,7 @@
 // =============================================================================
 //  Menus (server-ui forms): Duels, FFA, profile, leaderboards, help/settings.
 // =============================================================================
+import { vowsMenu } from "./vows.js";
 import { world } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
@@ -64,6 +65,9 @@ export async function openLobbyMenu(player, action) {
       return cosmeticsMenu(player);
     case "parkour":
       return parkourMenu(player);
+    // V2.8
+    case "vows":
+      return vowsMenu(player);
   }
 }
 

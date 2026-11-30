@@ -6,3 +6,5 @@ entity.tpvp:bot_axe.name=Axe Brute
 entity.tpvp:bot_archer.name=Archer
 entity.tpvp:bot_pot.name=Pot Healer
 action.interact.tpvp_open=Open menu
+entity.tpvp:pet.name=Companion
+entity.tpvp:billboard.name=Billboard

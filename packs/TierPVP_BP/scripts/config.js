@@ -297,6 +297,21 @@ export const CONFIG = {
     /** Always DEV (can't be removed in game). Admins add more with /dev add. */
     dev: [],
   },
+  // ---------------------------------------------------------------------------
+  //  V2.8 features
+  // ---------------------------------------------------------------------------
+  v28: {
+    corners: {
+      /** Brainrot corner: seconds per picture on the rotating billboard (5 pictures). */
+      rotateSeconds: 6,
+      /** Trump vs Netanyahu corner: how long the paired companions follow you. */
+      duoSeconds: 180,
+      duoCooldownSeconds: 30,
+      /** Knock three times on the log statue within this many ticks. */
+      knockWindowTicks: 60,
+    },
+  },
+
   build: {
     /**
      * Designated construction zones (fixed). Far away from the lobby (0,150,0),

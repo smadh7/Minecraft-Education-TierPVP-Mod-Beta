@@ -5,7 +5,7 @@
 
 /**
  * @typedef {object} V24Event
- * @property {"kill"|"duelWin"|"practiceWin"} type
+ * @property {"kill"|"duelWin"|"practiceWin"|"duelLoss"|"death"} type  (V2.8 duelLoss / death: killer = that player)
  * @property {any} [killer]     Player (kill / duelWin) or the player (practiceWin)
  * @property {any} [victim]     Player (kill)
  * @property {"ffa"|"duel"|"practice"} [mode]

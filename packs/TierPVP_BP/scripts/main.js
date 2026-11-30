@@ -38,6 +38,8 @@ import { victimHeld } from "./v24hooks.js";
 import { refreshSecretButtons } from "./buttons.js";
 import { refreshDynamicTitles } from "./titlefx.js";
 import "./companion.js";
+import "./corners.js"; // V2.8 lobby corners
+import "./vows.js"; // V2.8 Binding Vows
 import { clutchPlayerGone } from "./clutch.js";
 import "./annex.js";
 // V2.7: killstreaks, kit perks, trails + celebrations.

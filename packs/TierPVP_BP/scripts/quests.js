@@ -54,6 +54,11 @@ function announce(player, res) {
   if (res.completed.length || res.unlocked.titles.length || res.unlocked.flashes.length) session(player).questHud = undefined; // redraw
 }
 
+/** V2.8: announce unlocks earned outside the quest book (vows, corners, events). */
+export function announceUnlocks(player, unlocked) {
+  announce(player, { completed: [], unlocked: { titles: unlocked.titles ?? [], flashes: unlocked.flashes ?? [], companions: unlocked.companions ?? [] } });
+}
+
 /** Feed one event to a player's profile; saves + announces. */
 export function feed(player, ev) {
   const p = profileOf(player);

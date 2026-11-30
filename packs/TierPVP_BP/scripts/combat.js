@@ -9,7 +9,7 @@ import { getKit } from "./kits.js";
 import { arenaById, inLobby } from "./arenas.js";
 import { now, playerById, actionbar, teleport, isValid, sound } from "./util.js";
 import { swapDamageDelta, inSwapWindow, isSlotSpam, pruneSlotChanges } from "./swapmath.js";
-import { flashBusy } from "./v24hooks.js";
+import { flashBusy, emitV24 } from "./v24hooks.js";
 import { onFfaDeath } from "./ffa.js";
 import { duelOf, onDuelDeath, onBoxingHit, onSumoFall } from "./duels.js";
 import { profileOf } from "./data.js";
@@ -371,6 +371,8 @@ world.afterEvents.entityDie.subscribe((ev) => {
   if (!killer && vs.lastAttacker && now() - vs.lastAttacker.tick < CONFIG.combat.tagTicks) {
     killer = playerById(vs.lastAttacker.id);
   }
+  // V2.8: Binding Vows (vows.js) - a real fight death.
+  if (vs.mode === "duel" || vs.mode === "ffa") emitV24({ type: "death", killer: victim, mode: vs.mode });
   if (vs.mode === "duel") onDuelDeath(victim);
   else if (vs.mode === "ffa") onFfaDeath(victim, killer);
   vs.mode = "lobby";

@@ -570,5 +570,5 @@ test("wiring: commands, admin toggle + backup, profile line, NPC actions, cleanu
   assert.match(src("protection.js"), /clutchBucketVerdict/);
   assert.match(src("transfer.js"), /clutchEnabled/);
   // resetProfile keeps parkour times + training, never the rated block.
-  assert.match(src("data.js"), /"spear", "pk"(, "fx")?\]/);
+  assert.match(src("data.js"), /"spear", "pk"(, "fx")?(, "vows")?\]/);
 });

@@ -410,7 +410,7 @@ test("migration 28 wiring: a 'before V2.7' backup, admin restore, reset keeps un
   const d = src("data.js");
   assert.match(d, /writeBackup\("pre_v2_7"/);
   assert.match(d, /applyV27Defaults\(p\)/);
-  assert.match(d, /"pk", "fx"\]/, "reset keeps trails / celebrations (feats are stats and reset)");
+  assert.match(d, /"pk", "fx"(, "vows")?\]/, "reset keeps trails / celebrations (feats are stats and reset)");
   assert.match(src("admin.js"), /label: "pre_v2_7"/);
 });
 

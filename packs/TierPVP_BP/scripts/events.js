@@ -25,7 +25,8 @@ import { ffaPlayers } from "./ffa.js";
 import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
 import { makeItem, applyKit, heal, onBeforeInventoryReset } from "./kitapply.js";
 import { OG_NETHERITE_KIT_ID } from "./kits.js";
-import { profileOf } from "./data.js";
+import { profileOf, save } from "./data.js";
+import { grantUnlocks } from "./cosmetics.js";
 import { adjustElo, bonusWin } from "./ranking.js";
 import { updateNameTag } from "./lobby.js";
 import { settings, updateSettings } from "./settings.js";
@@ -1482,6 +1483,14 @@ function finishCosmic(ev, completed) {
     ev.rewarded.cosmicDone = true;
     const r = adjustElo(p.id, p.name, E.cosmic.completeReward, "§dCOSMIC");
     msg(p, `§dCosmic Mode complete. ${r.placed ? `§a+${r.applied} Elo` : "§8(placement: no Elo yet)"} §7Your kit is back.`);
+    // V2.8: the COSMIC SHARD companion (once).
+    try {
+      const P = profileOf(p);
+      if (grantUnlocks(P, { companions: ["cosmic_orb"] }).companions.length) {
+        save(P);
+        msg(p, "§7Companion unlocked: §dCOSMIC SHARD §8(equip it: book > Cosmetics > Companions)");
+      }
+    } catch {}
   }
 }
 

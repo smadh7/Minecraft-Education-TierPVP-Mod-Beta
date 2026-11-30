@@ -119,7 +119,7 @@ export const QUESTS = [
       { key: "c", type: "chain", n: 4, window: 15 * S, desc: "Kill chain (15s between kills)" },
       { key: "l", type: "lifeKills", n: 7, mode: "ffa", desc: "Kills in one FFA life" },
     ],
-    rewards: { titles: ["overtime"], flashes: ["four_black"] },
+    rewards: { titles: ["overtime"], flashes: ["four_black"], companions: ["cleaver"] }, // V2.8: + the cleaver (given to everyone who already finished it on their next join)
   },
   // ---- V2.7: WARPATH (combat) ----
   { id: "warm_up", name: "Warm Up", line: "warpath", diff: "easy", desc: "Three legit kills in Free For All.", objectives: [{ key: "k", type: "kill", n: 3, mode: "ffa", desc: "Legit FFA kills" }], rewards: { celebrations: ["confetti"] } },

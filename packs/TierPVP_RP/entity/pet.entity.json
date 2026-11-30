@@ -1,0 +1,49 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "tpvp:pet",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "cleaver": "textures/entity/tpvp/pet_cleaver",
+        "sahur": "textures/entity/tpvp/pet_sahur",
+        "leader_a": "textures/entity/tpvp/pet_leader_a",
+        "leader_b": "textures/entity/tpvp/pet_leader_b",
+        "orb": "textures/entity/tpvp/pet_orb",
+        "spirit": "textures/entity/tpvp/pet_spirit"
+      },
+      "geometry": {
+        "cleaver": "geometry.tpvp.pet_cleaver",
+        "sahur": "geometry.tpvp.pet_sahur",
+        "leader": "geometry.tpvp.pet_leader",
+        "orb": "geometry.tpvp.pet_orb",
+        "spirit": "geometry.tpvp.pet_spirit"
+      },
+      "animations": {
+        "float": "animation.tpvp.pet.float",
+        "spin": "animation.tpvp.pet.spin",
+        "drum": "animation.tpvp.pet.drum",
+        "sway": "animation.tpvp.pet.sway"
+      },
+      "scripts": {
+        "animate": [
+          "float",
+          {
+            "spin": "query.variant == 0 || query.variant == 4"
+          },
+          {
+            "drum": "query.variant == 1"
+          },
+          {
+            "sway": "query.variant == 2 || query.variant == 3"
+          }
+        ]
+      },
+      "render_controllers": [
+        "controller.render.tpvp_pet"
+      ]
+    }
+  }
+}

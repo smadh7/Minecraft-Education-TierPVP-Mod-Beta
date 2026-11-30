@@ -362,6 +362,7 @@ export function hasProgress(p, startElo) {
   if (isObj(p.fx) && (len(p.fx.trails) || len(p.fx.celebrations))) return true;
   if (isObj(p.layouts) && Object.keys(p.layouts).length) return true;
   if (isObj(p.pk) && Object.keys(p.pk).length) return true;
+  if (isObj(p.vows) && (len(p.vows.kept) || p.vows.active)) return true; // V2.8
   return false;
 }
 

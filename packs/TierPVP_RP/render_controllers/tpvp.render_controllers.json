@@ -40,6 +40,61 @@
       "textures": [
         "Array.skins[query.variant]"
       ]
+    },
+    "controller.render.tpvp_pet": {
+      "arrays": {
+        "textures": {
+          "Array.skins": [
+            "Texture.cleaver",
+            "Texture.sahur",
+            "Texture.leader_a",
+            "Texture.leader_b",
+            "Texture.orb",
+            "Texture.spirit"
+          ]
+        },
+        "geometries": {
+          "Array.geos": [
+            "Geometry.cleaver",
+            "Geometry.sahur",
+            "Geometry.leader",
+            "Geometry.leader",
+            "Geometry.orb",
+            "Geometry.spirit"
+          ]
+        }
+      },
+      "geometry": "Array.geos[query.variant]",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "textures": [
+        "Array.skins[query.variant]"
+      ]
+    },
+    "controller.render.tpvp_billboard": {
+      "arrays": {
+        "textures": {
+          "Array.boards": [
+            "Texture.b0",
+            "Texture.b1",
+            "Texture.b2",
+            "Texture.b3",
+            "Texture.b4"
+          ]
+        }
+      },
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "textures": [
+        "Array.boards[query.variant]"
+      ]
     }
   }
 }

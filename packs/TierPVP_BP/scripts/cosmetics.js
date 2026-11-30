@@ -66,6 +66,11 @@ export const TITLES = {
   streak_hunter: { id: "streak_hunter", name: "Streak Hunter", color: "§6", how: `Achievement: ${CONFIG.v27.titles.streakHunterMilestones} killstreak milestones`, cat: "achievement", earned: true },
   giant_slayer: { id: "giant_slayer", name: "Giant Slayer", color: "§2§l", how: "REDACTED", cat: "secret", earned: true },
   arsenal: { id: "arsenal", name: "Full Arsenal", color: "§9", how: "REDACTED", cat: "secret", earned: true },
+  // ---- V2.8 (earned in this world only) ----
+  brainrot: { id: "brainrot", name: "BRAINROT", color: "§d§l", how: "Watch every picture at the Brainrot corner of the lobby", cat: "achievement", earned: true },
+  vow_keeper: { id: "vow_keeper", name: "Vow Keeper", color: "§6", how: "Keep one Binding Vow of the KING OF VOWS", cat: "quest", earned: true },
+  bound_by_vows: { id: "bound_by_vows", name: "BOUND BY VOWS", color: "§6§l", how: "Keep all three Binding Vows of the KING OF VOWS", cat: "quest", earned: true },
+  raining_elo: { id: "raining_elo", name: "RAINING ELO", color: "§a§l", how: "Catch the most Elo drops in an ELO RAIN event", cat: "achievement", earned: true },
   // Live titles: nobody keeps them after losing the position.
   champion: { id: "champion", name: "#1 Champion", color: "§6§l", how: "Be #1 on the Elo leaderboard (live)", cat: "live", dynamic: "elo1" },
   contender: { id: "contender", name: "#2 Contender", color: "§f§l", how: "Be #2 on the Elo leaderboard (live)", cat: "live", dynamic: "elo2" },
@@ -116,9 +121,22 @@ export const SECRET_EGG_IDS = ["vault", "nest", "library"];
  * V2.4.1 cosmetic companions (shown in the lobby / AFK garden only).
  * @typedef {{id:string, name:string, desc:string, how:string}} CompanionDef
  */
-/** @type {Record<string, CompanionDef>} */
+/** V2.8: + entity / variant (tpvp:pet variants, see tools/gen-pets.mjs - all original art). */
+/** @type {Record<string, CompanionDef & {entity?:string, variant?:number}>} */
 export const COMPANIONS = {
   toji_worm: { id: "toji_worm", name: "TOJI WORM", desc: "A loyal little cave worm that follows you around the lobby.", how: "Finish the questline THE ONE WHO LEFT IT ALL BEHIND" },
+  cleaver: { id: "cleaver", name: "NANAMI'S CLEAVER", desc: "A blunt, cloth-wrapped cleaver floating at your side. Overtime is not an option.", how: "Finish the questline CLOCKED OUT", entity: "tpvp:pet", variant: 0 },
+  sahur: { id: "sahur", name: "TUNG TUNG TUNG SAHUR", desc: "A little wooden log critter that drums along wherever you go.", how: "Brainrot corner: earn the BRAINROT title, then knock on the log statue three times", entity: "tpvp:pet", variant: 1 },
+  cosmic_orb: { id: "cosmic_orb", name: "COSMIC SHARD", desc: "A splinter of a collapsed star, still orbiting.", how: "Complete a Cosmic Transformation (survive the full 20 s)", entity: "tpvp:pet", variant: 4 },
+  vow_spirit: { id: "vow_spirit", name: "VOW SPIRIT", desc: "A small spirit bound to you by a golden vow chain.", how: "Keep all three Binding Vows of the KING OF VOWS", entity: "tpvp:pet", variant: 5 },
+};
+/**
+ * V2.8 TEMPORARY companions (never stored, never unlocked): the paired duo of
+ * the Trump vs Netanyahu lobby corner. Given for a few minutes, lobby only.
+ */
+export const TEMP_COMPANIONS = {
+  leader_a: { id: "leader_a", name: "§6TRUMP", entity: "tpvp:pet", variant: 2 },
+  leader_b: { id: "leader_b", name: "§9NETANYAHU", entity: "tpvp:pet", variant: 3 },
 };
 export const COMPANION_IDS = Object.keys(COMPANIONS);
 

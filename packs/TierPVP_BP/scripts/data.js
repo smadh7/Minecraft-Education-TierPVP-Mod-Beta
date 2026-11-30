@@ -50,6 +50,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {boolean} [seenV27]    saw the V2.7 welcome note
  * @property {boolean} [seenV28]    saw the V2.8 welcome note (tier ladder relabel)
  * @property {Record<string, any>} [feats] V2.7 killstreak / feat records (streaklogic.js)
+ * @property {{active:string, prog:number, kept:string[], cd:number}} [vows] V2.8 Binding Vows (vowlogic.js)
  * @property {Record<string, any>} [fx]    V2.7 trails + celebrations (cosmetics.js)
  * @property {number} [resetAt]   V2.7.1: time of the last admin reset (backup recovery never undoes it)
  * @property {{from:string, at:number}} [recovered] V2.7.1: restored from this backup (profile was empty)
@@ -870,7 +871,7 @@ export function resetProfile(p) {
   // V2.5: parkour times and the Water Clutch TRAINING record are kept too
   // (the rated Water Clutch block is a stat and is reset with the rest).
   // V2.7: trails / celebrations (fx) are unlocks and are kept; killstreak records (feats) are stats and reset.
-  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace", "spear", "pk", "fx"]) if (p[k] !== undefined) fresh[k] = p[k];
+  for (const k of ["practice", "clTimes", "bestRank", "cos", "quests", "layouts", "secret", "mace", "spear", "pk", "fx", "vows"]) if (p[k] !== undefined) fresh[k] = p[k]; // V2.8: + kept vows
   if (p.clutch?.train && typeof p.clutch.train === "object") fresh.clutch = { ...clutchDefaults(CONFIG.clutch), train: { ...p.clutch.train } };
   // V2.7.1: an admin reset is on purpose: marked, so no backup recovery undoes it.
   fresh.resetAt = Date.now();
