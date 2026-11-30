@@ -305,6 +305,11 @@ export function makeV28Kinds(api) {
       for (const col of USA) cparticle("minecraft:colored_flame_particle", { x: p.location.x, y: p.location.y + 0.5, z: p.location.z }, col);
       sound(p, "firework.launch", 1.2);
     },
+    exit(ev, id) {
+      // left the arena (lobby / death / logout): the event buffs go with it
+      const p = playerById(id);
+      if (p) removeEffects(p, AMERICAN_EFFECTS);
+    },
     end(ev) {
       for (const id of ev.participants) {
         const p = playerById(id);
@@ -394,6 +399,10 @@ export function makeV28Kinds(api) {
       const i = (ev.data.modIndex = (ev.data.modIndex ?? -1) + 1);
       const mod = ev.data.seq[i];
       if (mod) applyChaos(ev, mod);
+    },
+    exit(ev, id) {
+      const p = playerById(id);
+      if (p) removeEffects(p, L.CHAOS_EFFECTS);
     },
     end(ev) {
       for (const id of ev.participants) {

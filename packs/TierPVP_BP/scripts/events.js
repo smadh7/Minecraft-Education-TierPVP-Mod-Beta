@@ -20,12 +20,12 @@
 import { pushSky, popSky } from "./skyframe.js";
 import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, ItemLockMode, BlockVolume, StructureSaveMode, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { session } from "./state.js";
+import { session, fightKitId } from "./state.js";
 import { FFA_ARENAS, arenaById, innerBounds, mapOfArena } from "./arenas.js";
 import { ffaPlayers } from "./ffa.js";
 import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
 import { makeItem, applyKit, heal, onBeforeInventoryReset } from "./kitapply.js";
-import { OG_NETHERITE_KIT_ID } from "./kits.js";
+import { OG_NETHERITE_KIT_ID, fightKit } from "./kits.js";
 import { profileOf, save } from "./data.js";
 import { grantUnlocks } from "./cosmetics.js";
 import { adjustElo, bonusWin } from "./ranking.js";
@@ -224,6 +224,26 @@ function removeEffects(player, ids) {
       player.removeEffect(id);
     } catch {}
   }
+}
+
+/**
+ * V2.8: after an event strips its buffs (Speed / Jump Boost ...), give back any
+ * of those effects that the player's own fight kit grants permanently
+ * (e.g. a kit with infinite Speed I keeps it after AMERICAN SHENANIGANS / CHAOS).
+ */
+function removeEventEffects(player, ids) {
+  removeEffects(player, ids);
+  try {
+    const s = session(player);
+    if (s.mode !== "ffa") return;
+    const kit = fightKit(fightKitId(s));
+    for (const e of kit?.effects ?? []) {
+      if (!ids.includes(e.id)) continue;
+      try {
+        player.addEffect(e.id, e.dur, { amplifier: e.amp, showParticles: false });
+      } catch {}
+    }
+  } catch {}
 }
 
 /** Find the highest non-passable block in a column (the ground). */
@@ -2064,7 +2084,7 @@ const V28_KINDS = makeV28Kinds({
   arenaPlayers,
   eventItem,
   giveItem,
-  removeEffects,
+  removeEffects: removeEventEffects,
   groundY,
   persist,
   eliminate,

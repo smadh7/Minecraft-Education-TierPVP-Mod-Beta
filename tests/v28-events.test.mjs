@@ -26,7 +26,7 @@ world.getAllPlayers = () => players;
 let ents = [];
 let FLOOR = 140;
 const fakeEntity = (typeId, loc) => {
-  const e = { id: `e${Math.random()}`, typeId, location: loc, tags: new Set(), nameTag: "", isValid: true, addTag: (t) => e.tags.add(t), hasTag: (t) => e.tags.has(t), addEffect() {}, remove: () => (ents = ents.filter((x) => x !== e)) };
+  const e = { id: `e${Math.random()}`, typeId, location: loc, tags: new Set(), nameTag: "", isValid: true, addTag: (t) => e.tags.add(t), hasTag: (t) => e.tags.has(t), addEffect() {}, getComponent: () => undefined, teleport() {}, applyKnockback() {}, kill() {}, remove: () => (ents = ents.filter((x) => x !== e)) };
   return e;
 };
 world.getDimension = () => ({
@@ -45,12 +45,14 @@ world.getDimension = () => ({
   fillBlocks() {},
   setBlockType() {},
 });
+/** @type {any} */ (world).structureManager = { delete() {}, createFromWorld() {}, place() {}, get: () => ({}) };
 /** @type {any} */ (ItemStack.prototype).getComponent = () => undefined;
 /** @type {any} */ (ItemStack.prototype).clone = function () {
   return Object.assign(Object.create(ItemStack.prototype), this);
 };
 
 const L = await import("../packs/TierPVP_BP/scripts/eventlogic.js");
+const KITS_MOD = await import("../packs/TierPVP_BP/scripts/kits.js");
 const { CONFIG } = await import("../packs/TierPVP_BP/scripts/config.js");
 const { session } = await import("../packs/TierPVP_BP/scripts/state.js");
 const { FFA_ARENAS } = await import("../packs/TierPVP_BP/scripts/arenas.js");
@@ -89,6 +91,7 @@ function fakePlayer(id, kitId = "sword") {
     knock: 0,
     msgs: [],
     titles: [],
+    subs: [],
     getComponent: (c) =>
       c === "minecraft:inventory" ? { container } : c === "minecraft:equippable" ? { setEquipment: (s, it) => (equip[s] = it), getEquipment: (s) => equip[s] } : c === "minecraft:health" ? { resetToMaxValue() {}, setCurrentValue() {}, currentValue: 20, effectiveMax: 20 } : undefined,
     getEffects: () => [],
@@ -107,7 +110,7 @@ function fakePlayer(id, kitId = "sword") {
     },
     playSound() {},
     camera: { fade() {}, clear() {} },
-    onScreenDisplay: { setActionBar() {}, setTitle: (t) => p.titles.push(String(t)), updateSubtitle() {} },
+    onScreenDisplay: { setActionBar() {}, setTitle: (t, o) => (p.titles.push(String(t)), p.subs.push(String(o?.subtitle ?? ""))), updateSubtitle() {} },
     teleport: (loc) => (p.location = { ...loc }),
     getViewDirection: () => ({ x: 0, y: 0, z: 1 }),
     applyKnockback: () => p.knock++,
@@ -306,7 +309,7 @@ test("simulated ZOMBIE APOCALYPSE: waves (capped), tagged + removed at the end, 
   assert.equal(elo(ps[1]), before.Z2);
 });
 
-test("simulated CHAOS + AMERICAN SHENANIGANS: modifiers hit everyone, event items + effects are gone afterwards", () => {
+test("simulated CHAOS + AMERICAN SHENANIGANS: modifiers hit everyone, event items + effects are gone afterwards (kit effects kept)", async () => {
   const ps = ["C1", "C2"].map((n) => fakePlayer(n));
   players = ps;
   start("chaos");
@@ -330,6 +333,15 @@ test("simulated CHAOS + AMERICAN SHENANIGANS: modifiers hit everyone, event item
     assert.ok(!p.items.some((it) => it?.typeId === "minecraft:feather"), "event item stripped");
     assert.ok(p.removed.includes("jump_boost") && p.removed.includes("speed"));
   }
+  // A kit with permanent Speed keeps it after the event strips its buffs.
+  const speedKit = (await import("../packs/TierPVP_BP/scripts/kits.js")).KIT_IDS.find((k) => KITS_MOD.fightKit(k)?.rules?.ffa && KITS_MOD.fightKit(k)?.effects?.some((e) => e.id === "speed"));
+  assert.ok(speedKit, "there is an FFA kit with permanent Speed");
+  const sp = fakePlayer("Speedy", speedKit);
+  players = [...ps, sp];
+  start("american");
+  run(E.american.seconds * 20 + 10);
+  assert.ok(sp.removed.includes("speed"), "event Speed stripped");
+  assert.equal(sp.effects.speed?.d, KITS_MOD.fightKit(speedKit).effects.find((e) => e.id === "speed").dur, "the kit's own Speed is back");
 });
 
 test("simulated ELO RAIN (admin pool): drops land, the first player there collects, never more than the pool, RAINING ELO title", () => {
@@ -382,4 +394,88 @@ test("admin: ELO RAIN asks for the pool (slider, clamped) and starts with it; no
   const ocean = FFA_ARENAS.find((a) => a.mapId === "ocean");
   ocean.ready = true;
   assert.match(EV.forceEvent("lava", ocean.id) ?? "", /opts out/);
+});
+
+test("regression: every event kind back to back (admin stop AND natural end): one at a time, no leftover tag lines / event items / state, no Elo from an admin stop", async () => {
+  const { tagLineOf } = await import("../packs/TierPVP_BP/scripts/eventhooks.js");
+  const { EVENT_LORE } = EV;
+  ents = [];
+  const ps = ["Q1", "Q2", "Q3", "Q4"].map((n) => fakePlayer(n));
+  players = ps;
+  const lore = (it) => {
+    try {
+      return it.getLore?.() ?? it.lore ?? [];
+    } catch {
+      return [];
+    }
+  };
+  const leftovers = (p) => [...p.items, ...Object.values(p.equip)].filter((it) => it && lore(it).includes(EVENT_LORE)).map((it) => it.typeId);
+  for (const mode of ["admin", "time"]) {
+    for (const kind of L.EVENT_KINDS) {
+      for (const p of ps) {
+        session(p).mode = "ffa";
+        session(p).arenaId = arena.id;
+        p.killed = 0;
+      }
+      const elo0 = ps.map(elo);
+      start(kind, kind === "elo_rain" ? { pool: 20 } : undefined);
+      run(60);
+      if (mode === "admin") {
+        assert.equal(EV.stopEvent(), true, `${kind}: admin stop`);
+        assert.deepEqual(ps.map(elo), elo0, `${kind}: an admin stop pays nobody`);
+      } else run(20 * 200);
+      assert.notEqual(EV.eventStatus().state, "running", `${kind} (${mode}) ended`);
+      for (const p of ps) {
+        assert.equal(tagLineOf(p.id), undefined, `${kind} (${mode}): ${p.name} tag line cleared`);
+        assert.deepEqual(leftovers(p), [], `${kind} (${mode}): ${p.name} has no event items`);
+        assert.equal(session(p).eventKitId, undefined, `${kind} (${mode}): no loan kit`);
+      }
+      assert.equal(ents.filter((e) => e.hasTag("tpvp_event")).length, 0, `${kind} (${mode}): event mobs removed`);
+      const st = world.getDynamicProperty("tpvp:event") ?? [...store.keys()].filter((k) => /event_state|evstate/.test(k)).map((k) => store.get(k))[0];
+      assert.ok(st === undefined || !/"mobs":true|"bunker"|"lava"/.test(String(st)), `${kind} (${mode}): no cleanup left pending (${st})`);
+    }
+  }
+});
+
+test("regression: a WAR General who logs out is replaced (buff moves); the last one of an army leaving ends it for the other side; rejoin is a fresh late joiner", async () => {
+  const { fireArenaExit } = await import("../packs/TierPVP_BP/scripts/hooks.js");
+  const ps = ["G1", "G2", "G3", "G4"].map((n) => fakePlayer(n));
+  players = ps;
+  start("war");
+  const g = ps.find((p) => p.effects.strength);
+  const mate = ps.find((p) => p !== g && hurt(p, g)); // friendly fire is blocked -> same army
+  assert.ok(mate, "the General has a teammate");
+  // logout (main.js playerLeave -> fireArenaExit "leave")
+  players = ps.filter((p) => p !== g);
+  session(g).mode = "lobby";
+  session(g).arenaId = undefined;
+  fireArenaExit({ playerId: g.id, playerName: g.name, arenaId: arena.id, kitId: "sword", reason: "leave" });
+  assert.equal(EV.eventStatus().state, "running", "the war goes on");
+  assert.ok(mate.effects.strength && mate.effects.resistance, "the teammate is the new General");
+  // the new General leaves too: that army is empty -> the other army wins
+  const before = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  players = players.filter((p) => p !== mate);
+  session(mate).mode = "lobby";
+  session(mate).arenaId = undefined;
+  fireArenaExit({ playerId: mate.id, playerName: mate.name, arenaId: arena.id, kitId: "sword", reason: "leave" });
+  assert.notEqual(EV.eventStatus().state, "running", "army empty -> over");
+  for (const p of players) assert.equal(elo(p), before[p.id] + E.war.winReward, `${p.name} (winning army, still there) paid`);
+  assert.equal(elo(g), before[g.id], "left: not paid");
+  assert.equal(elo(mate), before[mate.id]);
+});
+
+test("regression: the HUSS holder logging out passes it on (nobody is blown up for someone else's logout)", async () => {
+  const { fireArenaExit } = await import("../packs/TierPVP_BP/scripts/hooks.js");
+  const ps = ["P1", "P2", "P3"].map((n) => fakePlayer(n));
+  players = ps;
+  start("huss");
+  const leaver = ps.find((p) => p.subs.some((t) => t.includes("You have it")));
+  assert.ok(leaver, "found the holder");
+  players = ps.slice(1);
+  session(leaver).mode = "lobby";
+  session(leaver).arenaId = undefined;
+  fireArenaExit({ playerId: leaver.id, playerName: leaver.name, arenaId: arena.id, kitId: "sword", reason: "leave" });
+  run(E.huss.seconds * 20 + 10);
+  assert.equal(leaver.killed, 0, "the leaver is not blown up");
+  assert.equal(players.filter((p) => p.killed > 0).length, 1, "exactly one remaining holder blown up");
 });

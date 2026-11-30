@@ -285,6 +285,15 @@ export function seaKeeps(arena, loc, block) {
 }
 
 /**
+ * V2.8: a decayed player block / bucket cell inside the lagoon of a sea map
+ * (floor level and the 3 water layers below it) goes back to sea water, not air.
+ */
+export function seaRefill(arena, loc) {
+  if (!MAPS[arena?.mapId]?.sea) return false;
+  return loc.y <= arena.floorY && loc.y >= arena.floorY - 3;
+}
+
+/**
  * Should the sweeper remove this liquid block? Only sources: flowing
  * liquid dries up by itself once its source is gone (removing flowing
  * blocks under a live source just makes them flicker back).
@@ -318,7 +327,7 @@ system.runInterval(() => {
         placed.delete(k);
         continue;
       }
-      d.setBlockType(loc, "minecraft:air");
+      d.setBlockType(loc, seaRefill(arenaAt(loc), loc) ? "minecraft:water" : "minecraft:air");
       placed.delete(k);
     } catch {
       placed.delete(k);

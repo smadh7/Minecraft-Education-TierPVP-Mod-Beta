@@ -95,6 +95,12 @@ test("OCEAN ISLAND: real lagoon water, island + islet spawns; sea water never sw
   assert.equal(PR.seaKeeps(arena, { x: 0, y: arena.floorY, z: 0 }, { typeId: "minecraft:lava" }), false);
   assert.equal(PR.seaKeeps(A.ffaArena("forest"), { x: 0, y: 0, z: 0 }, { typeId: "minecraft:water" }), false, "only sea maps");
   assert.match(src("protection.js"), /if \(seaKeeps\(arena, loc, block\)\) continue;/);
+  // a decayed block / bucket cell in the lagoon goes back to water, not an air pocket
+  for (const dy of [0, -1, -3]) assert.equal(PR.seaRefill(arena, { x: 0, y: arena.floorY + dy, z: 0 }), true, `lagoon layer ${dy}`);
+  assert.equal(PR.seaRefill(arena, { x: 0, y: arena.floorY + 1, z: 0 }), false, "above the sea: air");
+  assert.equal(PR.seaRefill(arena, { x: 0, y: arena.floorY - 4, z: 0 }), false, "sea bed");
+  assert.equal(PR.seaRefill(A.ffaArena("forest"), { x: 0, y: 0, z: 0 }), false);
+  assert.match(src("protection.js"), /seaRefill\(arenaAt\(loc\), loc\) \? "minecraft:water" : "minecraft:air"/);
   // events
   const wts = EL.weightsForMap(CONFIG.events.weights, M.MAPS.ocean.noEvents);
   assert.equal(wts.lava, 0);
