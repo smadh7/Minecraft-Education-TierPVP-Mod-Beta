@@ -19,6 +19,22 @@ class Form {
   button1() {
     return this;
   }
+  slider(...a) {
+    (this.controls ??= []).push(["slider", ...a]);
+    return this;
+  }
+  dropdown(...a) {
+    (this.controls ??= []).push(["dropdown", ...a]);
+    return this;
+  }
+  textField(...a) {
+    (this.controls ??= []).push(["textField", ...a]);
+    return this;
+  }
+  toggle(...a) {
+    (this.controls ??= []).push(["toggle", ...a]);
+    return this;
+  }
   button2() {
     return this;
   }
@@ -26,7 +42,10 @@ class Form {
     // V2.8: tests may script answers (globalThis.__formAnswers = [0, 2, ...]) and inspect the forms shown.
     (globalThis.__forms ??= []).push(this);
     const q = globalThis.__formAnswers;
-    if (Array.isArray(q) && q.length) return Promise.resolve({ canceled: false, selection: q.shift() });
+    if (Array.isArray(q) && q.length) {
+      const a = q.shift();
+      return Promise.resolve(Array.isArray(a) ? { canceled: false, formValues: a } : { canceled: false, selection: a });
+    }
     return Promise.resolve({ canceled: true, cancelationReason: FormCancelationReason.UserClosed });
   }
 }

@@ -369,7 +369,24 @@ export const CONFIG = {
     minPlayers: 2,
     retrySeconds: 30,
     /** Relative chance of each event (0 = never). */
-    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1, og_netherite: 1 },
+    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1, og_netherite: 1, red_blue: 1, american: 1, war: 1, chaos: 1, huss: 1, rlgl: 1, zombies: 1, elo_rain: 0 },
+    // ---- V2.8 events (rewards are paid once per event, to players still in the arena) ----
+    /** Two balanced teams, no friendly fire; the team with more kills wins (+winReward Elo each). */
+    red_blue: { seconds: 90, winReward: 3 },
+    /** Fireworks, Jump Boost + Speed, an Eagle Dash feather; kills give killScale x Elo. */
+    american: { seconds: 45, killScale: 1.25, dashCooldownTicks: 80, dashPower: 2.2, dashLift: 0.75 },
+    /** Two armies with a General each (Strength I + Resistance I). Kill the enemy General to win at once (+winReward each, +generalBonus for the slayer). */
+    war: { seconds: 120, winReward: 4, generalBonus: 5 },
+    /** A random modifier hits the whole arena every everyTicks. */
+    chaos: { seconds: 48, everyTicks: 160 },
+    /** Hot potato: hit someone to pass it on. Whoever holds it when the fuse ends is blown up (no Elo lost); the rest get +surviveReward. */
+    huss: { seconds: 30, passCooldownTicks: 20, surviveReward: 2 },
+    /** PvP off. Move during a red light = out (no Elo lost). Survivors get +surviveReward. Ranges in ticks. */
+    rlgl: { seconds: 45, greenMin: 60, greenMax: 120, redMin: 40, redMax: 70, graceTicks: 10, tolerance: 0.4, surviveReward: 3 },
+    /** Zombie waves (fire-resistant, removed at the end). Deaths to zombies cost no Elo; the top zombie slayer gets +topReward. */
+    zombies: { seconds: 60, everyTicks: 160, perWave: 4, cap: 16, topReward: 5 },
+    /** ADMIN ONLY. The pool (Elo) is split into drops that rain on the arena; walk into one to collect it. Never pays more than the pool. */
+    elo_rain: { seconds: 30, pool: 100, minPool: 10, maxPool: 500, drops: 20, pickupRadius: 2, dropLifeTicks: 120 },
     /** V2.8: everyone in the arena gets the original NethOP kit; unrated; kits restored after. */
     og_netherite: { seconds: 60 },
     nuke: { seconds: 10, size: 5, eloNukeSize: 7, minDist: 6, maxDist: 13, killScale: 0.3, eloLossMin: 50, eloLossMax: 100 },

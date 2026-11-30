@@ -32,9 +32,11 @@ function rng(seed) {
 
 // ---------------------------------------------------------------------------
 test("config: every event exists, enabled by default, 5-10 min apart, warning before start", () => {
-  assert.deepEqual(L.EVENT_KINDS, ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite"]);
+  assert.deepEqual(L.EVENT_KINDS.slice(0, 9), ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite"]);
+  assert.deepEqual(L.EVENT_KINDS.slice(9), ["red_blue", "american", "war", "chaos", "huss", "rlgl", "zombies", "elo_rain"], "V2.8 events appended");
   for (const k of L.EVENT_KINDS) {
-    assert.ok(E.weights[k] > 0, k);
+    if (L.ADMIN_ONLY_EVENTS.includes(k)) assert.equal(E.weights[k], 0, `${k}: admin only`);
+    else assert.ok(E.weights[k] > 0, k);
     assert.ok(L.EVENT_NAMES[k], k);
   }
   assert.equal(E.minGapSeconds, 300);
@@ -71,13 +73,16 @@ test("scheduling: every event gets picked, never twice in a row, weight 0 = neve
   const r = rng(7);
   const seen = {};
   let last;
-  for (let i = 0; i < 4000; i++) {
+  for (let i = 0; i < 8000; i++) {
     const k = L.pickKind(E.weights, r, last);
     assert.notEqual(k, last);
     seen[k] = (seen[k] ?? 0) + 1;
     last = k;
   }
-  for (const k of L.EVENT_KINDS) assert.ok(seen[k] > 300, `${k}: ${seen[k]}`);
+  for (const k of L.EVENT_KINDS) {
+    if (L.ADMIN_ONLY_EVENTS.includes(k)) assert.equal(seen[k], undefined, `${k} is never random`);
+    else assert.ok(seen[k] > 300, `${k}: ${seen[k]}`);
+  }
   const only = L.pickKind({ ...Object.fromEntries(L.EVENT_KINDS.map((k) => [k, 0])), cosmic: 1 }, r, "cosmic");
   assert.equal(only, "cosmic", "with one enabled kind it may repeat");
   assert.equal(L.pickKind(Object.fromEntries(L.EVENT_KINDS.map((k) => [k, 0])), r), undefined);

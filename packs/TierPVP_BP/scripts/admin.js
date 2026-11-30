@@ -31,7 +31,7 @@ import { anyBuilding, ALL_ARENAS, AFK_ARENA, verifyArena } from "./arenas.js";
 import { sendToLobby, updateNameTag, requestLeaderboardRefresh, refreshLeaderboardsNow } from "./lobby.js";
 import { exportMenu, importMenu } from "./transferui.js";
 import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.js";
-import { EVENT_KINDS, EVENT_NAMES } from "./eventlogic.js";
+import { EVENT_KINDS, EVENT_NAMES, ADMIN_ONLY_EVENTS, clampPool } from "./eventlogic.js";
 import { softlockMenu, issuesOf } from "./softlock.js";
 import { rolesMenu } from "./roles.js";
 
@@ -681,7 +681,7 @@ export async function eventsMenu(player) {
     .body(`${line}${st.pendingCleanup ? "\n§eCleaning up an interrupted event (waits until its arena is loaded)." : ""}\n\n§7Random every ${E.minGapSeconds / 60}-${E.maxGapSeconds / 60} min, FFA only, never in duels or practice.`)
     .button(settings().eventsEnabled ? "§0Switch events §4OFF" : "§0Switch events §2ON", "textures/items/redstone_dust")
     .button("§0Stop current event", "textures/blocks/barrier");
-  for (const k of EVENT_KINDS) form.button(`§0Start ${EVENT_NAMES[k]}\n§8Busiest FFA arena, after the warning`);
+  for (const k of EVENT_KINDS) form.button(`§0Start ${EVENT_NAMES[k]}\n§8${ADMIN_ONLY_EVENTS.includes(k) ? "Admin only - choose the Elo pool" : "Busiest FFA arena, after the warning"}`);
   form.button("§0Back");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
@@ -696,11 +696,27 @@ export async function eventsMenu(player) {
     return eventsMenu(player);
   }
   const kind = EVENT_KINDS[sel - 2];
+  if (kind === "elo_rain") return eloRainMenu(player);
   if (kind) {
     const err = forceEvent(kind);
     return msg(player, err ? `§c${err}` : `§a${EVENT_NAMES[kind]} announced.`);
   }
   back(player);
+}
+
+/**
+ * V2.8 ELO RAIN (admin only): choose the Elo pool, then it is announced in the
+ * busiest FFA arena. The pool is split into drops and never exceeded.
+ */
+async function eloRainMenu(player) {
+  if (!guard(player)) return;
+  const c = CONFIG.events.elo_rain;
+  const form = new ModalFormData().title("§a§lELO RAIN").slider(`§7Elo pool (split into up to ${c.drops} drops)`, c.minPool, c.maxPool, { valueStep: 10, defaultValue: c.pool });
+  const res = await showForm(player, form);
+  if (!res || res.canceled || !guard(player)) return;
+  const pool = clampPool(/** @type {any} */ (res).formValues?.[0], c);
+  const err = forceEvent("elo_rain", undefined, { pool });
+  msg(player, err ? `§c${err}` : `§aELO RAIN announced with a pool of §f${pool} Elo§a.`);
 }
 
 // ---------------------------------------------------------------------------

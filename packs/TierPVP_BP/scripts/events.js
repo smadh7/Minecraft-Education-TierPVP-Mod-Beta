@@ -36,6 +36,7 @@ import { setKillRule, setTagLine, setEventProtection, setLiquidHold, setEffectOw
 import { liveTrapperCells } from "./kitrules.js";
 import * as L from "./eventlogic.js";
 import { protectSession } from "./spawnprot.js";
+import { makeV28Kinds } from "./events28.js";
 import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 
 const E = CONFIG.events;
@@ -65,7 +66,7 @@ export const EVENT_LORE = "§8TierPvP event item";
 
 /** @type {Ev|undefined} */
 let cur;
-/** @type {{kind:string, arenaId:string, at:number, forced?:boolean}|undefined} */
+/** @type {{kind:string, arenaId:string, at:number, forced?:boolean, opts?:any}|undefined} */
 let warn;
 let nextAt = 0;
 let lastKind;
@@ -330,11 +331,11 @@ function candidateArenas() {
 }
 
 /** Announce, then start `kind` in `arenaId` after the warning. */
-function announce(kind, arenaId, forced = false) {
+function announce(kind, arenaId, forced = false, opts = undefined) {
   const arena = arenaById(arenaId);
   if (!arena) return false;
   const secs = E.warningSeconds;
-  warn = { kind, arenaId, at: now() + ticksOf(secs), forced };
+  warn = { kind, arenaId, at: now() + ticksOf(secs), forced, opts };
   broadcast(`§6[Event] §e§l${name(kind)}§r §7starts in §f${secs}s §7in §f${arena.name} FFA§7! ${BLURB[kind] ?? ""}`);
   for (const p of ffaPlayers(arenaId)) {
     title(p, `§e§l${name(kind)}`, `§7Event in §f${secs}s§7 - ${BLURB[kind] ?? ""}`, 5, 50, 10);
@@ -353,10 +354,20 @@ const BLURB = {
   bounty: "§7Hit the bounty holder to steal it.",
   cosmic: "§7Someone ascends. Survive.",
   og_netherite: "§7Everyone gets the ORIGINAL NethOP kit for 60s. No Elo.",
+  red_blue: "§7Two teams, no friendly fire. Most kills wins.",
+  american: "§7Fireworks, Jump Boost and Eagle Dashes.",
+  war: "§7Two armies. Kill the enemy General.",
+  chaos: "§7A random modifier every few seconds.",
+  huss: "§7Hot potato - don't hold it at the end.",
+  rlgl: "§7Move on red = out. PvP off.",
+  zombies: "§7Survive the zombie waves.",
+  elo_rain: "§aElo drops rain from the sky!",
 };
 
 function loop() {
-  const t = now();
+  // The loop runs every 2 ticks; round down to an even tick so every
+  // "t % N === 0" (N even) check fires even if the interval began on an odd tick.
+  const t = now() & ~1;
   if (pendingCleanup && t % 100 < 2) tryPendingCleanup();
   if (cur) {
     // V2.8 softlock guard: no event can run (and hold its players) forever,
@@ -418,7 +429,7 @@ function beginEvent(w) {
     deathFlags: {},
     damage: {},
     rewarded: {},
-    data: {},
+    data: { opts: w.opts },
   };
   cur = ev;
   persist({ kind: ev.kind, arenaId: ev.arenaId, t: Date.now() });
@@ -527,6 +538,7 @@ setNoStatsArena((arenaId) => !!cur && cur.kind === "og_netherite" && cur.arenaId
 // refill (it re-applies them for exactly the time the event has left).
 setEffectOwner((player, effectId) => {
   const ev = cur;
+  if (ev && player && KINDS[ev.kind]?.ownsEffect) return !!KINDS[ev.kind].ownsEffect(ev, player, effectId); // V2.8 (WAR Generals)
   if (!ev || !player || player.id !== ev.special) return false;
   if (ev.kind === "murderer") return effectId === "strength";
   if (ev.kind === "sniper") return effectId === "jump_boost";
@@ -2040,7 +2052,46 @@ const ogNetherite = {
   },
 };
 
-const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic, og_netherite: ogNetherite };
+// V2.8: RED VS BLUE, AMERICAN SHENANIGANS, WAR, CHAOS, HUSS EM, RED LIGHT
+// GREEN LIGHT, ZOMBIE APOCALYPSE, ELO RAIN (events28.js, same framework).
+const V28_KINDS = makeV28Kinds({
+  E,
+  rand,
+  ticksOf,
+  particle,
+  cparticle,
+  playAt,
+  arenaPlayers,
+  eventItem,
+  giveItem,
+  removeEffects,
+  groundY,
+  persist,
+  eliminate,
+  shout,
+  endEvent,
+  title,
+  sound,
+  actionbar,
+  msg,
+  playerById,
+  isValid,
+  session,
+  setTagLine,
+  updateNameTag,
+  profileOf,
+  adjustElo,
+  grantUnlocks,
+  save,
+  dim,
+  now,
+  teleport,
+  EVENT_TAG,
+  reEffect,
+  isEventItem,
+  pickSpecial,
+});
+const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic, og_netherite: ogNetherite, ...V28_KINDS };
 
 /** For the admin panel. */
 export function eventStatus() {
@@ -2051,13 +2102,13 @@ export function eventStatus() {
 }
 
 /** Admin: start an event now (still announced). */
-export function forceEvent(kind, arenaId = undefined) {
+export function forceEvent(kind, arenaId = undefined, opts = undefined) {
   if (cur || warn) return "An event is already running or announced.";
   if (!KINDS[kind]) return "Unknown event.";
   const id = arenaId ?? L.pickArena(candidateArenas(), 1);
   if (!id) return "Nobody is in an FFA arena.";
   if (mapOfArena(arenaById(id))?.noEvents?.includes(kind)) return `${name(kind)} can't run on ${arenaById(id)?.name} (the map opts out of it).`;
-  announce(kind, id, true);
+  announce(kind, id, true, opts);
   return undefined;
 }
 

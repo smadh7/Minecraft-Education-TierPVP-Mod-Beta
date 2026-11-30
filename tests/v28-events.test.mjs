@@ -1,0 +1,385 @@
+// V2.8 events: RED VS BLUE, AMERICAN SHENANIGANS, WAR, CHAOS, HUSS EM, RED
+// LIGHT GREEN LIGHT, ZOMBIE APOCALYPSE and the admin-only ELO RAIN. Pure rules
+// + the REAL events.js / events28.js / ffa.js against a SIMULATED engine (fake
+// players, a Map as world storage). Not an in-game test.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { world, system, Player, ItemStack } from "@minecraft/server";
+
+const handlers = {};
+const capture = (scope) => new Proxy({}, { get: (_t, name) => ({ subscribe: (f) => ((handlers[`${scope}.${String(name)}`] ??= []).push(f), f), unsubscribe: () => {} }) });
+world.beforeEvents = capture("before");
+world.afterEvents = capture("after");
+const store = new Map();
+world.getDynamicPropertyIds = () => [...store.keys()];
+world.getDynamicProperty = (k) => store.get(k);
+world.setDynamicProperty = (k, v) => (v === undefined ? store.delete(k) : store.set(k, v));
+world.sendMessage = () => {};
+const loops = [];
+system.runInterval = (f, n) => (loops.push({ f, n }), loops.length);
+system.runTimeout = () => 0;
+system.run = (f) => (f(), 0);
+let tick = 5000;
+Object.defineProperty(system, "currentTick", { get: () => tick, configurable: true });
+let players = [];
+world.getAllPlayers = () => players;
+let ents = [];
+let FLOOR = 140;
+const fakeEntity = (typeId, loc) => {
+  const e = { id: `e${Math.random()}`, typeId, location: loc, tags: new Set(), nameTag: "", isValid: true, addTag: (t) => e.tags.add(t), hasTag: (t) => e.tags.has(t), addEffect() {}, remove: () => (ents = ents.filter((x) => x !== e)) };
+  return e;
+};
+world.getDimension = () => ({
+  getEntities: (q) => ents.filter((e) => (!q?.type || e.typeId === q.type) && (!q?.tags || q.tags.every((t) => e.tags.has(t)))),
+  spawnEntity: (type, loc) => {
+    const e = fakeEntity(type, loc);
+    ents.push(e);
+    return e;
+  },
+  spawnParticle() {},
+  runCommand: () => ({ successCount: 1 }),
+  getPlayers: () => players,
+  getBlock: (l) => ({ typeId: l.y <= FLOOR ? "minecraft:stone" : "minecraft:air" }),
+  playSound() {},
+  isChunkLoaded: () => true,
+  fillBlocks() {},
+  setBlockType() {},
+});
+/** @type {any} */ (ItemStack.prototype).getComponent = () => undefined;
+/** @type {any} */ (ItemStack.prototype).clone = function () {
+  return Object.assign(Object.create(ItemStack.prototype), this);
+};
+
+const L = await import("../packs/TierPVP_BP/scripts/eventlogic.js");
+const { CONFIG } = await import("../packs/TierPVP_BP/scripts/config.js");
+const { session } = await import("../packs/TierPVP_BP/scripts/state.js");
+const { FFA_ARENAS } = await import("../packs/TierPVP_BP/scripts/arenas.js");
+const KA = await import("../packs/TierPVP_BP/scripts/kitapply.js");
+const data = await import("../packs/TierPVP_BP/scripts/data.js");
+const EV = await import("../packs/TierPVP_BP/scripts/events.js");
+const { onFfaDeath } = await import("../packs/TierPVP_BP/scripts/ffa.js");
+const loop = loops.find((l) => String(l.f).includes("maxEventSeconds"))?.f;
+assert.ok(loop, "found the event loop");
+const beforeHurt = handlers["before.entityHurt"].find((f) => String(f).includes("k.beforeHurt"));
+const afterHurt = handlers["after.entityHurt"].find((f) => String(f).includes("afterHurt"));
+const entityDie = handlers["after.entityDie"].find((f) => String(f).includes("KINDS[e.kind].entityDie"));
+assert.ok(beforeHurt && afterHurt && entityDie);
+const E = CONFIG.events;
+const arena = FFA_ARENAS[0];
+arena.ready = true;
+FLOOR = arena.floorY;
+
+function fakePlayer(id, kitId = "sword") {
+  const items = new Array(36).fill(undefined);
+  const equip = {};
+  const container = { size: 36, getItem: (i) => items[i], setItem: (i, it) => (items[i] = it), clearAll: () => items.fill(undefined), addItem: (it) => (items[items.indexOf(undefined)] = it) };
+  const p = Object.create(Player.prototype);
+  Object.assign(p, {
+    id,
+    name: id,
+    nameTag: id,
+    isValid: true,
+    typeId: "minecraft:player",
+    location: { x: arena.center.x, y: arena.floorY + 1, z: arena.center.z },
+    items,
+    equip,
+    effects: {},
+    removed: [],
+    killed: 0,
+    knock: 0,
+    msgs: [],
+    titles: [],
+    getComponent: (c) =>
+      c === "minecraft:inventory" ? { container } : c === "minecraft:equippable" ? { setEquipment: (s, it) => (equip[s] = it), getEquipment: (s) => equip[s] } : c === "minecraft:health" ? { resetToMaxValue() {}, setCurrentValue() {}, currentValue: 20, effectiveMax: 20 } : undefined,
+    getEffects: () => [],
+    getEffect: (id) => p.effects[id],
+    removeEffect: (id) => (p.removed.push(id), delete p.effects[id]),
+    addEffect: (id, d, o) => (p.effects[id] = { d, amp: o?.amplifier ?? 0 }),
+    extinguishFire() {},
+    getGameMode: () => "Survival",
+    setGameMode() {},
+    hasTag: () => false,
+    addTag() {},
+    removeTag() {},
+    runCommand: () => ({ successCount: 1 }),
+    sendMessage(t) {
+      this.msgs.push(String(t));
+    },
+    playSound() {},
+    camera: { fade() {}, clear() {} },
+    onScreenDisplay: { setActionBar() {}, setTitle: (t) => p.titles.push(String(t)), updateSubtitle() {} },
+    teleport: (loc) => (p.location = { ...loc }),
+    getViewDirection: () => ({ x: 0, y: 0, z: 1 }),
+    applyKnockback: () => p.knock++,
+    applyDamage: () => p.killed++,
+    kill: () => p.killed++,
+    getDynamicProperty: () => undefined,
+    setDynamicProperty() {},
+  });
+  const s = session(p);
+  s.mode = "ffa";
+  s.arenaId = arena.id;
+  s.kitId = kitId;
+  KA.applyKit(p, kitId, { mode: "ffa" });
+  const pr = data.profileOf(p);
+  pr.elo = 1200;
+  pr.peak = 1200;
+  pr.placed = true;
+  data.save(pr);
+  return p;
+}
+function run(ticks) {
+  for (let i = 0; i < ticks; i += 2) {
+    tick += 2;
+    loop();
+  }
+}
+const elo = (p) => data.profileOf(p).elo;
+function start(kind, opts) {
+  if (EV.eventStatus().state !== "idle") EV.stopEvent();
+  assert.equal(EV.forceEvent(kind, arena.id, opts), undefined, `${kind} announced`);
+  run(E.warningSeconds * 20 + 4);
+  assert.equal(EV.eventStatus().state, "running", `${kind} running`);
+  assert.equal(EV.eventStatus().kind, kind);
+}
+function finish() {
+  run(20 * 200);
+  assert.notEqual(EV.eventStatus().state, "running");
+  EV.stopEvent();
+}
+const hurt = (victim, attacker, cause = "entityAttack") => {
+  const ev = { hurtEntity: victim, damageSource: { cause, damagingEntity: attacker }, cancel: false };
+  beforeHurt(ev);
+  return ev.cancel;
+};
+
+// ---- pure rules -------------------------------------------------------------------
+test("rules: balanced snake-draft teams, friendly fire check, late joiners to the smaller side, winner", () => {
+  const ps = [1500, 1400, 1300, 1200, 1100, 1000].map((e, i) => ({ id: `p${i}`, elo: e }));
+  const t = L.splitTeams(ps);
+  assert.deepEqual(t, { red: ["p0", "p3", "p4"], blue: ["p1", "p2", "p5"] });
+  const sum = (ids) => ids.reduce((n, id) => n + ps.find((p) => p.id === id).elo, 0);
+  assert.ok(Math.abs(sum(t.red) - sum(t.blue)) <= 100, "equal strength");
+  assert.ok(L.sameTeam(t, "p0", "p3") && !L.sameTeam(t, "p0", "p1") && !L.sameTeam(t, "p0", "zz"));
+  assert.equal(L.smallerTeam({ red: ["a", "b"], blue: ["c"] }), "blue");
+  assert.equal(L.teamWinner({ red: 3, blue: 3 }), undefined);
+  assert.equal(L.teamWinner({ red: 1, blue: 3 }), "blue");
+});
+
+test("rules: RLGL phases alternate inside the ranges, movement tolerance; CHAOS never repeats; HUSS passes; ELO RAIN never exceeds the pool", () => {
+  let s = 1;
+  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const ph = L.rlglPhases(r, 900, E.rlgl);
+  assert.equal(ph[0].light, "green");
+  for (let i = 1; i < ph.length; i++) {
+    assert.notEqual(ph[i].light, ph[i - 1].light);
+    const len = ph[i].at - ph[i - 1].at;
+    const [lo, hi] = ph[i - 1].light === "green" ? [E.rlgl.greenMin, E.rlgl.greenMax] : [E.rlgl.redMin, E.rlgl.redMax];
+    assert.ok(len >= lo && len <= hi);
+  }
+  assert.equal(L.lightAt(ph, 0).light, "green");
+  assert.ok(!L.rlglMoved({ x: 0, y: 0, z: 0 }, { x: 0.2, y: 3, z: 0.2 }, 0.4), "jumping / tiny drift is fine");
+  assert.ok(L.rlglMoved({ x: 0, y: 0, z: 0 }, { x: 0.5, y: 0, z: 0 }, 0.4));
+  const seq = L.chaosSequence(r, 200);
+  for (let i = 1; i < seq.length; i++) assert.notEqual(seq[i], seq[i - 1]);
+  assert.ok(new Set(seq).size === L.CHAOS_MODS.length, "every modifier shows up");
+  assert.ok(L.hussPasses("h", "v", "h", 0, 100, 20));
+  assert.ok(!L.hussPasses("h", "v", "x", 0, 100, 20), "only the holder passes it");
+  assert.ok(!L.hussPasses("h", "v", "h", 90, 100, 20), "cooldown");
+  for (const [pool, n] of [[100, 20], [7, 20], [505, 20], [0, 5], [33, 4]]) {
+    const d = L.rainDrops(pool, n);
+    assert.equal(d.reduce((a, b) => a + b, 0), Math.max(0, pool), `${pool}/${n}`);
+    assert.ok(d.length <= n && d.every((x) => x >= 1));
+  }
+  assert.equal(L.clampPool(99999, E.elo_rain), E.elo_rain.maxPool);
+  assert.equal(L.clampPool("abc", E.elo_rain), E.elo_rain.pool);
+  assert.equal(L.zombieWave(14, 16, 4), 2);
+  assert.equal(L.zombieWave(20, 16, 4), 0);
+  // deaths caused by the events themselves are unrated
+  for (const f of ["rlgl", "huss"]) assert.equal(L.resolveKill({ kind: f, deathFlags: { v: f } }, "v", "k", E).unrated, true);
+  assert.equal(L.resolveKill({ kind: "zombies", deathFlags: {} }, "v", undefined, E).unrated, true);
+  assert.equal(L.resolveKill({ kind: "american", deathFlags: {} }, "v", "k", E).winnerScale, E.american.killScale);
+  assert.equal(L.resolveKill({ kind: "red_blue", deathFlags: {} }, "v", "k", E), undefined, "team kills are normal rated kills");
+});
+
+// ---- simulated runs -------------------------------------------------------------------
+test("simulated RED VS BLUE: teams tagged, no friendly fire, kills scored, winners paid once, no conflicts", () => {
+  const ps = ["A1", "A2", "A3", "A4"].map((n) => fakePlayer(n));
+  players = ps;
+  start("red_blue");
+  assert.match(EV.forceEvent("chaos", arena.id) ?? "", /already running/, "one event at a time");
+  // the first player's teammates are protected, enemies are not
+  const mates = ps.filter((p) => p !== ps[0] && hurt(p, ps[0]));
+  const foes = ps.filter((p) => p !== ps[0] && !hurt(p, ps[0]));
+  assert.equal(mates.length, 1, "one teammate (friendly fire off)");
+  assert.equal(foes.length, 2);
+  const before = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  onFfaDeath(foes[0], ps[0]); // red-side kill
+  const afterKill = elo(ps[0]);
+  assert.ok(afterKill > before[ps[0].id], "a team kill is a normal rated kill");
+  run(E.red_blue.seconds * 20 + 10);
+  assert.notEqual(EV.eventStatus().state, "running");
+  assert.equal(elo(ps[0]), afterKill + E.red_blue.winReward, "winner +3");
+  assert.equal(elo(mates[0]), before[mates[0].id] + E.red_blue.winReward);
+  assert.ok(elo(foes[1]) === before[foes[1].id], "losers get nothing");
+  run(400);
+  assert.equal(elo(ps[0]), afterKill + E.red_blue.winReward, "paid once");
+  assert.equal(world.getDynamicProperty("tpvp:event"), undefined, "nothing persisted after the end");
+});
+
+test("simulated WAR: killing the enemy General ends it at once; winners + slayer bonus; General effects removed", () => {
+  const ps = ["W1", "W2", "W3", "W4"].map((n) => fakePlayer(n));
+  players = ps;
+  start("war");
+  const generals = ps.filter((p) => p.effects.strength && p.effects.resistance);
+  assert.equal(generals.length, 2, "one General per army");
+  const [g1, g2] = generals;
+  const slayer = ps.find((p) => p !== g2 && !hurt(g2, p) && p !== g1) ?? g1; // someone on g1's side... or g1
+  const before = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  onFfaDeath(g2, slayer);
+  assert.notEqual(EV.eventStatus().state, "running", "the war is over");
+  const gain = elo(slayer) - before[slayer.id];
+  assert.ok(gain >= E.war.winReward + E.war.generalBonus, `slayer got kill + win + bonus (${gain})`);
+  assert.ok(g2.removed.includes("strength") && g1.removed.includes("strength"), "General buffs removed");
+});
+
+test("simulated RED LIGHT GREEN LIGHT: PvP off, moving on red = out (unrated), survivors paid", () => {
+  const ps = ["R1", "R2", "R3"].map((n) => fakePlayer(n));
+  players = ps;
+  const eloBefore = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  start("rlgl");
+  assert.equal(hurt(ps[0], ps[1]), true, "PvP cancelled");
+  // run until a red light is anchored
+  let guard = 0;
+  while (!ps[0].titles.includes("§c§lRED LIGHT") && guard++ < 400) run(2);
+  assert.ok(guard < 400, "a red light came");
+  run(E.rlgl.graceTicks + 4);
+  ps[1].location = { ...ps[1].location, x: ps[1].location.x + 3 };
+  run(4);
+  assert.equal(ps[1].killed, 1, "R2 moved on red -> eliminated");
+  onFfaDeath(ps[1], undefined);
+  assert.equal(elo(ps[1]), eloBefore.R2, "no Elo lost");
+  run(E.rlgl.seconds * 20);
+  assert.notEqual(EV.eventStatus().state, "running");
+  assert.equal(elo(ps[0]), eloBefore.R1 + E.rlgl.surviveReward, "survivor paid");
+  assert.equal(elo(ps[1]), eloBefore.R2, "the eliminated player is not");
+});
+
+test("simulated HUSS EM: a hit from the holder passes it; the last holder is blown up before the end (no Elo lost); survivors paid", () => {
+  const ps = ["H1", "H2", "H3"].map((n) => fakePlayer(n));
+  players = ps;
+  const before = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  start("huss");
+  // whoever holds it: everyone hits H2 - only the real holder's hit passes it on
+  run(30);
+  for (const a of ps) if (a !== ps[1]) afterHurt({ hurtEntity: ps[1], damageSource: { damagingEntity: a }, damage: 1 });
+  run(E.huss.seconds * 20 + 10);
+  const blown = ps.filter((p) => p.killed > 0);
+  assert.equal(blown.length, 1, "exactly one player blown up");
+  onFfaDeath(blown[0], undefined);
+  assert.equal(elo(blown[0]), before[blown[0].id], "no Elo lost");
+  for (const p of ps.filter((x) => x !== blown[0])) assert.equal(elo(p), before[p.id] + E.huss.surviveReward, `${p.name} survived`);
+});
+
+test("simulated ZOMBIE APOCALYPSE: waves (capped), tagged + removed at the end, top slayer paid, zombie deaths unrated", () => {
+  ents = [];
+  const ps = ["Z1", "Z2"].map((n) => fakePlayer(n));
+  players = ps;
+  const before = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  start("zombies");
+  const zs = () => ents.filter((e) => e.typeId === "minecraft:zombie" && e.hasTag("tpvp_event"));
+  assert.equal(zs().length, E.zombies.perWave, "first wave");
+  run(E.zombies.everyTicks + 4);
+  assert.equal(zs().length, E.zombies.perWave * 2, "second wave");
+  run(E.zombies.everyTicks * 4);
+  assert.equal(EV.eventStatus().state, "running");
+  assert.equal(zs().length, E.zombies.cap, "capped");
+  entityDie({ deadEntity: zs()[0], damageSource: { damagingEntity: ps[0] } });
+  entityDie({ deadEntity: zs()[1], damageSource: { damagingEntity: ps[0] } });
+  entityDie({ deadEntity: zs()[2], damageSource: { damagingEntity: ps[1] } });
+  onFfaDeath(ps[1], undefined); // killed by a zombie
+  assert.equal(elo(ps[1]), before.Z2, "zombie death: no Elo lost");
+  run(E.zombies.seconds * 20);
+  assert.notEqual(EV.eventStatus().state, "running");
+  assert.equal(zs().length, 0, "every event zombie removed");
+  assert.equal(elo(ps[0]), before.Z1 + E.zombies.topReward, "top slayer");
+  assert.equal(elo(ps[1]), before.Z2);
+});
+
+test("simulated CHAOS + AMERICAN SHENANIGANS: modifiers hit everyone, event items + effects are gone afterwards", () => {
+  const ps = ["C1", "C2"].map((n) => fakePlayer(n));
+  players = ps;
+  start("chaos");
+  run(E.chaos.seconds * 20 + 10);
+  assert.notEqual(EV.eventStatus().state, "running");
+  for (const p of ps) for (const fx of L.CHAOS_EFFECTS) assert.ok(p.removed.includes(fx), `${p.name}: ${fx} removed`);
+  start("american");
+  for (const p of ps) {
+    assert.ok(p.effects.jump_boost && p.effects.speed);
+    assert.ok(p.items.some((it) => it?.typeId === "minecraft:feather"), "Eagle Dash given");
+  }
+  const handler = handlers["before.itemUse"].find((f) => String(f).includes("isEventItem"));
+  const feather = ps[0].items.find((it) => it?.typeId === "minecraft:feather");
+  ps[0].knock = 0;
+  handler({ itemStack: feather, source: ps[0], cancel: false });
+  handler({ itemStack: feather, source: ps[0], cancel: false });
+  assert.equal(ps[0].knock, 1, "dash + cooldown");
+  run(E.american.seconds * 20 + 10);
+  assert.notEqual(EV.eventStatus().state, "running");
+  for (const p of ps) {
+    assert.ok(!p.items.some((it) => it?.typeId === "minecraft:feather"), "event item stripped");
+    assert.ok(p.removed.includes("jump_boost") && p.removed.includes("speed"));
+  }
+});
+
+test("simulated ELO RAIN (admin pool): drops land, the first player there collects, never more than the pool, RAINING ELO title", () => {
+  const ps = ["E1", "E2"].map((n) => fakePlayer(n));
+  players = ps;
+  const before = Object.fromEntries(ps.map((p) => [p.id, elo(p)]));
+  assert.equal(L.pickKind({ ...E.weights }, Math.random, undefined) === "elo_rain", false);
+  start("elo_rain", { pool: 50 });
+  // E1 sweeps the arena on a grid (the drops are particle markers; we can't "see" them here).
+  for (let i = 0; i < E.elo_rain.seconds * 10; i++) {
+    run(2);
+    // find a drop: the event announces drops with a sound at the drop - we just sweep E1 over the arena grid
+    const r = arena.radius * 0.75;
+    const k = i % 64;
+    ps[0].location = { x: arena.center.x - r + (k % 8) * (r / 4), y: arena.floorY + 1, z: arena.center.z - r + Math.floor(k / 8) * (r / 4) };
+  }
+  run(200);
+  assert.notEqual(EV.eventStatus().state, "running");
+  const total = elo(ps[0]) - before.E1 + (elo(ps[1]) - before.E2);
+  assert.ok(total > 0, `some Elo collected (${total})`);
+  assert.ok(total <= 50, `never more than the pool (${total})`);
+  const top = elo(ps[0]) - before.E1 >= elo(ps[1]) - before.E2 ? ps[0] : ps[1];
+  assert.ok(data.profileOf(top).cos?.titles?.includes("raining_elo") || JSON.stringify(data.profileOf(top)).includes("raining_elo"), "RAINING ELO title");
+});
+
+test("admin: ELO RAIN asks for the pool (slider, clamped) and starts with it; non-admins can't; FLOOR IS LAVA refused on Ocean Island", async () => {
+  if (EV.eventStatus().state === "running" || EV.eventStatus().state === "warning") EV.stopEvent();
+  const { eventsMenu } = await import("../packs/TierPVP_BP/scripts/admin.js");
+  const admin = fakePlayer("MADHUP"); // the configured admin name
+  const ps = [admin, fakePlayer("Rain2")];
+  players = ps;
+  const idx = L.EVENT_KINDS.indexOf("elo_rain") + 2;
+  globalThis.__forms = [];
+  globalThis.__formAnswers = [idx, [9999]];
+  await eventsMenu(admin);
+  const modal = globalThis.__forms.at(-1);
+  assert.equal(modal.controls?.[0]?.[0], "slider", "a pool slider is shown");
+  assert.equal(EV.eventStatus().state, "warning");
+  assert.equal(EV.eventStatus().kind, "elo_rain");
+  assert.ok(admin.msgs.some((m) => m.includes(`${E.elo_rain.maxPool} Elo`)), "pool clamped to the max");
+  EV.stopEvent();
+  // a non-admin gets nothing
+  const pleb = fakePlayer("Pleb");
+  pleb.playerPermissionLevel = 4; // operators don't get /admin by default either
+  globalThis.__formAnswers = [idx, [100]];
+  await eventsMenu(pleb);
+  assert.notEqual(EV.eventStatus().state, "warning");
+  globalThis.__formAnswers = [];
+  assert.deepEqual(L.ADMIN_ONLY_EVENTS, ["elo_rain"]);
+  const ocean = FFA_ARENAS.find((a) => a.mapId === "ocean");
+  ocean.ready = true;
+  assert.match(EV.forceEvent("lava", ocean.id) ?? "", /opts out/);
+});

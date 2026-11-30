@@ -5,7 +5,9 @@
 //  Block ids in this file are checked by tools/validate.mjs.
 // =============================================================================
 
-export const EVENT_KINDS = ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite"];
+export const EVENT_KINDS = ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite", "red_blue", "american", "war", "chaos", "huss", "rlgl", "zombies", "elo_rain"];
+/** V2.8: started by an admin only (never in the random rotation). */
+export const ADMIN_ONLY_EVENTS = ["elo_rain"];
 
 export const EVENT_NAMES = {
   nuke: "NUKE",
@@ -17,6 +19,15 @@ export const EVENT_NAMES = {
   bounty: "BOUNTY",
   cosmic: "COSMIC TRANSFORMATION",
   og_netherite: "OG NETHERITE",
+  // V2.8
+  red_blue: "RED VS BLUE",
+  american: "AMERICAN SHENANIGANS",
+  war: "WAR",
+  chaos: "CHAOS",
+  huss: "HUSS EM",
+  rlgl: "RED LIGHT GREEN LIGHT",
+  zombies: "ZOMBIE APOCALYPSE",
+  elo_rain: "ELO RAIN",
 };
 
 // -----------------------------------------------------------------------------
@@ -37,7 +48,7 @@ export function nextGapTicks(rand, minSeconds, maxSeconds) {
  * @param {string} [last]
  */
 export function pickKind(weights, rand, last) {
-  let kinds = EVENT_KINDS.filter((k) => (weights[k] ?? 0) > 0);
+  let kinds = EVENT_KINDS.filter((k) => (weights[k] ?? 0) > 0 && !ADMIN_ONLY_EVENTS.includes(k));
   if (kinds.length > 1 && last) kinds = kinds.filter((k) => k !== last);
   if (!kinds.length) return undefined;
   const total = kinds.reduce((n, k) => n + weights[k], 0);
@@ -254,6 +265,14 @@ export function resolveKill(st, victimId, killerId, cfg) {
   // V2.8 OG NETHERITE: everybody fights with the original (pre-nerf) NethOP
   // kit - a fun event, so no kill in that arena changes anybody's Elo.
   if (st.kind === "og_netherite") return { unrated: true, noStats: true, note: "§5OG NETHERITE" }; // V2.8: own event tally, no normal / per-kit stats either
+  // V2.8 events. Eliminations by the event itself never cost Elo.
+  if (flag === "rlgl") return { unrated: true, note: "§cRED LIGHT" };
+  if (flag === "huss") return { unrated: true, note: "§6HUSSED" };
+  if (st.kind === "zombies" && !killerId) return { unrated: true, note: "§2ZOMBIES" };
+  if (st.kind === "american" && killerId) {
+    const s = cfg.american?.killScale ?? 1.25;
+    return { winnerScale: s, note: `§9FREEDOM ${s}x` };
+  }
   if (st.kind === "cosmic") {
     // The cosmic player never earns normal kill Elo during the event.
     // V2.8: no refill only WHILE transformed (the Cosmic kit is not a kit);
@@ -495,4 +514,125 @@ export function blackHoleVisual(center, age, total, opts = {}) {
     }
   }
   return out;
+}
+
+// =============================================================================
+//  V2.8 events - pure rules
+// =============================================================================
+/**
+ * Two balanced teams: snake draft by Elo (best, then the next two to the
+ * other team, ...), so both sides get the same strength within one pick.
+ * @param {{id:string, elo:number}[]} players
+ * @returns {{red:string[], blue:string[]}}
+ */
+export function splitTeams(players) {
+  const sorted = [...players].sort((a, b) => b.elo - a.elo || (a.id < b.id ? -1 : 1));
+  const red = [];
+  const blue = [];
+  sorted.forEach((p, i) => ((i % 4 === 0 || i % 4 === 3 ? red : blue).push(p.id)));
+  return { red, blue };
+}
+/** Team of a player id (undefined = none). */
+export function teamOf(teams, id) {
+  if (teams.red.includes(id)) return "red";
+  if (teams.blue.includes(id)) return "blue";
+  return undefined;
+}
+/** Same team (friendly fire is off)? */
+export function sameTeam(teams, a, b) {
+  const ta = teamOf(teams, a);
+  return !!ta && ta === teamOf(teams, b);
+}
+/** The side a late joiner goes to (the smaller one; ties: red). */
+export function smallerTeam(teams) {
+  return teams.blue.length < teams.red.length ? "blue" : "red";
+}
+/** Winner by score, undefined on a tie. */
+export function teamWinner(scores) {
+  if (scores.red === scores.blue) return undefined;
+  return scores.red > scores.blue ? "red" : "blue";
+}
+
+/**
+ * RED LIGHT GREEN LIGHT phases: starts green, then alternates; random
+ * lengths inside the configured ranges. Covers [0, totalTicks).
+ * @returns {{at:number, light:"green"|"red"}[]}
+ */
+export function rlglPhases(rand, totalTicks, c) {
+  const out = [];
+  let t = 0;
+  let light = /** @type {"green"|"red"} */ ("green");
+  while (t < totalTicks) {
+    out.push({ at: t, light });
+    const [lo, hi] = light === "green" ? [c.greenMin, c.greenMax] : [c.redMin, c.redMax];
+    t += Math.round(lo + rand() * (hi - lo));
+    light = light === "green" ? "red" : "green";
+  }
+  return out;
+}
+/** The light at tick `t` (relative to the event start). */
+export function lightAt(phases, t) {
+  let cur = phases[0];
+  for (const p of phases) if (p.at <= t) cur = p;
+  return cur;
+}
+/** Moved during a red light? Horizontal distance only (turning the camera / jumping in place is fine). */
+export function rlglMoved(from, to, tolerance) {
+  return Math.hypot(to.x - from.x, to.z - from.z) > tolerance;
+}
+
+/** CHAOS modifiers (one hits the whole arena every few seconds). */
+export const CHAOS_MODS = ["lowgrav", "speed", "launch", "shuffle", "darkness", "blast", "heal", "slowmo", "nausea"];
+/** Every effect CHAOS may give (all removed at the end). */
+export const CHAOS_EFFECTS = ["slow_falling", "jump_boost", "speed", "levitation", "darkness", "regeneration", "slowness", "nausea"];
+/** A sequence of `n` modifiers, never the same one twice in a row. */
+export function chaosSequence(rand, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const pool = CHAOS_MODS.filter((m) => m !== out[i - 1]);
+    out.push(pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))]);
+  }
+  return out;
+}
+/** Shuffle partners: pairs of distinct ids (odd one out stays). */
+export function shufflePairs(ids, rand) {
+  const a = [...ids];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  const out = [];
+  for (let i = 0; i + 1 < a.length; i += 2) out.push([a[i], a[i + 1]]);
+  return out;
+}
+
+/** HUSS EM: a hit FROM the holder on someone else passes the hot potato (cooldown against ping-pong). */
+export function hussPasses(holderId, victimId, attackerId, lastPassTick, nowTick, cooldown) {
+  return !!attackerId && attackerId === holderId && victimId !== holderId && nowTick - lastPassTick >= cooldown;
+}
+
+/** ZOMBIE APOCALYPSE: how many zombies the next wave adds. */
+export function zombieWave(alive, cap, perWave) {
+  return Math.max(0, Math.min(perWave, cap - alive));
+}
+
+/**
+ * ELO RAIN: split the pool into whole-Elo drops that add up to EXACTLY the
+ * pool (never more). Fewer drops when the pool is smaller than the count.
+ * @returns {number[]}
+ */
+export function rainDrops(pool, count) {
+  const total = Math.max(0, Math.floor(pool));
+  const n = Math.max(0, Math.min(Math.floor(count), total));
+  if (!n) return [];
+  const base = Math.floor(total / n);
+  const out = new Array(n).fill(base);
+  for (let i = 0; i < total - base * n; i++) out[i]++;
+  return out;
+}
+/** Clamp an admin pool to the allowed range. */
+export function clampPool(v, c) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return c.pool;
+  return Math.max(c.minPool ?? 1, Math.min(c.maxPool, n));
 }
