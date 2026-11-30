@@ -27,7 +27,7 @@ import { openLobbyMenu, showProfileOf } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
-import { clutchBucketVerdict } from "./clutch.js";
+import { clutchBucketVerdict, clutchBucketUsed } from "./clutch.js";
 
 /** Player-placed blocks: key -> {tick, arenaId, x,y,z, liquid?, owner?, trapper?} */
 const placed = new Map();
@@ -133,9 +133,13 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
       if (ev.isFirstEvent) system.run(() => msg(player, why));
     };
     // V2.5 Water Clutch: only during the drop, only in the player's own lane.
-    const wc = clutchBucketVerdict(player, bucketCandidates(ev.block, ev.blockFace, id));
+    const wcCells = bucketCandidates(ev.block, ev.blockFace, id);
+    const wc = clutchBucketVerdict(player, wcCells);
     if (wc !== null) {
       if (wc) return deny(wc);
+      // V2.8: make sure the water really exists (placed by the script if the
+      // engine refused the use) - see clutch.js confirmClutchWater.
+      if (ev.isFirstEvent) clutchBucketUsed(player, wcCells, id);
       return;
     }
     if (inLobby(loc) || inAfk(loc)) return deny("§cNot here.");

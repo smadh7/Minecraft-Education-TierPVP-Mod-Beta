@@ -10,7 +10,9 @@
 //     height, equal pad, nobody can touch anybody), stands on a glass start
 //     platform, frozen (Movement + Jump input off), inventory cleared,
 //     exactly ONE water bucket, Survival mode (Bedrock deletes liquids that
-//     are placed in Adventure mode).
+//     are placed in Adventure mode). V2.8: the bucket is a plain stack (a
+//     locked one made the server refuse the use: water vanished = FAIL) and
+//     every allowed use is confirmed server-side (confirmClutchWater).
 //   * Countdown, then ALL platforms are removed in the same tick = release.
 //   * Landing is judged every tick (judgeLanding): down at the pad, in water,
 //     no fall damage for a few ticks = success; fall damage / dry landing =
@@ -169,11 +171,20 @@ function freeze(player, frozen) {
   } catch {}
 }
 
-function waterBucket() {
-  const b = new ItemStack("minecraft:water_bucket", 1);
-  b.lockMode = ItemLockMode.slot; // can't be dropped or moved to another player
-  b.keepOnDeath = true;
-  return b;
+/**
+ * The Water Clutch bucket. V2.8 fix (water vanished + FAIL): up to V2.7.1 this
+ * was the ONLY bucket in the add-on created with an item lock (lockMode slot +
+ * keepOnDeath). Emptying a bucket replaces the stack in its slot; for a locked
+ * stack the server refused that inventory change, rolled the use back (the
+ * client shows the water for a tick, then it disappears and the bucket is
+ * full again) and the player hit the pad dry = FAIL. Kit buckets (plain
+ * stacks) always worked. It is now a plain stack like the kit buckets; a
+ * dropped bucket is removed by the lobby drop sweep and the release audit
+ * hands slot 0 a fresh one, so the lock was never needed for fairness.
+ * confirmClutchWater() below is the server-side guarantee on top of it.
+ */
+export function waterBucket() {
+  return new ItemStack("minecraft:water_bucket", 1);
 }
 
 function trainItem(def) {
@@ -485,6 +496,18 @@ function release(rt, t) {
   for (const p of annexAudience()) sound(p, "firework.launch", 1.2, 0.6);
 }
 
+/** Water (source / flowing) or a waterlogged block at this cell? */
+function waterAt(v) {
+  try {
+    const b = dim().getBlock({ x: Math.floor(v.x), y: Math.floor(v.y), z: Math.floor(v.z) });
+    if (!b) return false;
+    return WATER_IDS.has(b.typeId) || b.isWaterlogged === true;
+  } catch {
+    return false;
+  }
+}
+const WATER_IDS = new Set(["minecraft:water", "minecraft:flowing_water"]);
+
 function judge(player, d, t) {
   const loc = player.location;
   const c = LC();
@@ -492,7 +515,9 @@ function judge(player, d, t) {
     {
       feetY: loc.y,
       padTop: padTop(),
-      inWater: !!player.isInWater,
+      // V2.8: isInWater can lag a tick behind a fast landing; the block the
+      // feet are in is checked too (else "down + on ground + dry" = FAIL).
+      inWater: !!player.isInWater || waterAt(loc) || waterAt({ x: loc.x, y: loc.y + 0.4, z: loc.z }),
       onGround: !!player.isOnGround,
       fallHurt: d.fallHurt,
       outOfLane: !inLane(d.lane, loc) || loc.y > c.y + d.height + 3 || loc.y < c.y - 1,
@@ -792,6 +817,71 @@ export function clutchBucketVerdict(player, cells) {
   if (!cells.every(inside)) return "§cOnly inside your own lane.";
   d.usedBucket = true;
   return undefined;
+}
+
+/**
+ * protection.js, right after an ALLOWED clutch water-bucket use (first event
+ * of a click only). The before-event can't touch blocks, so the check runs
+ * right after the engine has handled the use (same tick).
+ * @param {import("@minecraft/server").Player} player
+ * @param {{x:number,y:number,z:number}[]} cells candidates from bucketCandidates()
+ * @param {string} [itemId] the bucket used (only a water bucket is confirmed)
+ */
+export function clutchBucketUsed(player, cells, itemId = "minecraft:water_bucket") {
+  if (itemId !== "minecraft:water_bucket") return;
+  const d = drops.get(player.id);
+  if (!d || d.phase !== "falling" || !cells.length) return;
+  const list = cells.map((c) => ({ x: c.x, y: c.y, z: c.z }));
+  system.run(() => confirmClutchWater(player, d, list));
+}
+
+/**
+ * V2.8 server-side guarantee: if the engine rejected the bucket use for ANY
+ * reason (an item lock, a game-mode glitch, an inventory desync) the water is
+ * missing while the bucket is still full. Then the script places the water
+ * itself (authoritative: the client can't roll it back) in the first legal
+ * candidate cell of the player's own lane and empties the bucket - exactly
+ * what a vanilla use does. Water that is already there is never doubled.
+ * Returns what happened (for the tests / the log).
+ * @returns {"ok"|"placed"|"gone"|"none"}
+ */
+export function confirmClutchWater(player, d, cells) {
+  if (!isValid(player) || drops.get(player.id) !== d || d.phase !== "falling") return "gone";
+  if (cells.some((c) => waterAt(c))) {
+    d.waterOk = true;
+    return "ok";
+  }
+  const inv = player.getComponent("minecraft:inventory")?.container;
+  if (!inv) return "none";
+  let slot = -1;
+  try {
+    const sel = player.selectedSlotIndex;
+    if (inv.getItem(sel)?.typeId === "minecraft:water_bucket") slot = sel;
+  } catch {}
+  if (slot < 0) for (let i = 0; i < inv.size && slot < 0; i++) if (inv.getItem(i)?.typeId === "minecraft:water_bucket") slot = i;
+  if (slot < 0) return "none"; // the bucket was emptied: the engine handled it
+  const c0 = LC();
+  const inside = (v) => v.x >= c0.x + d.lane.min.x && v.x <= c0.x + d.lane.max.x && v.z >= c0.z + d.lane.min.z && v.z <= c0.z + d.lane.max.z && v.y >= c0.y + 1 && v.y < c0.y + d.height;
+  for (const c of cells) {
+    if (!inside(c)) continue;
+    let b;
+    try {
+      b = dim().getBlock(c);
+    } catch {}
+    if (!b || b.typeId !== "minecraft:air") continue;
+    try {
+      dim().setBlockType(c, "minecraft:water");
+      inv.setItem(slot, new ItemStack("minecraft:bucket", 1));
+    } catch (e) {
+      console.warn(`[TierPvP] water clutch: could not place the water for ${player.name}: ${e}`);
+      return "none";
+    }
+    d.waterOk = true;
+    d.scriptWater = true;
+    console.warn(`[TierPvP] water clutch: the engine refused ${player.name}'s bucket - water placed by the script at ${c.x} ${c.y} ${c.z}`);
+    return "placed";
+  }
+  return "none";
 }
 
 /** combat.js: every hurt of a Water Clutch player is cancelled; a fall is recorded. */
