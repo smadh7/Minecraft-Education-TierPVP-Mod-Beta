@@ -10,6 +10,8 @@
 //    once the player is back in the lobby — never mid-fight.
 // =============================================================================
 import { system, EasingType } from "@minecraft/server";
+import { pushSky, popSky } from "./skyframe.js";
+import { frameShot } from "./flashscript.js";
 import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 import { CONFIG } from "./config.js";
 import { TIERS, tierForElo, isRanked } from "./tiers.js";
@@ -118,6 +120,7 @@ export function titleCutscene(player, tier) {
     const p = playerById(id);
     if (!p) return;
     releaseInput(p, OWNERS.rankfx);
+    popSky(p); // V2.8
     try {
       p.camera.clear();
     } catch {}
@@ -128,7 +131,17 @@ export function titleCutscene(player, tier) {
       player.camera.fade({ fadeColor: { red: 0, green: 0, blue: 0 }, fadeTime: { fadeInTime: 0.25, holdTime: 0.15, fadeOutTime: 0.6 } });
     } catch {}
   }
-  const orbit = (angle, dist, up) => ({ x: base.x + Math.sin(angle) * dist, y: base.y + up, z: base.z + Math.cos(angle) * dist });
+  // V2.8: framed orbit (never inside a wall) against a golden sky backdrop.
+  const solid = (x, y, z) => {
+    try {
+      const b = dim().getBlock({ x, y, z });
+      return !!b && !b.isAir && !b.isLiquid;
+    } catch {
+      return false;
+    }
+  };
+  const orbit = (angle, dist, up) => frameShot({ location: { x: base.x + Math.sin(angle) * dist, y: base.y + up, z: base.z + Math.cos(angle) * dist }, facingLocation: head }, base, solid).location;
+  if (useCamera) pushSky(player, "gold");
   let yaw0 = 0;
   try {
     const v = player.getViewDirection();

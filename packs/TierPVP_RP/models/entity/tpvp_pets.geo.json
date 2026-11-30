@@ -731,6 +731,127 @@
      ]
     }
    ]
+  },
+  {
+   "description": {
+    "identifier": "geometry.tpvp.train_car",
+    "texture_width": 512,
+    "texture_height": 128,
+    "visible_bounds_width": 8,
+    "visible_bounds_height": 4,
+    "visible_bounds_offset": [
+     0,
+     2,
+     0
+    ]
+   },
+   "bones": [
+    {
+     "name": "root",
+     "pivot": [
+      0,
+      0,
+      0
+     ]
+    },
+    {
+     "parent": "root",
+     "name": "car",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -56,
+        6,
+        -20
+       ],
+       "size": [
+        112,
+        40,
+        40
+       ],
+       "uv": [
+        0,
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "parent": "root",
+     "name": "roof",
+     "pivot": [
+      0,
+      46,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -54,
+        46,
+        -17
+       ],
+       "size": [
+        108,
+        4,
+        34
+       ],
+       "uv": [
+        0,
+        80
+       ]
+      }
+     ]
+    },
+    {
+     "parent": "root",
+     "name": "wheels",
+     "pivot": [
+      0,
+      0,
+      0
+     ],
+     "cubes": [
+      {
+       "origin": [
+        -44,
+        0,
+        -18
+       ],
+       "size": [
+        16,
+        6,
+        36
+       ],
+       "uv": [
+        300,
+        80
+       ]
+      },
+      {
+       "origin": [
+        28,
+        0,
+        -18
+       ],
+       "size": [
+        16,
+        6,
+        36
+       ],
+       "uv": [
+        300,
+        80
+       ]
+      }
+     ]
+    }
+   ]
   }
  ]
 }

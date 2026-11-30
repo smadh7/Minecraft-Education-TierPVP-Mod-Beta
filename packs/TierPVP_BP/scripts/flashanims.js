@@ -9,7 +9,10 @@
 //
 //  Bones: the 6 limbs every humanoid / player model shares - head, body,
 //  rightArm, leftArm, rightLeg, leftLeg (sleeves / pants / items follow their
-//  parent bone). Rotations are in degrees and are ADDED to the normal pose
+//  parent bone) - plus V2.8 "rightItem", the held-item bone under the right
+//  arm (the wrist: blade angle, fist roll). V2.8 also writes every key as
+//  catmull-rom (smooth arcs) and gives strikes anticipation, contact,
+//  follow-through and an off-arm counter-swing. Rotations are in degrees and are ADDED to the normal pose
 //  (Bedrock humanoid convention: arm/leg x < 0 swings forward/up, head x < 0
 //  looks up, y twists). Every animation starts and ends at [0,0,0], so if
 //  one is cut short (death, disconnect, flash aborted) nothing stays bent.
@@ -46,10 +49,11 @@ export const FLASH_ANIMS = {
   k_ready: {
     len: 0.8,
     who: "k",
-    desc: "Guard stance: blade up, weight on the back foot.",
+    desc: "Guard stance: blade up and angled, off-hand open in front, weight on the back foot.",
     bones: {
-      rightArm: tr(0.8, [0.15, [-45, 10, 0]], [0.65, [-45, 10, 0]]),
-      leftArm: tr(0.8, [0.15, [-30, -20, 0]], [0.65, [-30, -20, 0]]),
+      rightArm: tr(0.8, [0.15, [-45, 10, 8]], [0.4, [-48, 12, 8]], [0.65, [-45, 10, 8]]),
+      rightItem: tr(0.8, [0.15, [-20, 0, 0]], [0.65, [-20, 0, 0]]),
+      leftArm: tr(0.8, [0.15, [-30, -20, -10]], [0.4, [-34, -22, -10]], [0.65, [-30, -20, -10]]),
       body: tr(0.8, [0.15, [0, 15, 0]], [0.65, [0, 15, 0]]),
       rightLeg: tr(0.8, [0.15, [12, 0, 0]], [0.65, [12, 0, 0]]),
       leftLeg: tr(0.8, [0.15, [-12, 0, 0]], [0.65, [-12, 0, 0]]),
@@ -58,12 +62,15 @@ export const FLASH_ANIMS = {
   k_thrust: {
     len: 0.6,
     who: "k",
-    desc: "Wind-up and a straight thrust.",
+    desc: "Wind-up (blade drawn back at the hip), straight thrust with the wrist locked, recoil.",
     bones: {
-      rightArm: tr(0.6, [0.08, [35, 0, 0]], [0.18, [-95, 0, 0]], [0.4, [-90, 0, 0]]),
-      body: tr(0.6, [0.08, [0, -20, 0]], [0.18, [0, 18, 0]], [0.4, [0, 15, 0]]),
-      leftLeg: tr(0.6, [0.18, [-25, 0, 0]], [0.4, [-25, 0, 0]]),
-      rightLeg: tr(0.6, [0.18, [15, 0, 0]], [0.4, [15, 0, 0]]),
+      rightArm: tr(0.6, [0.08, [35, 8, 12]], [0.18, [-95, -4, -6]], [0.28, [-100, -4, -4]], [0.42, [-82, 0, 0]]),
+      rightItem: tr(0.6, [0.08, [25, 0, 0]], [0.18, [-12, 0, 0]], [0.42, [-6, 0, 0]]),
+      leftArm: tr(0.6, [0.08, [-35, 0, -8]], [0.18, [28, 0, 6]], [0.42, [18, 0, 0]]),
+      body: tr(0.6, [0.08, [0, -20, 0]], [0.18, [6, 18, 0]], [0.42, [3, 14, 0]]),
+      head: tr(0.6, [0.08, [6, 12, 0]], [0.18, [0, -10, 0]], [0.42, [0, -8, 0]]),
+      leftLeg: tr(0.6, [0.18, [-25, 0, 0]], [0.42, [-22, 0, 0]]),
+      rightLeg: tr(0.6, [0.18, [15, 0, 0]], [0.42, [12, 0, 0]]),
     },
   },
   k_point_up: {
@@ -79,27 +86,32 @@ export const FLASH_ANIMS = {
   k_slash_r: {
     len: 0.3,
     who: "k",
-    desc: "Right-hand diagonal slash (afterimage strike).",
+    desc: "Right-hand diagonal slash: shoulder-high cock, wrist snap through, off-arm counter-swing.",
     bones: {
-      rightArm: tr(0.3, [0.06, [-160, 30, 0]], [0.18, [-25, -40, 0]]),
-      body: tr(0.3, [0.06, [0, 25, 0]], [0.18, [0, -25, 0]]),
+      rightArm: tr(0.3, [0.06, [-160, 30, 18]], [0.18, [-25, -40, -12]], [0.24, [-18, -44, -8]]),
+      rightItem: tr(0.3, [0.06, [30, 0, 0]], [0.18, [-35, 0, 0]], [0.24, [-20, 0, 0]]),
+      leftArm: tr(0.3, [0.06, [-20, 0, -15]], [0.18, [-50, 0, 10]]),
+      body: tr(0.3, [0.06, [0, 25, 0]], [0.18, [4, -25, 0]], [0.24, [3, -22, 0]]),
     },
   },
   k_slash_l: {
     len: 0.3,
     who: "k",
-    desc: "Left-hand diagonal slash (afterimage strike).",
+    desc: "Left-hand diagonal slash: mirrored cock and snap, right arm pulls back.",
     bones: {
-      leftArm: tr(0.3, [0.06, [-160, -30, 0]], [0.18, [-25, 40, 0]]),
-      body: tr(0.3, [0.06, [0, -25, 0]], [0.18, [0, 25, 0]]),
+      leftArm: tr(0.3, [0.06, [-160, -30, -18]], [0.18, [-25, 40, 12]], [0.24, [-18, 44, 8]]),
+      rightArm: tr(0.3, [0.06, [-20, 0, 15]], [0.18, [-50, 0, -10]]),
+      body: tr(0.3, [0.06, [0, -25, 0]], [0.18, [4, 25, 0]], [0.24, [3, 22, 0]]),
     },
   },
   k_flourish: {
     len: 0.9,
     who: "k",
-    desc: "Finale: blade twirl, then lowered.",
+    desc: "Finale: blade twirl from the wrist, flick, then lowered.",
     bones: {
-      rightArm: tr(0.9, [0.15, [-90, 0, 0]], [0.35, [-95, -80, 0]], [0.55, [-95, 60, 0]], [0.7, [-20, 0, 0]]),
+      rightArm: tr(0.9, [0.15, [-90, 0, 0]], [0.35, [-95, -80, 10]], [0.55, [-95, 60, -10]], [0.7, [-20, 0, 0]]),
+      rightItem: tr(0.9, [0.2, [0, 0, 90]], [0.35, [0, 0, 180]], [0.5, [0, 0, -90]], [0.7, [-30, 0, 0]]),
+      leftArm: tr(0.9, [0.3, [10, 0, -10]], [0.7, [10, 0, -10]]),
       head: tr(0.9, [0.3, [15, 0, 0]], [0.7, [15, 0, 0]]),
     },
   },
@@ -117,11 +129,13 @@ export const FLASH_ANIMS = {
   k_cleave: {
     len: 0.7,
     who: "k",
-    desc: "Two-handed downward cleave, follow-through low.",
+    desc: "Two-handed downward cleave: hands locked on the grip, wrists roll over, follow-through low.",
     bones: {
-      rightArm: tr(0.7, [0.02, [-172, 10, 0]], [0.12, [-20, 10, 0]], [0.5, [-25, 10, 0]]),
-      leftArm: tr(0.7, [0.02, [-172, -10, 0]], [0.12, [-20, -10, 0]], [0.5, [-25, -10, 0]]),
-      body: tr(0.7, [0.12, [25, 0, 0]], [0.5, [22, 0, 0]]),
+      rightArm: tr(0.7, [0.02, [-172, 10, 8]], [0.12, [-20, 10, -4]], [0.22, [-12, 10, -2]], [0.5, [-25, 10, 0]]),
+      leftArm: tr(0.7, [0.02, [-172, -10, -8]], [0.12, [-20, -10, 4]], [0.22, [-12, -10, 2]], [0.5, [-25, -10, 0]]),
+      rightItem: tr(0.7, [0.02, [20, 0, 0]], [0.12, [-40, 0, 0]], [0.5, [-25, 0, 0]]),
+      body: tr(0.7, [0.12, [25, 0, 0]], [0.22, [30, 0, 0]], [0.5, [22, 0, 0]]),
+      head: tr(0.7, [0.02, [-12, 0, 0]], [0.12, [-18, 0, 0]], [0.5, [-12, 0, 0]]),
       leftLeg: tr(0.7, [0.12, [-30, 0, 0]], [0.5, [-30, 0, 0]]),
       rightLeg: tr(0.7, [0.12, [20, 0, 0]], [0.5, [20, 0, 0]]),
     },
@@ -149,11 +163,12 @@ export const FLASH_ANIMS = {
   k_palm: {
     len: 0.6,
     who: "k",
-    desc: "Open-palm strike from inside the dome.",
+    desc: "Open-palm strike: hand cocked at the ribs, heel of the palm drives out, fingers up.",
     bones: {
-      rightArm: tr(0.6, [0.06, [-40, 0, 0]], [0.14, [-95, 0, 0]], [0.4, [-90, 0, 0]]),
-      leftArm: tr(0.6, [0.14, [35, 0, 0]], [0.4, [30, 0, 0]]),
-      body: tr(0.6, [0.06, [0, -25, 0]], [0.14, [0, 25, 0]], [0.4, [0, 20, 0]]),
+      rightArm: tr(0.6, [0.06, [-40, 10, 20]], [0.14, [-95, 0, -10]], [0.24, [-98, 0, -8]], [0.4, [-88, 0, 0]]),
+      rightItem: tr(0.6, [0.06, [10, 0, 0]], [0.14, [-30, 0, 0]], [0.4, [-15, 0, 0]]),
+      leftArm: tr(0.6, [0.06, [-30, 0, -10]], [0.14, [35, 0, 8]], [0.4, [30, 0, 0]]),
+      body: tr(0.6, [0.06, [0, -25, 0]], [0.14, [4, 25, 0]], [0.4, [2, 20, 0]]),
       leftLeg: tr(0.6, [0.14, [-25, 0, 0]], [0.4, [-25, 0, 0]]),
     },
   },
@@ -182,10 +197,12 @@ export const FLASH_ANIMS = {
   k_chop: {
     len: 0.5,
     who: "k",
-    desc: "Short precise chop.",
+    desc: "Short precise chop: elbow high, wrist breaks at the end, off-hand guards the chest.",
     bones: {
-      rightArm: tr(0.5, [0.04, [-150, 20, 0]], [0.12, [-40, -10, 0]], [0.3, [-40, -10, 0]]),
-      body: tr(0.5, [0.12, [15, 10, 0]], [0.3, [12, 10, 0]]),
+      rightArm: tr(0.5, [0.04, [-150, 20, 15]], [0.12, [-40, -10, -6]], [0.2, [-34, -12, -4]], [0.3, [-40, -10, 0]]),
+      rightItem: tr(0.5, [0.04, [25, 0, 0]], [0.12, [-30, 0, 0]], [0.3, [-15, 0, 0]]),
+      leftArm: tr(0.5, [0.04, [-55, -20, 0]], [0.3, [-45, -25, 0]]),
+      body: tr(0.5, [0.04, [-4, -8, 0]], [0.12, [15, 10, 0]], [0.3, [12, 10, 0]]),
     },
   },
   k_crossarms: {
@@ -212,11 +229,11 @@ export const FLASH_ANIMS = {
   k_slam: {
     len: 0.7,
     who: "k",
-    desc: "Both fists slam down into the ground.",
+    desc: "Both fists slam down: arms whip over the head, knuckles drive into the ground, shock in the shoulders.",
     bones: {
-      rightArm: tr(0.7, [0.02, [-172, 0, 0]], [0.1, [-10, 0, 0]], [0.5, [-15, 0, 0]]),
-      leftArm: tr(0.7, [0.02, [-172, 0, 0]], [0.1, [-10, 0, 0]], [0.5, [-15, 0, 0]]),
-      body: tr(0.7, [0.1, [38, 0, 0]], [0.5, [35, 0, 0]]),
+      rightArm: tr(0.7, [0.02, [-172, 0, 10]], [0.1, [-10, 0, -6]], [0.16, [-2, 0, -4]], [0.5, [-15, 0, 0]]),
+      leftArm: tr(0.7, [0.02, [-172, 0, -10]], [0.1, [-10, 0, 6]], [0.16, [-2, 0, 4]], [0.5, [-15, 0, 0]]),
+      body: tr(0.7, [0.1, [38, 0, 0]], [0.16, [42, 0, 0]], [0.5, [35, 0, 0]]),
       head: tr(0.7, [0.1, [-20, 0, 0]], [0.5, [-20, 0, 0]]),
       rightLeg: tr(0.7, [0.1, [-25, 0, 0]], [0.5, [-25, 0, 0]]),
       leftLeg: tr(0.7, [0.1, [20, 0, 0]], [0.5, [20, 0, 0]]),
@@ -235,39 +252,47 @@ export const FLASH_ANIMS = {
   k_jab: {
     len: 0.35,
     who: "k",
-    desc: "Black flash 1: quick lead jab.",
+    desc: "Black flash 1: quick lead jab - fist turns over on impact, rear hand stays home.",
     bones: {
-      leftArm: tr(0.35, [0.05, [-20, 0, 0]], [0.11, [-95, 0, 0]], [0.22, [-80, 0, 0]]),
+      leftArm: tr(0.35, [0.05, [-20, 0, -10]], [0.11, [-95, 0, 12]], [0.16, [-98, 0, 10]], [0.22, [-80, 0, 0]]),
+      rightArm: tr(0.35, [0.05, [-60, 20, 0]], [0.22, [-65, 25, 0]]),
       body: tr(0.35, [0.11, [0, -18, 0]], [0.22, [0, -15, 0]]),
     },
   },
   k_hook: {
     len: 0.4,
     who: "k",
-    desc: "Black flash 2: wide right hook.",
+    desc: "Black flash 2: wide right hook - elbow up, fist rolls in, hips turn through.",
     bones: {
-      rightArm: tr(0.4, [0.06, [-90, 60, 0]], [0.16, [-90, -45, 0]], [0.28, [-85, -50, 0]]),
+      rightArm: tr(0.4, [0.06, [-90, 60, 30]], [0.16, [-90, -45, -15]], [0.22, [-88, -52, -12]], [0.28, [-85, -50, 0]]),
+      rightItem: tr(0.4, [0.06, [0, 0, 20]], [0.16, [0, 0, -20]], [0.28, [0, 0, -10]]),
+      leftArm: tr(0.4, [0.06, [-60, -10, 0]], [0.16, [-40, -30, 0]], [0.28, [-45, -25, 0]]),
       body: tr(0.4, [0.06, [0, 30, 0]], [0.16, [0, -30, 0]], [0.28, [0, -28, 0]]),
     },
   },
   k_uppercut: {
     len: 0.45,
     who: "k",
-    desc: "Black flash 3: rising uppercut.",
+    desc: "Black flash 3: rising uppercut - dip at the knees, fist drives up, wrist turned in.",
     bones: {
-      rightArm: tr(0.45, [0.06, [30, 0, 0]], [0.18, [-160, 0, 0]], [0.32, [-155, 0, 0]]),
+      rightArm: tr(0.45, [0.06, [30, 0, 10]], [0.18, [-160, 0, -8]], [0.25, [-165, 0, -6]], [0.32, [-155, 0, 0]]),
+      rightItem: tr(0.45, [0.06, [20, 0, 0]], [0.18, [-25, 0, 0]], [0.32, [-10, 0, 0]]),
+      leftArm: tr(0.45, [0.06, [-50, -20, 0]], [0.18, [15, 0, 0]], [0.32, [10, 0, 0]]),
       body: tr(0.45, [0.06, [15, 0, 0]], [0.18, [-12, 0, 0]], [0.32, [-10, 0, 0]]),
-      head: tr(0.45, [0.18, [-20, 0, 0]], [0.32, [-18, 0, 0]]),
+      head: tr(0.45, [0.06, [10, 0, 0]], [0.18, [-20, 0, 0]], [0.32, [-18, 0, 0]]),
       rightLeg: tr(0.45, [0.06, [-20, 0, 0]], [0.18, [10, 0, 0]]),
     },
   },
   k_haymaker: {
     len: 0.55,
     who: "k",
-    desc: "Black flash 4: full-body haymaker.",
+    desc: "Black flash 4: full-body haymaker - huge wind-up, the whole back turns into it, fist rolls over.",
     bones: {
-      rightArm: tr(0.55, [0.1, [-60, 70, 0]], [0.22, [-95, -55, 0]], [0.4, [-90, -60, 0]]),
+      rightArm: tr(0.55, [0.1, [-60, 70, 35]], [0.22, [-95, -55, -20]], [0.3, [-98, -62, -15]], [0.4, [-90, -60, 0]]),
+      rightItem: tr(0.55, [0.1, [0, 0, 25]], [0.22, [0, 0, -25]], [0.4, [0, 0, -10]]),
+      leftArm: tr(0.55, [0.1, [-80, -30, 0]], [0.22, [10, 0, 0]], [0.4, [5, 0, 0]]),
       body: tr(0.55, [0.1, [5, 45, 0]], [0.22, [10, -40, 0]], [0.4, [8, -38, 0]]),
+      head: tr(0.55, [0.1, [0, -20, 0]], [0.22, [0, 15, 0]], [0.4, [0, 12, 0]]),
       leftLeg: tr(0.55, [0.22, [-30, 0, 0]], [0.4, [-30, 0, 0]]),
       rightLeg: tr(0.55, [0.22, [20, 0, 0]], [0.4, [20, 0, 0]]),
     },
@@ -300,6 +325,71 @@ export const FLASH_ANIMS = {
       rightArm: tr(1.0, [0.15, [-170, 0, 0]], [0.35, [-120, 0, 0]], [0.55, [-170, 0, 0]], [0.75, [-120, 0, 0]]),
       leftArm: tr(1.0, [0.15, [-120, 0, 0]], [0.35, [-170, 0, 0]], [0.55, [-120, 0, 0]], [0.75, [-170, 0, 0]]),
       head: tr(1.0, [0.15, [-15, 0, 0]], [0.75, [-15, 0, 0]]),
+    },
+  },
+
+  // ---------------------------------------------------- V2.8 TRAIN CHOKE --
+  k_grab: {
+    len: 0.5,
+    who: "k",
+    desc: "Lunging grab: arm shoots out, the hand clamps shut, the other arm braces back.",
+    bones: {
+      rightArm: tr(0.5, [0.06, [-40, 15, 15]], [0.14, [-100, 0, -8]], [0.24, [-105, 0, -10]], [0.4, [-100, 0, -8]]),
+      rightItem: tr(0.5, [0.14, [-30, 0, 0]], [0.4, [-30, 0, 0]]),
+      leftArm: tr(0.5, [0.14, [30, 0, 15]], [0.4, [25, 0, 12]]),
+      body: tr(0.5, [0.06, [0, -15, 0]], [0.14, [15, 15, 0]], [0.4, [12, 12, 0]]),
+      head: tr(0.5, [0.14, [10, -10, 0]], [0.4, [8, -8, 0]]),
+      leftLeg: tr(0.5, [0.14, [-30, 0, 0]], [0.4, [-28, 0, 0]]),
+      rightLeg: tr(0.5, [0.14, [20, 0, 0]], [0.4, [18, 0, 0]]),
+    },
+  },
+  k_choke_lift: {
+    len: 1.4,
+    who: "k",
+    desc: "Lifts them by the throat: arm locked high, shoulder trembling with the strain, chin up.",
+    bones: {
+      rightArm: tr(1.4, [0.2, [-150, 0, -6]], [0.4, [-154, 2, -8]], [0.6, [-149, -2, -6]], [0.8, [-154, 2, -8]], [1.0, [-150, -2, -6]], [1.2, [-150, 0, -6]]),
+      rightItem: tr(1.4, [0.2, [-40, 0, 0]], [1.2, [-40, 0, 0]]),
+      leftArm: tr(1.4, [0.2, [15, 0, 20]], [1.2, [15, 0, 20]]),
+      body: tr(1.4, [0.2, [-10, 10, 0]], [1.2, [-10, 10, 0]]),
+      head: tr(1.4, [0.2, [-20, 0, 0]], [1.2, [-20, 0, 0]]),
+    },
+  },
+  k_grind: {
+    len: 1.5,
+    who: "k",
+    desc: "Grinds them against the passing train: arm shoves sideways in bursts, body leans in.",
+    bones: {
+      rightArm: tr(1.5, [0.15, [-100, -30, -10]], [0.35, [-104, -36, -14]], [0.55, [-100, -30, -10]], [0.75, [-104, -36, -14]], [0.95, [-100, -30, -10]], [1.15, [-104, -36, -14]], [1.35, [-100, -30, -10]]),
+      rightItem: tr(1.5, [0.15, [-35, 0, 0]], [1.35, [-35, 0, 0]]),
+      leftArm: tr(1.5, [0.15, [-30, 0, 25]], [1.35, [-30, 0, 25]]),
+      body: tr(1.5, [0.15, [12, -20, 0]], [1.35, [12, -20, 0]]),
+      head: tr(1.5, [0.15, [5, -15, 0]], [1.35, [5, -15, 0]]),
+      leftLeg: tr(1.5, [0.15, [-20, 0, 0]], [1.35, [-20, 0, 0]]),
+      rightLeg: tr(1.5, [0.15, [15, 0, 0]], [1.35, [15, 0, 0]]),
+    },
+  },
+  k_hurl: {
+    len: 0.6,
+    who: "k",
+    desc: "Hurls them away: arm swings back then flings through, hand opens, full follow-through.",
+    bones: {
+      rightArm: tr(0.6, [0.08, [-60, 50, 20]], [0.18, [-120, -40, -15]], [0.26, [-110, -50, -10]], [0.45, [-60, -30, 0]]),
+      rightItem: tr(0.6, [0.08, [0, 0, 20]], [0.18, [20, 0, -15]], [0.45, [10, 0, 0]]),
+      leftArm: tr(0.6, [0.08, [-50, 0, -10]], [0.18, [30, 0, 15]], [0.45, [20, 0, 10]]),
+      body: tr(0.6, [0.08, [0, 35, 0]], [0.18, [8, -35, 0]], [0.45, [5, -25, 0]]),
+      leftLeg: tr(0.6, [0.18, [-30, 0, 0]], [0.45, [-25, 0, 0]]),
+      rightLeg: tr(0.6, [0.18, [20, 0, 0]], [0.45, [15, 0, 0]]),
+    },
+  },
+  k_dust_hands: {
+    len: 1.2,
+    who: "k",
+    desc: "Finale: claps the dust off both hands, then a slow look down.",
+    bones: {
+      rightArm: tr(1.2, [0.15, [-60, 25, 0]], [0.3, [-60, 10, 0]], [0.45, [-60, 25, 0]], [0.6, [-60, 10, 0]], [0.8, [-10, 0, 0]], [1.0, [-10, 0, 0]]),
+      leftArm: tr(1.2, [0.15, [-60, -25, 0]], [0.3, [-60, -10, 0]], [0.45, [-60, -25, 0]], [0.6, [-60, -10, 0]], [0.8, [-10, 0, 0]], [1.0, [-10, 0, 0]]),
+      head: tr(1.2, [0.6, [10, 0, 0]], [0.8, [25, 0, 0]], [1.0, [25, 0, 0]]),
     },
   },
 
@@ -497,6 +587,45 @@ export const FLASH_ANIMS = {
       leftArm: tr(1.2, [0.3, [-15, 0, 0]], [0.9, [-25, 0, 0]]),
     },
   },
+  // ---------------------------------------------------- V2.8 TRAIN CHOKE --
+  a_choked: {
+    len: 1.4,
+    who: "a",
+    desc: "Held up by the throat: both hands claw at the grip, legs kick in the air.",
+    bones: {
+      rightArm: tr(1.4, [0.15, [-130, 25, 0]], [0.4, [-120, 15, 0]], [0.65, [-135, 28, 0]], [0.9, [-120, 15, 0]], [1.2, [-130, 25, 0]]),
+      leftArm: tr(1.4, [0.15, [-130, -25, 0]], [0.4, [-138, -30, 0]], [0.65, [-120, -15, 0]], [0.9, [-138, -30, 0]], [1.2, [-130, -25, 0]]),
+      head: tr(1.4, [0.15, [-30, 0, 0]], [1.2, [-30, 0, 0]]),
+      rightLeg: tr(1.4, [0.2, [-25, 0, 0]], [0.45, [20, 0, 0]], [0.7, [-25, 0, 0]], [0.95, [20, 0, 0]], [1.2, [-10, 0, 0]]),
+      leftLeg: tr(1.4, [0.2, [20, 0, 0]], [0.45, [-25, 0, 0]], [0.7, [20, 0, 0]], [0.95, [-25, 0, 0]], [1.2, [10, 0, 0]]),
+    },
+  },
+  a_grind: {
+    len: 1.5,
+    who: "a",
+    desc: "Against the train: head turned away, body jolting with every car, arms pinned and flapping.",
+    bones: {
+      head: tr(1.5, [0.15, [-10, 50, 0]], [1.35, [-10, 50, 0]]),
+      body: tr(1.5, [0.15, [0, 12, 8]], [0.35, [0, 12, -6]], [0.55, [0, 12, 8]], [0.75, [0, 12, -6]], [0.95, [0, 12, 8]], [1.15, [0, 12, -6]], [1.35, [0, 12, 0]]),
+      rightArm: tr(1.5, [0.15, [-20, 0, 60]], [0.45, [-40, 0, 80]], [0.75, [-20, 0, 60]], [1.05, [-40, 0, 80]], [1.35, [-20, 0, 60]]),
+      leftArm: tr(1.5, [0.15, [-110, 0, 0]], [1.35, [-110, 0, 0]]),
+      rightLeg: tr(1.5, [0.3, [15, 0, 0]], [0.9, [-10, 0, 0]], [1.35, [10, 0, 0]]),
+      leftLeg: tr(1.5, [0.3, [-10, 0, 0]], [0.9, [15, 0, 0]], [1.35, [-5, 0, 0]]),
+    },
+  },
+  a_hurled: {
+    len: 0.9,
+    who: "a",
+    desc: "Thrown: tumbling spread-eagle, limbs trailing behind.",
+    bones: {
+      body: tr(0.9, [0.1, [-30, 0, 0]], [0.4, [-60, 0, 20]], [0.7, [-40, 0, -10]]),
+      head: tr(0.9, [0.1, [-40, 0, 0]], [0.7, [-30, 0, 0]]),
+      rightArm: tr(0.9, [0.1, [-160, 0, 40]], [0.4, [-170, 0, 60]], [0.7, [-150, 0, 40]]),
+      leftArm: tr(0.9, [0.1, [-160, 0, -40]], [0.4, [-170, 0, -60]], [0.7, [-150, 0, -40]]),
+      rightLeg: tr(0.9, [0.1, [30, 0, 20]], [0.7, [25, 0, 15]]),
+      leftLeg: tr(0.9, [0.1, [-20, 0, -20]], [0.7, [-15, 0, -15]]),
+    },
+  },
 };
 
 /** Full RP id of an animation key. */
@@ -513,9 +642,11 @@ export function animationFile() {
     /** @type {Record<string, any>} */
     const bones = {};
     for (const [bone, track] of Object.entries(a.bones)) {
-      /** @type {Record<string, number[]>} */
+      /** @type {Record<string, {post:number[], lerp_mode:string}>} */
       const rotation = {};
-      for (const [t, r] of track) rotation[t.toFixed(2)] = [...r];
+      // V2.8: catmull-rom keys = smooth arcs through every pose instead of
+      // straight lines between them (arms and hands no longer move robotically).
+      for (const [t, r] of track) rotation[t.toFixed(2)] = { post: [...r], lerp_mode: "catmullrom" };
       bones[bone] = { rotation };
     }
     animations[animId(key)] = { animation_length: a.len, bones };

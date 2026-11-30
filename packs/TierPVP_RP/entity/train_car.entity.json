@@ -1,0 +1,20 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "tpvp:train_car",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "default": "textures/entity/tpvp/train_car"
+      },
+      "geometry": {
+        "default": "geometry.tpvp.train_car"
+      },
+      "render_controllers": [
+        "controller.render.default"
+      ]
+    }
+  }
+}

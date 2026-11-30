@@ -8,3 +8,4 @@ entity.tpvp:bot_pot.name=Pot Healer
 action.interact.tpvp_open=Open menu
 entity.tpvp:pet.name=Companion
 entity.tpvp:billboard.name=Billboard
+entity.tpvp:train_car.name=Train

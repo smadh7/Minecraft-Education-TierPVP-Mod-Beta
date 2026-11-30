@@ -122,6 +122,19 @@ export const QUESTS = [
     rewards: { titles: ["overtime"], flashes: ["four_black"], companions: ["cleaver"] }, // V2.8: + the cleaver (given to everyone who already finished it on their next join)
   },
   // ---- V2.7: WARPATH (combat) ----
+  // V2.8: unlocks the TRAIN CHOKE Victory Flash.
+  {
+    id: "express_line",
+    name: "Express Line",
+    line: "warpath",
+    diff: "hard",
+    desc: "Unstoppable: an 8 killstreak and 10 duels won by finishing the fight.",
+    objectives: [
+      { key: "s", type: "streak", n: 8, desc: "Best killstreak" },
+      { key: "d", type: "duelWin", n: 10, desc: "Duels won" },
+    ],
+    rewards: { flashes: ["train_choke"] },
+  },
   { id: "warm_up", name: "Warm Up", line: "warpath", diff: "easy", desc: "Three legit kills in Free For All.", objectives: [{ key: "k", type: "kill", n: 3, mode: "ffa", desc: "Legit FFA kills" }], rewards: { celebrations: ["confetti"] } },
   { id: "streak_starter", name: "Streak Starter", line: "warpath", diff: "easy", desc: "Reach a 3 killstreak: three legit FFA kills without dying.", objectives: [{ key: "s", type: "streak", n: 3, desc: "Best killstreak" }], rewards: { titles: ["hot_streak"] } },
   {

@@ -17,6 +17,7 @@
 //   * rewards are paid once per event (`rewarded` flags), event kills use the
 //     normal anti-farm rules on top of the event multiplier.
 // =============================================================================
+import { pushSky, popSky } from "./skyframe.js";
 import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, ItemLockMode, BlockVolume, StructureSaveMode, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
@@ -1227,6 +1228,7 @@ function freeze(p) {
 
 function unfreeze(p) {
   releaseInput(p, OWNERS.cosmic);
+  popSky(p); // V2.8
   try {
     p.camera.clear();
   } catch {}
@@ -1372,6 +1374,7 @@ function cutscene(ev, p) {
   try {
     yaw0 = p.getRotation().y;
   } catch {}
+  pushSky(p, "night"); // V2.8 cutscene backdrop (popped with the camera)
   try {
     p.camera.setCamera("minecraft:free", { location: { x: base.x + 5, y: base.y + 1.6, z: base.z }, facingLocation: head });
     p.camera.setCamera("minecraft:free", { location: { x: base.x - 3.5, y: base.y + 4.6, z: base.z + 3.5 }, facingLocation: { x: base.x, y: base.y + 1.4 + L.COSMIC_RISE, z: base.z }, easeOptions: { easeTime: (total - 10) / 20, easeType: EasingType.InOutSine } });

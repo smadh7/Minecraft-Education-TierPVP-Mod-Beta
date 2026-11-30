@@ -44,7 +44,8 @@ import { dim, now, msg, sound, playerById, isValid, teleport, flashPromptTitle, 
 import { equippedFlash, FLASHES } from "./cosmetics.js";
 import { inCutscene } from "./rankfx.js";
 import { FLASH_ANIMS, animId, ANIM_CONTROLLER, RESET_ANIM } from "./flashanims.js";
-import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason, killerPath, actorPath, burstPoints, stepColor, RGBA_PARTICLES, DIRECTED_PARTICLES } from "./flashscript.js";
+import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason, killerPath, actorPath, burstPoints, stepColor, RGBA_PARTICLES, DIRECTED_PARTICLES, frameShot, trainPath, TRAIN_TYPE } from "./flashscript.js";
+import { pushSky, popSky, FLASH_SKY } from "./skyframe.js";
 
 const F = CONFIG.v24.flash;
 const STANDIN_TYPE = "tpvp:lobby_npc";
@@ -270,7 +271,7 @@ function start(o) {
     rot = killer.getRotation();
   } catch {}
   const home = { loc: { ...killer.location }, rot };
-  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false };
+  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false, props: [] };
   running.set(id, run);
   busyPlayers.add(killer.id);
   if (o.victim) {
@@ -290,6 +291,8 @@ function start(o) {
   } else {
     run.standin = spawnStandin(frame, o.victimName);
   }
+  // V2.8: cutscene backdrop (per-player fog) for the viewers.
+  for (const p of viewers(run)) pushSky(p, FLASH_SKY[o.flashId] ?? "night");
   // Steps
   for (const st of steps) {
     if (st.t > total) continue;
@@ -387,7 +390,8 @@ function play(run, st) {
   try {
     switch (st.k) {
       case "cam": {
-        const shot = cameraShot(fr, st);
+        // V2.8: framed - never under the floor, never behind a wall; sky shots look up.
+        const shot = frameShot(cameraShot(fr, st), fr.a ?? fr.A, solidAt, !!st.sky);
         for (const p of viewers(run)) {
           try {
             p.camera.setCamera("minecraft:free", st.ease > 0 ? { ...shot, easeOptions: { easeTime: st.ease / 20, easeType: EasingType.InOutSine } } : shot);
@@ -449,10 +453,69 @@ function play(run, st) {
       case "anim":
         animOp(st.who === "k" ? playerById(run.killerId) : actorOf(run), st.name);
         break;
+      case "train":
+        trainOp(run, st);
+        break;
     }
   } catch (e) {
     console.warn(`[TierPvP] flash step failed: ${e}`);
   }
+}
+
+/** V2.8: is this block cell solid (camera framing)? Unknown / unloaded = not solid. */
+function solidAt(x, y, z) {
+  try {
+    const b = dim().getBlock({ x, y, z });
+    return !!b && !b.isAir && !b.isLiquid;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * V2.8 TRAIN CHOKE: temporary train cars rush past (no gravity, no collision,
+ * no damage - tpvp:train_car). Tagged + tracked in run.props, so restore()
+ * and the orphan sweep remove them whatever happens.
+ */
+function trainOp(run, st) {
+  const path = trainPath(run.frame, st);
+  if (!path.length) return;
+  const cars = path[0].map((c) => {
+    try {
+      const e = dim().spawnEntity(TRAIN_TYPE, c.pos);
+      e.addTag(FLASH_TAG);
+      e.teleport(c.pos, { facingLocation: c.face });
+      run.props.push(e);
+      return e;
+    } catch {
+      return undefined;
+    }
+  });
+  path.forEach((row, i) => {
+    if (i === 0) return;
+    run.timers.push(
+      system.runTimeout(() => {
+        if (run.done) return;
+        row.forEach((c, j) => {
+          const e = cars[j];
+          if (!e || !isValid(e)) return;
+          try {
+            e.teleport(c.pos, { facingLocation: c.face });
+          } catch {}
+        });
+        if (i === path.length - 1) removeProps(run);
+      }, i),
+    );
+  });
+}
+
+function removeProps(run) {
+  for (const e of run.props ?? []) {
+    try {
+      if (isValid(e)) e.remove();
+    } catch {}
+  }
+  run.props = [];
 }
 
 let animFailures = 0;
@@ -617,6 +680,7 @@ function restore(run, why) {
   if (n > 0) busyArenas.set(run.arenaId, n);
   else busyArenas.delete(run.arenaId);
   removeButton(run);
+  removeProps(run); // V2.8 train cars
   if (run.standin) {
     try {
       run.standin.remove();
@@ -666,6 +730,7 @@ function resetPlayer(p, underFade = false) {
   s.questHud = undefined;
   lock(p, false);
   animOp(p, RESET_ANIM);
+  popSky(p); // V2.8 cutscene backdrop
   const clear = () => {
     try {
       // Never cut another cinematic that started meanwhile (rank-up scene).
@@ -745,7 +810,7 @@ export function flashStartupSweep() {
 
 function sweepStandins() {
   try {
-    const live = new Set([...running.values()].map((r) => r.standin?.id).filter(Boolean));
+    const live = new Set([...running.values()].flatMap((r) => [r.standin?.id, ...(r.props ?? []).map((e) => e?.id)]).filter(Boolean));
     for (const e of dim().getEntities({ tags: [FLASH_TAG] })) {
       if (!live.has(e.id)) e.remove();
     }

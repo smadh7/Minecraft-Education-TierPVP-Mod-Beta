@@ -317,6 +317,41 @@ board("billboard_4", "#2b1b3d", (p) => {
   text(p, 6, 22, "BRAIN ROT", hex("#ffe14f"));
 });
 
+// ---- V2.8 TRAIN CHOKE: a passenger train car (original, generic) --------------
+{
+  // 16 px = 1 block: 2.5 wide, 3 tall, 7 long (along the track = x axis)
+  const c = canvas(512, 128);
+  geo(
+    "train_car",
+    512,
+    128,
+    [
+      { name: "car", pivot: [0, 0, 0], cubes: [{ origin: [-56, 6, -20], size: [112, 40, 40], uv: [0, 0] }] },
+      { name: "roof", pivot: [0, 46, 0], cubes: [{ origin: [-54, 46, -17], size: [108, 4, 34], uv: [0, 80] }] },
+      { name: "wheels", pivot: [0, 0, 0], cubes: [{ origin: [-44, 0, -18], size: [16, 6, 36], uv: [300, 80] }, { origin: [28, 0, -18], size: [16, 6, 36], uv: [300, 80] }] },
+    ],
+    [8, 4],
+  );
+  const body = faces(0, 0, 112, 40, 40);
+  paintAll(c, body, hex("#7a1414"));
+  for (const r of [body.north, body.south]) {
+    c.rect(r[0], r[1] + r[3] - 8, r[2], 8, hex("#2b2b2b")); // skirt
+    c.rect(r[0], r[1] + 4, r[2], 2, hex("#d9b23a")); // gold stripe
+    for (let x = 6; x + 12 < r[2]; x += 18) {
+      c.rect(r[0] + x, r[1] + 10, 12, 12, hex("#1d2a36")); // windows
+      c.rect(r[0] + x + 1, r[1] + 11, 4, 4, hex("#9fc6e6"));
+    }
+    c.rect(r[0] + r[2] / 2 - 5, r[1] + 9, 10, 22, hex("#4a0b0b")); // door
+  }
+  for (const r of [body.east, body.west]) {
+    c.rect(r[0] + 6, r[1] + 6, r[2] - 12, 14, hex("#1d2a36"));
+    c.rect(r[0] + r[2] / 2 - 4, r[1] + 26, 8, 6, hex("#ffe28a")); // lamp
+  }
+  paintAll(c, faces(0, 80, 108, 4, 34), hex("#3a3a3a"));
+  paintAll(c, faces(300, 80, 16, 6, 36), hex("#151515"));
+  tex("train_car", c);
+}
+
 // ---- write --------------------------------------------------------------------
 mkdirSync(join(RP, "textures", "entity", "tpvp"), { recursive: true });
 for (const [name, c] of Object.entries(textures)) writeFileSync(join(RP, "textures", "entity", "tpvp", `${name}.png`), encodePng({ w: c.w, h: c.h, data: c.data }));

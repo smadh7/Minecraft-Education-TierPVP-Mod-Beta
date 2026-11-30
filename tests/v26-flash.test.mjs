@@ -112,7 +112,8 @@ FL.setFlashSendHome((p) => sentHome.push(p.id));
 
 const K0 = { x: 2000.5, y: 120, z: 0.5 };
 const A0 = { x: 2004.5, y: 120, z: 0.5 };
-const BONES = new Set(["head", "body", "rightArm", "leftArm", "rightLeg", "leftLeg"]);
+// V2.8: + "rightItem" (the held-item / wrist bone under the right arm, present on every humanoid model)
+const BONES = new Set(["head", "body", "rightArm", "leftArm", "rightLeg", "leftLeg", "rightItem"]);
 
 // =============================================================================
 //  Data + choreography

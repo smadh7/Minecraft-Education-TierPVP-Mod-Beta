@@ -16,6 +16,9 @@
 //    button temporary red button  {op: "place"|"press"|"remove"}
 //    anim   V2.6 limb animation   {who: "k"|"a", name} (flashanims.js, stable
 //           Entity.playAnimation; the staged moves above still run)
+//    train  V2.8 passing train    {lane, u, from, to, cars, gap, dur} (TRAIN CHOKE;
+//           temporary tpvp:train_car props, removed at the end / by the sweep)
+//    cam.sky V2.8 low-angle shot against the sky (frameShot + skyframe.js fog)
 //  Points: "K" killer start, "A" actor start, "M" midpoint; V2.4.1 lower
 //  case "k" / "a" = where the killer / actor is NOW (they move). Forms:
 //  "A" (chest height), "A+up8", "A@r,f,u" (offset in the frame).
@@ -115,7 +118,16 @@ export const FLASH_SOUNDS = new Set([
   "mob.irongolem.hit",
   "wind_charge.burst",
   "random.totem",
+  // V2.8 TRAIN CHOKE
+  "minecart.base",
+  "note.didgeridoo",
+  "random.anvil_use",
+  "block.grindstone.use",
+  "mob.irongolem.crack",
 ]);
+
+/** V2.8: the train car prop of TRAIN CHOKE (BP entities/train_car.json, model from tools/gen-pets.mjs). */
+export const TRAIN_TYPE = "tpvp:train_car";
 
 const BLACK = [0, 0, 0];
 const WHITE = [1, 1, 1];
@@ -131,7 +143,7 @@ export const RAINBOW = [
 ];
 
 /** @param {number} t @param {[number,number,number]} pos @param {object} [o] */
-const cam = (t, pos, o = {}) => ({ t, k: "cam", pos, from: o.from ?? "M", look: o.look ?? "A", ease: o.ease ?? 0 });
+const cam = (t, pos, o = {}) => ({ t, k: "cam", pos, from: o.from ?? "M", look: o.look ?? "A", ease: o.ease ?? 0, ...(o.sky ? { sky: true } : {}) });
 const p = (t, id, at = "A", o = {}) => ({ t, k: "p", id, at, off: o.off ?? [0, 0, 1], ring: o.ring ?? 0, n: o.n ?? 1, dome: !!o.dome, ...(o.rgb ? { rgb: o.rgb } : {}), ...(o.rainbow ? { rainbow: true } : {}) });
 const line = (t, id, from, to, n = 12) => ({ t, k: "line", id, from, to, n });
 const s = (t, id, pitch = 1) => ({ t, k: "s", id, pitch });
@@ -144,10 +156,64 @@ const anim = (t, who, name) => ({ t, k: "anim", who, name });
 /** Killer move. to: where (feet), look: what to face (default: the actor). */
 const killer = (t, op, o = {}) => ({ t, k: "killer", op, to: o.to, look: o.look, dur: o.dur ?? 1, h: o.h ?? 0, trail: o.trail });
 /** Colour burst in every direction (confetti / sparks). */
+/**
+ * V2.8 train: `cars` cars rush along the frame's right axis, `lane` blocks
+ * behind the actor (f) at height `u`, from r = `from` to r = `to` in `dur` ticks.
+ */
+const train = (t, o = {}) => ({ t, k: "train", lane: o.lane ?? 1.6, u: o.u ?? 0, from: o.from ?? -40, to: o.to ?? 40, cars: o.cars ?? 6, gap: o.gap ?? 7.4, dur: o.dur ?? 40 });
 const burst = (t, at, o = {}) => ({ t, k: "burst", at, off: o.off ?? [0, 0, 1.2], r: o.r ?? 1.5, n: o.n ?? 36, ids: o.ids ?? ["minecraft:sparkler_emitter"], palette: o.palette ?? RAINBOW });
 
 /** @type {Record<string, () => any[]>} */
 const SCRIPTS = {
+  // V2.8 TRAIN CHOKE (original staging of a "superhuman vs. passing train"
+  // archetype - no copyrighted scene, dialogue or likeness).
+  train_choke: () => {
+    /** @type {any[]} */
+    const out = [
+      fade(0, BLACK, 0.1, 0.05, 0.3),
+      cam(0, [4.2, -1.5, 1.2], { look: "A" }),
+      sub(2, "§4§lTRAIN CHOKE"),
+      actor(4, "face"),
+      killer(6, "dash", { to: "a@0,-0.9,0", trail: "minecraft:white_smoke_particle" }),
+      s(6, "mob.irongolem.hit", 0.7),
+      p(8, "minecraft:critical_hit_emitter", "a@0,0,1.5"),
+      actor(8, "lift"),
+      killer(10, "glide", { to: "a@-0.3,-1,0", dur: 6 }),
+      s(10, "note.didgeridoo", 0.5),
+      cam(12, [2.6, 0.2, 0.2], { from: "A", look: "A@0,0,1.8", ease: 10, sky: true }),
+      s(18, "note.didgeridoo", 0.5),
+      sub(20, "§7*distant horn*"),
+      // The train arrives behind the victim.
+      train(22, { lane: 1.6, from: -46, to: 40, cars: 6, dur: 40 }),
+      s(22, "minecart.base", 0.8),
+      cam(24, [-6, 1.2, 0.4], { from: "A", look: "A@0,1.6,1.6", ease: 14, sky: true }),
+    ];
+    // Grinding against the cars: sparks + grinding every few ticks.
+    for (let t = 30; t <= 54; t += 4) {
+      out.push(p(t, "minecraft:lava_particle", "a@0,0.9,1.4", { ring: 0.35, n: 4 }));
+      out.push(p(t, "minecraft:critical_hit_emitter", "a@0,0.8,1.5"));
+      out.push(s(t, t % 8 === 2 ? "block.grindstone.use" : "random.anvil_use", 1.4 + ((t / 4) % 3) * 0.1));
+      if (t % 8 === 6) out.push(actor(t, "shake"));
+    }
+    out.push(
+      s(36, "note.didgeridoo", 0.6),
+      cam(38, [1.8, -1.2, 0.8], { from: "A", look: "A@0,0,1.6", ease: 12 }),
+      cam(48, [0, -5, 2.4], { from: "A", look: "A@0,0,1.2", ease: 10, sky: true }),
+      // The hurl.
+      s(58, "mob.irongolem.crack", 0.8),
+      actor(60, "launch"),
+      p(60, "minecraft:knockback_roar_particle", "a"),
+      s(60, "wind_charge.burst", 0.7),
+      line(60, "minecraft:white_smoke_particle", "a", "a+up6", 12),
+      cam(62, [3.8, -2.6, 2.2], { from: "A", look: "a+up3", ease: 8, sky: true }),
+      actor(68, "land"),
+      p(70, "minecraft:huge_explosion_emitter", "a@0,0,0.2"),
+      s(70, "random.explode", 1.1),
+      killer(72, "pose", { look: "a" }),
+      cam(74, [2.2, -0.8, 1.4], { from: "K", look: "K@0,0,1.4", ease: 10 }),
+    );
+    return out;
+  },
   // Free for everyone: short, but with a real little sequence.
   spark: () => [
     fade(0, BLACK, 0.1, 0.05, 0.3),
@@ -424,6 +490,18 @@ const SCRIPTS = {
 // -----------------------------------------------------------------------------
 /** @type {Record<string, [number, "k"|"a", string][]>} */
 export const LIMBS = {
+  train_choke: [
+    [4, "k", "k_grab"],
+    [7, "a", "a_surprised"],
+    [12, "k", "k_choke_lift"],
+    [12, "a", "a_choked"],
+    [32, "k", "k_grind"],
+    [32, "a", "a_grind"],
+    [56, "k", "k_hurl"],
+    [60, "a", "a_hurled"],
+    [74, "k", "k_dust_hands"],
+    [74, "a", "a_crumple"],
+  ],
   spark: [
     [3, "k", "k_ready"],
     [12, "a", "a_surprised"],
@@ -515,7 +593,7 @@ export const LIMBS = {
  * Seconds from the start of a killer strike animation to its contact frame
  * (the keyframe where the blow lands). Used by the sync test.
  */
-export const STRIKES = { k_thrust: 0.18, k_slash_r: 0.18, k_slash_l: 0.18, k_cleave: 0.12, k_palm: 0.14, k_chop: 0.12, k_slam: 0.1, k_jab: 0.11, k_hook: 0.16, k_uppercut: 0.18, k_haymaker: 0.22 };
+export const STRIKES = { k_grab: 0.14, k_hurl: 0.18, k_thrust: 0.18, k_slash_r: 0.18, k_slash_l: 0.18, k_cleave: 0.12, k_palm: 0.14, k_chop: 0.12, k_slam: 0.1, k_jab: 0.11, k_hook: 0.16, k_uppercut: 0.18, k_haymaker: 0.22 };
 
 /** Every flash ends the same way: black while everyone is put back. */
 export const END_FADE_LEAD = 4;
@@ -829,6 +907,69 @@ export function linePoints(frame, step) {
 export function cameraShot(frame, step) {
   const look = at(frame, step.look, [0, 0, step.look === "M" ? 1 : 1.2]);
   return { location: at(frame, step.from, step.pos), facingLocation: look };
+}
+
+/**
+ * V2.8 TRAIN CHOKE: positions of every car, one entry per tick.
+ * Cars face along the frame's forward axis, so the model's long side (x)
+ * runs along the track (the right axis).
+ * @returns {{pos:{x:number,y:number,z:number}, face:{x:number,y:number,z:number}}[][]} [tick][car]
+ */
+export function trainPath(frame, step) {
+  const n = Math.max(1, Math.min(120, Math.round(step.dur ?? 40)));
+  const cars = Math.max(1, Math.min(10, step.cars ?? 6));
+  const gap = step.gap ?? 7.4;
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    const q = i / n;
+    const head = step.from + (step.to - step.from) * q;
+    const row = [];
+    for (let c = 0; c < cars; c++) {
+      const r = head - c * gap * Math.sign(step.to - step.from || 1);
+      const pos = at(frame, "A", [r, step.lane, step.u ?? 0]);
+      row.push({ pos, face: { x: pos.x + frame.f.x, y: pos.y, z: pos.z + frame.f.z } });
+    }
+    out.push(row);
+  }
+  return out;
+}
+
+/**
+ * V2.8 cutscene framing (pure). Keeps a camera shot clean:
+ *  - never below the subject's feet - 0.3 (no shots from under the floor),
+ *  - pulled in along the line of sight until nothing solid blocks the view
+ *    (isSolid(x,y,z) is asked for block cells; the camera stays >= 1.2 away),
+ *  - `sky` shots: the camera sits low and looks up past the subject, so the
+ *    open sky (and the cutscene fog colour, skyframe.js) is the backdrop.
+ * @param {{location:{x:number,y:number,z:number}, facingLocation:{x:number,y:number,z:number}}} shot
+ * @param {{x:number,y:number,z:number}} feet subject's feet (floor reference)
+ * @param {(x:number,y:number,z:number)=>boolean} isSolid
+ * @param {boolean} [sky]
+ */
+export function frameShot(shot, feet, isSolid, sky = false) {
+  let cam = { ...shot.location };
+  let look = { ...shot.facingLocation };
+  if (sky) {
+    cam.y = Math.min(cam.y, feet.y + 0.6);
+    look = { x: look.x, y: Math.max(look.y, feet.y + 2.2), z: look.z };
+  }
+  cam.y = Math.max(cam.y, feet.y - 0.3);
+  const d = Math.hypot(cam.x - look.x, cam.y - look.y, cam.z - look.z);
+  if (d > 0.01) {
+    const steps = Math.ceil(d / 0.25);
+    let clear = cam;
+    for (let i = 1; i <= steps; i++) {
+      const k = i / steps; // from the subject outwards
+      const pt = { x: look.x + (cam.x - look.x) * k, y: look.y + (cam.y - look.y) * k, z: look.z + (cam.z - look.z) * k };
+      if (isSolid(Math.floor(pt.x), Math.floor(pt.y), Math.floor(pt.z))) {
+        const back = Math.max(1.2 / d, (i - 2) / steps);
+        clear = { x: look.x + (cam.x - look.x) * back, y: look.y + (cam.y - look.y) * back, z: look.z + (cam.z - look.z) * back };
+        break;
+      }
+    }
+    cam = clear;
+  }
+  return { location: cam, facingLocation: look };
 }
 
 /** Where the "OOH A BUTTON" button goes: the block cell between K and A. */
