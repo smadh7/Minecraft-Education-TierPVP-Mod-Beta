@@ -111,7 +111,8 @@ export const LOBBY2_NPCS = [
 /** Where players appear (relative). Also used by tests. */
 export const LOBBY2_SPAWN = { x: 0.5, y: 1, z: 11.5 };
 
-/** Tier ladder pillar colours, LT5 (lowest) -> HT1 (highest). */
+/** Tier ladder pillar colours, rank 1 (LT5) -> rank 10 (HT1). Decorative only: V2.8 left the
+ *  built lobby unchanged (no rebuild), so GT2 / GT1 are on the hologram, not as pillars. */
 const LADDER = ["white", "yellow", "green", "lime", "cyan", "light_blue", "purple", "magenta", "orange", "red"];
 
 /**

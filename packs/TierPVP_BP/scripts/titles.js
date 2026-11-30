@@ -3,7 +3,7 @@
 //  Pure module (no @minecraft imports) so it can be unit tested in Node.
 // =============================================================================
 import { CONFIG } from "./config.js";
-import { tierBadge, nameTagFor } from "./tiers.js";
+import { tierBadge, nameTagFor, BOLD_RANK } from "./tiers.js";
 
 /** Colour cycle used for the animated ADMIN title. */
 export const RAINBOW = ["§c", "§6", "§e", "§a", "§b", "§9", "§d"];
@@ -71,7 +71,7 @@ export function profileBadge(p, tier, phase = 0) {
 export function overheadTag(name, tier, phase = 0, opts = {}) {
   const admin = !!opts.admin && isAdminName(name);
   const ranked = !!tier && tier.rank >= 1;
-  const tierPart = ranked ? `${tier.color}${tier.rank >= 9 ? "§l" : ""}[${tier.id}]§r` : "§7Unranked§r";
+  const tierPart = ranked ? `${tier.color}${tier.rank >= BOLD_RANK ? "§l" : ""}[${tier.id}]§r` : "§7Unranked§r";
   const head = admin ? `§8[${rainbow("ADMIN", phase)}§8]§r ${tierPart} ${rainbow(name, phase + 3)}` : `${tierPart} §f${name}`;
   return opts.title && !admin ? `${head}\n${opts.title}` : head;
 }

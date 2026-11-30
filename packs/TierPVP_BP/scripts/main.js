@@ -25,7 +25,7 @@ import { logRecovery } from "./softlock.js";
 import "./playtime.js";
 import { fireArenaExit } from "./hooks.js";
 import { restoreSavedJournal } from "./kitrules.js";
-import { tierOf, tierLabel } from "./tiers.js";
+import { tierOf, tierLabel, LEGACY_LABEL_BY_RANK } from "./tiers.js";
 import { msg } from "./util.js";
 // Side-effect modules (event subscriptions):
 import "./combat.js";
@@ -136,6 +136,15 @@ function onJoin(player, reload = false) {
       p.seenV27 = true;
       save(p);
       msg(player, "§6TierPvP V2.7: §75 new kits with §2passive perks§7 (Assassin, Paladin, Berserker, Tidecaller, Ranger), §6killstreaks§7 with milestones, 13 new §equests§7, new titles, lobby §btrails§7 and win §ecelebrations§7 (book > Cosmetics).");
+    }
+    if (!p.seenV28) {
+      p.seenV28 = true;
+      save(p);
+      // V2.8: the ladder was relabelled (positions, Elo, titles unchanged).
+      const t28 = tierOf(p);
+      const old = LEGACY_LABEL_BY_RANK[t28.rank];
+      const yours = old && old !== t28.id ? ` §7Yours: §f${old} §7-> ${tierLabel(t28)}§7 (same Elo, same position).` : "";
+      msg(player, `§6TierPvP V2.8: §7the tier ladder is now §fLT5 < LT4 < LT3 < LT2 < LT1 < HT5 < ... < HT1 < GT2 < GT1§7 (two new Grand tiers on top). Nobody moved up or down.${yours}`);
     }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");

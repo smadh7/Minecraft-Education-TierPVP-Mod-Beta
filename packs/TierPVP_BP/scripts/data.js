@@ -48,6 +48,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {{e?:number, m?:number, h?:number}} [pk]  V2.5 best parkour times per route (ticks; written on first finish)
  * @property {boolean} [seenV25]    saw the V2.5 welcome note
  * @property {boolean} [seenV27]    saw the V2.7 welcome note
+ * @property {boolean} [seenV28]    saw the V2.8 welcome note (tier ladder relabel)
  * @property {Record<string, any>} [feats] V2.7 killstreak / feat records (streaklogic.js)
  * @property {Record<string, any>} [fx]    V2.7 trails + celebrations (cosmetics.js)
  * @property {number} [resetAt]   V2.7.1: time of the last admin reset (backup recovery never undoes it)

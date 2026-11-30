@@ -49,10 +49,10 @@ test("rating floor is respected", () => {
   assert.ok(r.newLoser >= CONFIG.elo.floor);
 });
 
-test("tier ladder HT1 > LT1 > ... > LT5, Unranked below", () => {
+test("tier ladder (V2.8): GT1 > GT2 > HT1 > ... > HT5 > LT1 > ... > LT5, Unranked below", () => {
   assert.deepEqual(
     TIERS.map((t) => t.id),
-    ["HT1", "LT1", "HT2", "LT2", "HT3", "LT3", "HT4", "LT4", "HT5", "LT5"]
+    ["GT1", "GT2", "HT1", "HT2", "HT3", "HT4", "HT5", "LT1", "LT2", "LT3", "LT4", "LT5"]
   );
   for (let i = 1; i < TIERS.length; i++) assert.ok(TIERS[i - 1].min > TIERS[i].min);
   assert.equal(tierForElo(CONFIG.elo.start).id, "Unranked"); // new players start unranked
@@ -61,11 +61,12 @@ test("tier ladder HT1 > LT1 > ... > LT5, Unranked below", () => {
   assert.equal(TIERS.at(-1).min, 900);
   assert.equal(tierForElo(899).id, "Unranked");
   assert.equal(tierForElo(900).id, "LT5");
-  assert.equal(tierForElo(975).id, "HT5");
-  assert.equal(tierForElo(1100).id, "LT4");
+  assert.equal(tierForElo(975).id, "LT4");
+  assert.equal(tierForElo(1100).id, "LT3");
   assert.equal(isRanked(tierForElo(1100)), true);
-  assert.equal(tierForElo(5000).id, "HT1");
-  assert.match(nameTagFor("Steve", tierForElo(1400)), /HT3.*\n.*Steve/);
+  assert.equal(tierForElo(2000).id, "HT1");
+  assert.equal(tierForElo(5000).id, "GT1");
+  assert.match(nameTagFor("Steve", tierForElo(1400)), /HT5.*\n.*Steve/);
   assert.match(nameTagFor("Steve", tierForElo(899)), /Unranked/);
   assert.equal(nextTier(800).tier.id, "LT5");
   assert.equal(nextTier(800).needed, 100);

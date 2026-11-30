@@ -32,7 +32,9 @@ test("V2 storage loads into V2.1: everything kept, backup written, playtime unto
     else assert.deepEqual(vet[k], v, `Veteran.${k}`);
   }
   assert.equal(vet.placed, true);
-  assert.equal(tierOf(vet).id, "HT3"); // V2: LT3 (>= 1450) -> V2.1: HT3 (>= 1375): promoted, never demoted
+  // V2: LT3 (>= 1450) -> V2.1: rank 6 (>= 1375, labelled HT3 up to V2.7.1, HT5 since V2.8): promoted, never demoted
+  assert.equal(tierOf(vet).rank, 6);
+  assert.equal(tierOf(vet).id, "HT5");
 
   const casual = data.getProfile("-333");
   assert.equal(casual.elo, 968); // has history: kept exactly

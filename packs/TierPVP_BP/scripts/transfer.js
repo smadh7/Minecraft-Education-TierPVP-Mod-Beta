@@ -564,7 +564,7 @@ export function validateProfile(raw, eloCfg) {
   if (Number.isInteger(raw.bestRank) && raw.bestRank >= 0 && raw.bestRank <= 20) p.bestRank = raw.bestRank;
   p.schema = Number.isInteger(raw.schema) ? raw.schema : 2;
   p.placed = typeof raw.placed === "boolean" ? raw.placed : true;
-  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25", "seenV27"]) if (raw[k] === true) p[k] = true;
+  for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25", "seenV27", "seenV28"]) if (raw[k] === true) p[k] = true;
   Object.assign(p, cleanV24Fields(raw, name, notes));
   Object.assign(p, cleanV25Fields(raw, name, notes));
   Object.assign(p, cleanV27Fields(raw, name, notes, { kills: p.kills, wins: p.wins }));
@@ -1061,7 +1061,7 @@ export function profileToWrite(item, exportId, at) {
   if (item.existing) {
     if (item.existing.name && item.existing.name !== "?") p.name = item.existing.name;
     // Destination keeps its own once-only flags (welcome notes, celebrated titles).
-    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25", "seenV27"]) if (item.existing[k]) p[k] = true;
+    for (const k of ["seenV21", "seenV22", "seenV23", "seenV24", "seenV25", "seenV27", "seenV28"]) if (item.existing[k]) p[k] = true;
     mergeV24(p, item.existing, item.policy ?? "skip"); // V2.4: unlocks / quests unioned, the destination's own choices kept (V2.5: + Water Clutch / parkour)
     if (typeof item.existing.bestRank === "number") p.bestRank = Math.max(item.existing.bestRank, p.bestRank ?? 0);
     p.imp = { x: exportId, t: at };

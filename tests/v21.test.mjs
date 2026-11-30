@@ -7,7 +7,7 @@ import { world } from "@minecraft/server";
 import { KITS, SPECIAL_KITS, ALL_KITS, ANIMALS, getKit, kitPreview, kitPage, spawnEggOf } from "../packs/TierPVP_BP/scripts/kits.js";
 import { CONFIG } from "../packs/TierPVP_BP/scripts/config.js";
 import { migrateProfile, isUntouchedV2Default, chunkJson, PROFILE_SCHEMA } from "../packs/TierPVP_BP/scripts/migrate.js";
-import { TIERS, TIERS_V2_MIN, tierForElo } from "../packs/TierPVP_BP/scripts/tiers.js";
+import { TIERS, TIERS_V2_MIN, LEGACY_RANK_BY_LABEL, tierForElo } from "../packs/TierPVP_BP/scripts/tiers.js";
 import { isSlotSpam, pruneSlotChanges } from "../packs/TierPVP_BP/scripts/swapmath.js";
 import { elytraAllowedLeft, bucketTarget } from "../packs/TierPVP_BP/scripts/kitrules.js";
 import { elytraDurabilityLeft } from "../packs/TierPVP_BP/scripts/kitapply.js";
@@ -154,12 +154,12 @@ test("V2.1 tier ladder: LT5 = 900, ordered, no gaps or overlaps, nobody demoted 
   assert.equal(TIERS.at(-1).id, "LT5");
   assert.equal(TIERS.at(-1).min, 900);
   for (let i = 1; i < TIERS.length; i++) assert.ok(TIERS[i - 1].min > TIERS[i].min);
-  // Every Elo maps to exactly one tier, and never to a lower tier than in V2.
-  const rank = (id) => TIERS.findIndex((t) => t.id === id);
+  // Every Elo maps to exactly one tier, and never to a lower tier than in V2
+  // (compared by position: V2's labels are the pre-V2.8 ones).
   for (let elo = 0; elo <= 3000; elo += 5) {
     const t = tierForElo(elo);
     const v2 = Object.entries(TIERS_V2_MIN).filter(([, m]) => elo >= m).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Unranked";
-    if (v2 !== "Unranked") assert.ok(rank(t.id) <= rank(v2), `${elo}: ${t.id} is below V2's ${v2}`);
+    if (v2 !== "Unranked") assert.ok(t.rank >= LEGACY_RANK_BY_LABEL[v2], `${elo}: ${t.id} is below V2's ${v2}`);
   }
 });
 
