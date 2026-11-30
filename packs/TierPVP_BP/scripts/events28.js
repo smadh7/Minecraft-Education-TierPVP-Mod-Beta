@@ -708,9 +708,11 @@ export function makeV28Kinds(api) {
       const players = arenaPlayers(ev);
       for (const d of [...ev.data.active]) {
         // falling sparkle column + a glow on the ground
-        const h = ((t / 2) % 8) * 0.6;
-        particle("minecraft:villager_happy", { x: d.pos.x, y: d.pos.y + 5 - h, z: d.pos.z });
-        if (t % 6 === 0) particle("minecraft:totem_particle", { x: d.pos.x, y: d.pos.y + 0.4, z: d.pos.z });
+        // V2.8.1 (performance): the column sparkles every 4 ticks (was 2) -
+        // up to 20 uncaught drops x 10/s was ~270 particles/s on weak devices.
+        const h = ((t / 4) % 8) * 0.6;
+        if (t % 4 === 0) particle("minecraft:villager_happy", { x: d.pos.x, y: d.pos.y + 5 - h, z: d.pos.z });
+        if (t % 12 === 0) particle("minecraft:totem_particle", { x: d.pos.x, y: d.pos.y + 0.4, z: d.pos.z });
         const taker = players.find((p) => Math.hypot(p.location.x - d.pos.x, p.location.z - d.pos.z) <= c.pickupRadius && Math.abs(p.location.y - d.pos.y) <= 2.5);
         if (taker) {
           ev.data.active.splice(ev.data.active.indexOf(d), 1); // taken BEFORE paying: one drop is paid once

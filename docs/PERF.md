@@ -1,0 +1,78 @@
+# Performance notes (V2.9.0)
+
+**How this was measured.** The complete add-on (`main.js` and every module) runs in Node against a simulated engine (`tests/harness/engine.mjs` with entity simulation), driven by scripted players:
+
+- `node tools/profile.mjs <players> <seconds> mixed|ffa|lobby|event:<kind> [scriptsDir] [--sites]`: API call counts and script time per timer.
+- `node tools/soak.mjs <players> <minutes> <seed> [scriptsDir] [--events]`: chaos soak with invariant checks.
+
+V2.8.0 (`git archive v2.8.0`) and V2.9.0 were measured with the same harness, seeds and scenarios.
+
+**What this can and can't tell you:**
+- **API call counts are reliable.** Every scoreboard write, slot read, property write, entity query and spawn is counted exactly.
+- **Script milliseconds are only relative.** They come from Node with mock objects; real Bedrock API calls cost far more than the mocks. Small ms differences (±30 %) between runs are noise.
+- **Not measurable here:** rendering (particles on screen), block updates and lighting, network traffic to clients, chunk loading, and entity AI/physics. Those need an in-game check: watch the server TPS or the frame rate with 10+ players, before and after.
+
+## Biggest drains found (V2.8.0)
+
+Ranked by API traffic and script time at 20 players.
+
+| # | Where | What | Kind | Severity |
+|---|---|---|---|---|
+| 1 | `data.js` scoreboard sync + `lobby.js` health line | Every objective rewritten for every player every second, changed or not: **42.7 setScore/s** at 20 players | network + script | **High** (each write is a packet to every client) |
+| 2 | `lobby.js` 1 s loop: fight-item purge | 41 slot reads per lobby player **every second**: **2160 getItem per minute** for 1 player, 360/s at 20 | script | **High** |
+| 3 | `events28.js` ELO RAIN | **138.8 particles/s** while running | rendering + network | **Medium** (one event, admin-only) |
+| 4 | `lobby.js` refreshNpcs | `tpvp:action` written to every NPC on every refresh: **26 entity property writes per minute** with no change | script + save size | Medium |
+| 5 | `lobby.js` podiums + sidebar | Podium names and the sidebar rebuilt and resent when nothing changed | network | Medium |
+| 6 | `combat.js:444` (per tick) | Held-item and attribute-swap observation, 0.39 ms/run worst case at 20 players | script | Moderate; left alone (it drives combat logic, so changing it is risky) |
+| 7 | `softlock.js` watchdog (1 s), `companion.js:153` (2 ticks), `main.js:205` | Per-player scans | script | Low to moderate; left alone |
+
+## What changed (no gameplay change)
+
+1. **Scoreboard cache** (`setScoreCached` / `forgetScores`): a value is only sent when it differs from the last value sent. Rejoins and objective resets clear the cache.
+2. **Lobby health line** uses the same cache.
+3. **Podiums** are only rewritten when their name or skin changes.
+4. **Sidebar** is skipped when its content signature is unchanged.
+5. **ELO RAIN** uses half the particles per drop (the drops look the same, just less dense).
+6. **NPC action property** is only written when it differs.
+7. **Lobby fight-item purge** is throttled:
+   - every second for the first 15 s after arriving in the lobby or the AFK garden (when a late hand-back can happen);
+   - then every 4 s, staggered per player.
+   - The delayed checks at 3, 20 and 60 ticks after `sendToLobby` are unchanged.
+
+## Results (simulated engine, 60 s mixed play)
+
+| Metric | V2.8.0 | V2.9.0 |
+|---|---|---|
+| setScore, 1 player, 30 s | 64 | 7 |
+| setScore per second, 1 / 5 / 10 / 20 players | 2.1 / 10.7 / 21.3 / 42.7 | 0.2 / 1.2 / 2.3 / 4.7 |
+| purge getItem, 1 lobby player, per minute | 2160 | 540 |
+| getItem per second, 20 players (`--sites`) | 360 | 111 |
+| NPC setDynamicProperty per minute (idle) | 26 | 0 |
+| ELO RAIN particles per second | 138.8 | ~69 |
+| script ms/tick, 20 players `--sites` | 1.083 | 0.889 |
+| Lava bucket left in a lobby inventory: removed after (early / after 15 s / after a return) | 20 / 20 / 15 ticks | 20 / 60 / 20 ticks |
+
+The last row is the one trade-off: after 15 s in the lobby, a stray fight item can stay up to 3 s longer (it is still locked out of use by the lobby rules).
+
+**Ice Boat cost when nobody races:**
+- the 2-tick loop returns at once: 0.000 ms/run;
+- the 1 s loop is about 0.005 ms/run at 20 players;
+- no entity queries.
+
+While racing, each racer adds one position sample every 2 ticks and an action-bar update every 10 ticks. Stray boats are swept every 5 s only while someone races.
+
+## Soaks (0 script errors, 0 invariant violations)
+
+- 15 players × 10 min with all 17 events
+- 20 players × 12 min
+- 5 players × 8 min
+- the `npm test` soaks: 2 / 5 / 10 / 15 / 20 players
+
+The soaks include random Ice Boat joins and leaves, plus deaths, `/spawn`, disconnects and rejoins while racing.
+
+## Remaining concerns
+
+- `combat.js:444` runs every tick for every non-lobby player. It is the largest per-tick script cost; it was left unchanged on purpose before the show.
+- The softlock watchdog and the companion follow loop scale with player count. Both are cheap per player, but they are not throttled further.
+- Particle-heavy cosmetics (flashes, trails, events) are rendering cost that the harness can't measure.
+- The Ice Boat track build is a one-time background job: 8 sections, about 13,600 fills and 185,000 blocks. It runs after the normal world setup is idle; let it finish before players arrive (the admins get "The track is ready").

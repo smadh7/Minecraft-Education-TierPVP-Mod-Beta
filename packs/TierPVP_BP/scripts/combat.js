@@ -228,6 +228,11 @@ function beforeHurt(ev) {
     ev.cancel = true;
     return;
   }
+  // 2.9 Ice Boat Racing: nobody racing is ever hurt or hurts anybody.
+  if (vs.mode === "boat" || (attacker && session(attacker).mode === "boat")) {
+    ev.cancel = true;
+    return;
+  }
   // Lobby + AFK garden: nobody gets hurt (void handled separately).
   if (vs.mode === "lobby" || vs.mode === "afk") {
     ev.cancel = true;
@@ -445,7 +450,7 @@ system.runInterval(() => {
   const t = now();
   for (const p of world.getAllPlayers()) {
     const s = session(p);
-    if (s.mode !== "lobby") observeHeld(p, t);
+    if (s.mode !== "lobby" && s.mode !== "boat") observeHeld(p, t);
   }
 }, 1);
 
@@ -460,6 +465,7 @@ system.runInterval(() => {
     }
     if (s.mode === "clutch") continue; // clutch.js watches its own players (lanes are sealed)
     if (s.mode === "build") continue; // V2.8: roles.js keeps builders inside their construction zone
+    if (s.mode === "boat") continue; // 2.9: iceboat.js watches its racers (track, falls, boats)
     if (s.mode === "afk") {
       if (loc.y < AFK_ARENA.floorY - 4) teleport(p, AFK_ARENA.ffaSpawns[0].pos, AFK_ARENA.ffaSpawns[0].look);
       continue;

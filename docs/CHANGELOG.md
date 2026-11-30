@@ -1,5 +1,71 @@
 # Changelog
 
+## v2.9.0 "Stability & Ice Boat"
+
+A stability and performance update before a live show, plus one isolated attraction: **Ice Boat Racing**. There are no combat, kit, Elo or progression changes. **Every V2.8.0 feature and every stored player value is kept, with no data migration** (`dataVersion` is unchanged, so no new backup is needed). Upgrade notes: [MIGRATION.md](MIGRATION.md), section "V2.9.0". **This has not been tested in Minecraft Education yet.** The in-game checklist is at the end of this entry.
+
+(The request called this update "V2.8.0", but V2.8.0 was already published, so it ships as **2.9.0**. V2.8.0 and every older release are unchanged.)
+
+### Bug fixes
+- **Duels: `/spawn`, a forfeit or a softlock recovery during "preparing arena..." started a duel nobody could see.**
+  - *Root cause:* `startDuel` awaited the arena rebuild and then started the duel without checking whether the duel had ended in the meantime. Both players were teleported into an untracked duel and stayed stuck until the 60 s watchdog freed them.
+  - *Fix:* after the rebuild, the duel is only started if it is still `preparing` and both players are still in the lobby and linked to it. Otherwise the arena is released.
+  - *Proof:* the `duel-prep` scenario reproduces it on V2.8.0 and passes on 2.9.0.
+- **Practice from build mode (hardening):** build mode was only refused *after* a practice pit had been reserved, by the post-reserve "left the lobby" check. It is now refused up front, like FFA.
+- **Softlock repair "Spectator":** it restored Survival for every non-lobby mode. It now restores Adventure in the new Ice Boat mode, so nobody can break the track.
+
+### Audits (no new bug found; new tests added)
+- **Water Clutch:**
+  - Settlement is guarded once per match (`m.rewarded`, `pl.paid`, a cancel check).
+  - Ratings: a countdown leave is unrated, a leave after the drop is a miss, an admin or external exit is void, and a cancel pays nothing.
+  - Lane resets and liquid sweeps are scoped to the lane.
+  - The V2.8.0 vanishing-water fix (`confirmClutchWater`) holds, and the 1 s safety loop returns orphaned players.
+  - 5 new tests: a countdown disconnect is unrated; everyone leaving cancels the match; disconnect + /spawn + death for one faller = exactly one miss; an admin cancel mid-drop rates nobody; one trainee's reset never touches another's water.
+- **Tier order, offhand layouts, spawn protection, Cosmic, OG NETHERITE and softlocks:** the existing V2.8 test files were re-run and pass. The tier strings are consistent everywhere.
+
+### Performance (simulated engine; see [PERF.md](PERF.md))
+- Scoreboard values are only sent when they change: **42.7 → 4.7 writes/s** at 20 players.
+- The lobby health line uses the same cache. Podiums and the sidebar are only rewritten on change.
+- The lobby fight-item purge runs every second for 15 s after arriving, then every 4 s: **2160 → 540 slot reads per minute** per lobby player.
+- NPC action properties are only written on change: **26 → 0 writes per minute**.
+- ELO RAIN uses half the particles (**138.8 → ~69/s**).
+
+### Ice Boat Racing (new, isolated)
+- **Entrance:** a racer NPC (**ICE BOAT RACING**) next to the lobby spawn, opposite the GUIDE, with a record board above it. Also available as **`/iceboat`**.
+  - The menu explains the track and offers **RACE!**, **Spectate** and **Leaderboard**, plus your best times.
+- **Track:** a frozen circuit on a floating winter island at x −1500, far from every PvP build (the BUILD plot ends at x −501).
+  - Layout: an 8-wide packed-ice road, long straights, a hairpin and a chicane with red and white kerbs, wide sweepers, and a **blue-ice boost bridge** on pillars over a frozen lake.
+  - Scenery: a **tunnel** through a snowy mountain, an **underwater glass tube** through an aquarium, a start/finish arch, a **grandstand** for spectators, and spruce trees and ice spikes on the island 20 blocks below.
+  - Size: one lap is about 750 blocks.
+- **Racing:** a time trial on a shared track (any number of racers at once).
+  - Each racer gets their own boat on the grid, and the clock starts at the line. A run is 2 laps, and the gates must be passed in order, so shortcuts and infield cuts never count.
+  - The action bar shows the lap, the time, the checkpoint and your personal best.
+  - Personal bests (run and lap) and a top-10 leaderboard are stored in their own world property (`tpvp:iceboatpb`), **never in profiles, Elo, stats, tiers or quests**.
+- **Safety:**
+  - Ice Boat is a separate session mode, only reachable from the lobby, and FFA, duels, practice, Water Clutch, AFK, BUILD and layouts all refuse while you race. Events only use the FFA arenas.
+  - No damage either way while racing.
+  - The inventory holds only 3 locked race items (menu, back to checkpoint, leave); the lobby items come back on leaving.
+  - Nobody can board another racer's boat. A broken or lost boat, or a fall, gives you a new boat at the last checkpoint.
+  - Every exit removes the boat: the leave item, `/spawn`, an admin, a death, a disconnect, a softlock recovery or a track rebuild. A 1 s loop repairs a racer without a mode and a mode without a racer, and stray boats are swept.
+- **Build:** a one-time background build in 8 sections (about 13,600 fills) through the normal build queue, after the world setup is idle.
+  - Admin panel → **Ice Boat Racing**: rebuild the track, or send every racer home.
+  - `config.iceboat`: `enabled`, `autoBuild`, `center`, `trackVersion`, `laps`.
+
+### Tools and tests
+- `tools/profile.mjs` (API counts and time per timer), `tools/soak.mjs` (multi-player chaos soak with invariants; it now includes Ice Boat), and `tests/harness/scenarios.mjs`.
+- **512 automated tests, all passing:** 13 new Ice Boat tests (rules, track geometry, runtime simulation), the V2.9 scenario and soak tests, and the Water Clutch additions.
+
+### Needs in-game testing (Minecraft Education)
+- **Ice Boat:**
+  - the track build finishes (the admin message "The track is ready");
+  - the boat spawns and seats you (`rideable.addRider`, with the `/ride` fallback);
+  - steering on packed ice and blue ice, and the tunnel and tube headroom;
+  - the timing feels right, falls and dismounts respawn you, and the leave item, `/spawn` and a disconnect clean up;
+  - spectating from the grandstand.
+- **Duels:** a `/spawn` while "preparing arena..." leaves both players in the lobby.
+- **Lobby:** HUD values, podiums and the sidebar still update when values change; a fight item in the lobby is still removed.
+- **Performance:** the server TPS and frame rate with 10+ players, compared with V2.8.0.
+
 ## v2.8.0 "Vows, Carts & Chaos"
 
 Bug fixes from V2.7.1 play, a new tier ladder, roles, eight new events, three new maps, the CART PVP kit, new pets, flashes and lobby corners. **Every V2.7.1 feature and every stored player value is kept.** Upgrade notes: [MIGRATION.md](MIGRATION.md), section "V2.8.0". **None of this has been tested in Minecraft Education yet.** The in-game checklist is at the end of this entry.

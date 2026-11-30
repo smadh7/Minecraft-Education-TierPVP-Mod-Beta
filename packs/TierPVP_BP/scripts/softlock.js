@@ -32,6 +32,7 @@ import { inFlash } from "./flash.js";
 import { duelOf, endDuel } from "./duels.js";
 import { practiceLive, leavePractice } from "./practice.js";
 import { clutchLive, leaveClutch } from "./clutch.js";
+import { leaveIceBoat } from "./iceboat.js";
 import { arenaById } from "./arenas.js";
 import { sendToLobby } from "./lobby.js";
 
@@ -175,7 +176,7 @@ function repair(player, issue, by, t = now()) {
     case "SPECTATOR":
       if (by === "auto") return false; // never automatically
       try {
-        player.setGameMode(s.mode === "lobby" || s.mode === "afk" ? GameMode.Adventure : GameMode.Survival);
+        player.setGameMode(s.mode === "lobby" || s.mode === "afk" || s.mode === "boat" ? GameMode.Adventure : GameMode.Survival); // 2.9: never Survival on the ice track
       } catch {}
       logRecovery(player, issue.code, "Spectator - game mode restored", by);
       return true;
@@ -298,6 +299,7 @@ export function sendHomeNoElo(target, by) {
   if (duel && duel.state !== "ended") endDuel(duel, undefined, "admin recovery"); // no winner = no Elo for anyone
   if (s.mode === "practice") leavePractice(target.id, false);
   if (s.mode === "clutch" || clutchLive(target.id)) leaveClutch(target, "admin"); // admin exits are never rated
+  if (s.mode === "boat") leaveIceBoat(target); // 2.9: boat removed (never touches stats)
   s.duelId = undefined;
   if (isValid(target)) sendToLobby(target, true);
   msg(target, "§eAn admin brought you back to spawn. §7No Elo or stats changed.");

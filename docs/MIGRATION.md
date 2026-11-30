@@ -1,3 +1,35 @@
+# Upgrading to V2.9.0
+
+**Short version:** install `TierPVP-v2.9.0.mcaddon` over V2.8.0 or any older version. The pack UUIDs are the same; remove older packs if the world still lists them. Then open the same world. **Nothing is reset and nothing is migrated**: `dataVersion` stays at 28, and no profile field is added or changed. That is why no new backup is written; the `pre_v2_8` and older backups stay as they are. (From V2.7.1 or older, the V2.8.0 steps below still run once.)
+
+## What happens on the first start
+1. The usual setup runs. Nothing in the lobby, arenas, annex or maps is rebuilt.
+2. The **ICE BOAT RACING** NPC appears next to the lobby spawn. It is an entity only, so the lobby blocks don't change.
+3. Once the setup is idle, the **Ice Boat track** is built once in the background at x −1500, y 140, z 0:
+   - 8 sections through the normal build queue (one small ticking area at a time);
+   - the admins get "The track is ready";
+   - the world property `tpvp:iceboat` remembers it, so it is not built again unless `iceboat.trackVersion` is raised.
+   - If a section didn't load, use Admin → Ice Boat Racing → Rebuild.
+4. Ice Boat best times go to a new world property, `tpvp:iceboatpb`. It is separate from profiles, so a bad entry can never touch Elo or stats.
+
+## Settings (`config.js`)
+- `iceboat.enabled` (true): set to false to switch the attraction off: the NPC stays, but its menu says Ice Boat Racing is turned off, and nothing is built.
+- `iceboat.autoBuild` (true): set to false to build the track only from the admin panel, or on the first click.
+- `iceboat.center`, `iceboat.laps` (2), `iceboat.gridSlots` (8), `iceboat.trackVersion` (1).
+
+## Rolling back
+Install V2.8.0 again. The V2.9 world properties (`tpvp:iceboat`, `tpvp:iceboatpb`) are ignored by V2.8.0. The track stays far away at x −1500 and doesn't affect anything. Player data is identical in both versions.
+
+## In-game checklist
+- [ ] "The track is ready" appears. Fly to −1500 140 0 and look at the island.
+- [ ] NPC → RACE!: you sit in a boat on the grid, and the clock starts at the arch.
+- [ ] 2 laps: the times and personal best are saved; the leaderboard and the NPC board show the record.
+- [ ] Fall off or leave the boat: after ~1.5 s you get a new boat at the last checkpoint.
+- [ ] Red dye, `/spawn`, a disconnect and dying all return you to the lobby with your lobby items, and no boat is left behind.
+- [ ] Spectate from the grandstand.
+- [ ] A duel `/spawn` during "preparing arena..." leaves both players in the lobby.
+- [ ] The HUD, podiums and sidebar update; the server TPS with 10+ players.
+
 # Upgrading to V2.8.0
 
 **Short version:** install `TierPVP-v2.8.0.mcaddon` over V2.7.1 or any older version. The pack UUIDs are the same and the version is 2.8.0; remove older packs if the world still lists them. Install both packs and open the same world. **Nothing is reset.** Then type **`/datacheck`** as the admin: it should list the new `pre_v2_8` backup.

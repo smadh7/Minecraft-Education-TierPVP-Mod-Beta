@@ -50,6 +50,7 @@ import "./fx.js";
 import "./roles.js";
 import "./cartpvp.js"; // V2.8 Cart PvP cart cleanup
 import "./mapfog.js"; // V2.8 map fog (The End Dimension)
+import "./iceboat.js"; // 2.9 Ice Boat Racing (isolated attraction)
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 setFlashSendHome((p) => sendToLobby(p, true));

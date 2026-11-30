@@ -9,7 +9,7 @@ import { CONFIG } from "./config.js";
 import { dim, teleport, isValid, actionbar, kd } from "./util.js";
 import { session } from "./state.js";
 import { giveLobbyItems, purgeFightItems } from "./kitapply.js";
-import { profileOf, save, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ } from "./data.js";
+import { profileOf, save, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ, setScoreCached } from "./data.js";
 import { TIERS, tierOf, tierBadge } from "./tiers.js";
 import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
 import { LOBBY2_NPCS, LOBBY2_PODIUMS, podiumSkin } from "./lobbymap.js";
@@ -111,12 +111,11 @@ export function updateAllNameTags() {
 /** Show health under names (scoreboard BelowName slot). */
 export function updateHealthScores() {
   if (!CONFIG.healthBelowName) return;
-  const obj = world.scoreboard.getObjective(OBJ.hp);
-  if (!obj) return;
+  if (!world.scoreboard.getObjective(OBJ.hp)) return;
   for (const p of world.getAllPlayers()) {
     try {
       const hp = p.getComponent("minecraft:health");
-      if (hp) obj.setScore(p, Math.ceil(hp.currentValue));
+      if (hp) setScoreCached(OBJ.hp, p, Math.ceil(hp.currentValue)); // V2.8.1: only changed values are sent
     } catch {}
   }
 }
@@ -427,7 +426,7 @@ export function refreshNpcs() {
       }
     }
     try {
-      ent.setDynamicProperty("tpvp:action", npc.action);
+      if (ent.getDynamicProperty("tpvp:action") !== npc.action) ent.setDynamicProperty("tpvp:action", npc.action); // 2.8.1: write only on change
       if (ent.nameTag !== npc.name) ent.nameTag = npc.name;
       const l = ent.location;
       if ((l.x - loc.x) ** 2 + (l.y - loc.y) ** 2 + (l.z - loc.z) ** 2 > 0.5) ent.teleport(loc);
@@ -502,7 +501,7 @@ export function refreshPodiums() {
         ent.triggerEvent(`tpvp:variant_${skin}`);
         ent.setDynamicProperty("tpvp:skin", skin);
       }
-      ent.setDynamicProperty("tpvp:podium", p?.name ?? "");
+      if (ent.getDynamicProperty("tpvp:podium") !== (p?.name ?? "")) ent.setDynamicProperty("tpvp:podium", p?.name ?? ""); // V2.8.1: write only on change
       const name = podiumName(spot.rank, p);
       if (ent.nameTag !== name) ent.nameTag = name;
       const l = ent.location;
@@ -599,6 +598,11 @@ export function hudDecision({ enabled, mode, queued, cutscene, formsOpen, tick, 
   return "show";
 }
 
+/** 2.8.1: lobby inventory guard cadence (see the 1 s loop below). */
+const PURGE_FAST_TICKS = 20 * 15;
+const PURGE_EVERY = 4;
+let purgeRound = 0;
+
 // Fast loop: notices hotbar changes quickly (item-name popup) and pauses the HUD.
 system.runInterval(() => {
   if (!V2) return;
@@ -628,9 +632,21 @@ system.runInterval(() => {
   if (!V2) return;
   let anyone = false;
   const tick = system.currentTick;
+  purgeRound++;
+  let idx = 0;
   for (const pl of world.getAllPlayers()) {
     const s = session(pl);
-    if (s.mode === "lobby" || s.mode === "afk") purgeFightItems(pl);
+    if (s.mode === "lobby" || s.mode === "afk") {
+      // 2.8.1 perf: every second for the first 15 s after arriving (when a
+      // late item hand-back can happen), then every 4 s (staggered per
+      // player). Saves ~3/4 of the 41 slot reads per lobby player per second.
+      if (s.purgeMode !== s.mode) {
+        s.purgeMode = s.mode;
+        s.purgeSince = tick;
+      }
+      if (tick - (s.purgeSince ?? 0) < PURGE_FAST_TICKS || (purgeRound + idx) % PURGE_EVERY === 0) purgeFightItems(pl);
+    } else s.purgeMode = undefined;
+    idx++;
     if (s.mode !== "lobby") continue;
     anyone = true;
     const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit || !!s.wcQueued, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: false, shownTick: s.hudShownTick });

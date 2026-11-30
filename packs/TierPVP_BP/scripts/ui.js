@@ -32,6 +32,7 @@ import { questsOf, QUESTS } from "./questlogic.js";
 import { clutchMenu, trainMenu, clutchProfileLine } from "./clutch.js";
 import { parkourMenu, parkourTimesText } from "./annex.js";
 import { cosmeticsMenu } from "./v24ui.js";
+import { iceBoatMenu } from "./iceboat.js";
 
 export async function openLobbyMenu(player, action) {
   switch (action) {
@@ -69,6 +70,9 @@ export async function openLobbyMenu(player, action) {
     // V2.8
     case "vows":
       return vowsMenu(player);
+    // 2.9
+    case "iceboat":
+      return iceBoatMenu(player);
   }
 }
 

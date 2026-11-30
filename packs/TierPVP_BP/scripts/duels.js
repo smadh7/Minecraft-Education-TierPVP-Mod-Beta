@@ -238,12 +238,20 @@ export async function startDuel(a, b, kitId, mapId, source) {
   const arena = await reserveDuelArena(kit.rules.sumo ? "sumo" : mapId);
   const pa = playerById(a.id);
   const pb = playerById(b.id);
-  if (!arena || !pa || !pb || session(pa).mode !== "lobby" || session(pb).mode !== "lobby") {
+  // V2.8.1: the arena rebuild takes a few seconds. If, meanwhile, the match
+  // was called off (/spawn -> forfeit, an admin, the softlock recovery) or a
+  // player's duel link was cleared (sendToLobby), the match must NOT start:
+  // V2.8.0 still teleported both players into a duel nobody tracked any more
+  // - no result, and the survivor stuck in "duel" mode until the watchdog.
+  const stillOn = (p) => !!p && session(p).mode === "lobby" && session(p).duelId === duel.id;
+  if (!arena || duel.state !== "preparing" || !stillOn(pa) || !stillOn(pb)) {
     if (arena) releaseDuelArena(arena);
     duels.delete(duel.id);
+    const calledOff = duel.state !== "preparing";
     for (const p of [pa, pb]) {
       if (!p) continue;
-      session(p).duelId = undefined;
+      if (session(p).duelId === duel.id) session(p).duelId = undefined;
+      if (calledOff) continue; // endDuel already told them
       msg(p, arena ? "§cDuel cancelled (opponent unavailable)." : "§cAll duel arenas are busy, please try again in a moment.");
       if (!arena && source === "queue") joinQueue(p, kitId);
     }

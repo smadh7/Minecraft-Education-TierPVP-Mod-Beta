@@ -73,6 +73,8 @@ export const LOBBY2_HOLOS = {
   brainrot: { x: -36.5, y: 4.2, z: 30.5, lines: 4 },
   duo: { x: 38.0, y: 4.4, z: 30.5, lines: 4 },
   vows: { x: -31.5, y: 3.9, z: -35.5, lines: 2 },
+  // 2.9 Ice Boat Racing (an entity + hologram next to the spawn, no rebuild)
+  iceboat: { x: -4.5, y: 3.9, z: 11.5, lines: 2 },
 };
 
 /**
@@ -116,6 +118,8 @@ export const LOBBY2_NPCS = [
   { id: "guide", name: "§e§lGUIDE\n§r§7Help & settings", action: "help", x: 5.5, y: 1, z: 11.5, variant: 0, gear: { "slot.weapon.mainhand": "book" } },
   // V2.8: an entity only (no lobby rebuild) in the NW reading garden.
   { id: "vows", name: "§6§lKING OF VOWS\n§r§7Binding Vows", action: "vows", x: -31.5, y: 1, z: -35.5, variant: 3, gear: { "slot.armor.head": "golden_helmet", "slot.weapon.mainhand": "golden_sword", "slot.armor.chest": "golden_chestplate" } },
+  // 2.9: Ice Boat Racing - an entity only (no lobby rebuild), mirrors the GUIDE across the spawn.
+  { id: "iceboat", name: "§b§lICE BOAT RACING\n§r§7Click to race", action: "iceboat", x: -4.5, y: 1, z: 11.5, variant: 1, gear: { "slot.armor.head": "leather_helmet", "slot.weapon.mainhand": "oak_boat", "slot.armor.chest": "leather_chestplate" } },
 ];
 
 /** Where players appear (relative). Also used by tests. */

@@ -18,6 +18,10 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
 - **V2.5:** the **Annex**, a new park behind two gates in the lobby's south wall: **WATER CLUTCH** (one water bucket, one drop, its own rating: **+5** clean landing / **−20** miss), a never-rated **training tower** with 5 heights, **3 parkour routes** (Easy / Medium / Hard) with records, spectator **stands** and an elevated **Sky Deck**, a **cosmetic showcase**, a Hall of Fame and three secrets.
 - **V2.6 (polish):** Victory Flashes with real **limb animations** (strikes land on the victim's reaction, a finale per flash) and a cleaner camera hand-back; the **Animal kit** fully fixed (adoption, the cap, targeting, cleanup, own witch, refill eggs); **crystal and anchor kills** now credit the player who set them off; a full [kit audit](docs/KIT_AUDIT_V2.6.md).
+- **V2.9 ("Stability & Ice Boat"):**
+  - **Fixes:** a duel `/spawn` during "preparing arena..." no longer creates an untracked duel; practice refuses build mode up front. Water Clutch, offhand, spawn protection, tiers, Cosmic, OG NETHERITE and softlocks were audited, with new tests.
+  - **Performance:** about 9× fewer scoreboard writes, 4× fewer lobby inventory scans, no idle NPC property writes, half the ELO RAIN particles. See [docs/PERF.md](docs/PERF.md).
+  - **Ice Boat Racing:** an isolated time-trial track on a winter island (boost bridge, tunnel, underwater tube, grandstand), with personal bests and a leaderboard. It never touches Elo or stats. See [Ice Boat Racing](#ice-boat-racing-v29).
 - **V2.8 ("Vows, Carts & Chaos"):**
   - **Fixes:** Water Clutch water, offhand layouts, **5 s spawn protection everywhere** (no hits either way), softlocks (watchdog + admin `/unstuck`), the tier ladder order (+ GT2 / GT1), the NethOP balance, the Cosmic rework.
   - **BUILD / DEV roles** and the **OG NETHERITE** event.
@@ -100,6 +104,7 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/tiers` | The tier ladder and how far you are from the next tier |
 | `/c <message>` | Chat with your tier tag: `[HT3] Steve: gg` |
 | `/practice` | Practice against AI opponents (never changes Elo) |
+| `/iceboat` | **V2.9.** Ice Boat Racing menu: race, spectate, leaderboard (never changes Elo) |
 | `/playtime [player]` | Total time played (hours and minutes) |
 | `/afk` | Go to the protected AFK garden, or leave it. Not allowed in combat or while in a game |
 | `/hud` | Show / hide your stats bar (saved for you) |
@@ -421,6 +426,26 @@ Walk through either of the **two new gates** in the lobby's south wall (between 
 
 **Clutch Master** title: 25 rated clean landings.
 
+## Ice Boat Racing (V2.9)
+
+An attraction that is separate from PvP. Click the **ICE BOAT RACING** racer next to the lobby spawn, or type `/iceboat`.
+
+- **The track:** a frozen circuit (about 750 blocks per lap) on a floating winter island at x −1500, far from every arena. It has:
+  - a packed-ice road with walls the whole way round, long straights, a hairpin and a chicane with kerbs;
+  - a **blue-ice boost bridge** over a frozen lake;
+  - a **tunnel** through a snowy mountain and an **underwater glass tube** through an aquarium;
+  - a start/finish arch and a **grandstand**.
+- **Racing:** a time trial, with any number of players on the track at once.
+  - Each racer gets their own boat on the grid, and the clock starts at the line. A run is 2 laps.
+  - The checkpoints must be passed in order (shortcuts never count), and the action bar shows the lap, the time, the checkpoint and your best.
+- **Items:** compass = menu, feather = back to the last checkpoint, red dye = leave. A fall or a lost boat gives you a new boat at the last checkpoint.
+- **Times:** personal bests (run and lap) and a top-10 board, shown in the menu and on the NPC board. They are stored separately from profiles.
+- **Isolation:**
+  - no damage either way, no kits, no Elo, stats, quests or tiers;
+  - only reachable from the lobby, and every other game refuses while you race;
+  - every exit (leave, `/spawn`, death, disconnect, admin, softlock recovery) removes your boat and returns you to the lobby with your lobby items.
+- **Admins:** `/admin` → **Ice Boat Racing** (rebuild the track, send racers home). The track is built once in the background on the first start. `config.js` → `iceboat` (`enabled`, `autoBuild`, `laps`, …).
+
 ## Moving data between worlds (V2.3)
 
 *V2.4: exports also carry quests, titles, flashes, layouts and the Mace variant. V2.3 exports still import. For players who already exist, imported unlocks are merged and never overwrite local choices. Details in [`docs/MIGRATION.md`](docs/MIGRATION.md).*
@@ -544,6 +569,12 @@ The lobby and maps are protected from breaking.
   - **Transformed pets** are paired with the removed pet by time (5 ticks) and place (3 blocks). This relies on `entityRemove` firing for the transforming mob; if it doesn't, the new mob is swept as a stray like in V2.6.
   - **Killstreaks** are session memory: a server restart ends every live streak (the records on the profile are kept).
   - **Trails** sample positions every 8 ticks, so they are a dotted line, not a continuous one.
+- **V2.9 limits:**
+  - **Ice Boat** is a time trial: racers share the track but don't start together. There is no countdown race, and boats can bump each other.
+  - Boats are vanilla `minecraft:boat` entities. Seating uses the stable `rideable.addRider`, with `/ride` as a fallback. A player who leaves the boat gets a new one after 1.5 s.
+  - The track is flat (Bedrock boats can't climb blocks); the "elevated" feel comes from the island 20 blocks below.
+  - Lap timing samples positions every 2 ticks and interpolates the crossing moment.
+  - The performance numbers come from a simulated engine. API call counts are exact, but rendering, network and block-update costs can't be measured outside the game.
 - **V2.8 limits:**
   - **OG NETHERITE:** the inventory snapshots are kept in memory. They survive a death or a reconnect, but not a server restart during the event.
   - **Bow ×2.5:** an arrow is matched to the bow in the shooter's main hand.
@@ -555,6 +586,7 @@ The lobby and maps are protected from breaking.
   - **Event teams** use name-tag lines and coloured particles (no real scoreboard teams).
   - **RED LIGHT GREEN LIGHT** checks horizontal movement only.
   - **ELO RAIN** drops are particle markers, not items. Players in placement can't collect Elo.
+- **V2.9 is not tested in-game.** It is checked only in Node: typecheck, the validator, 512 automated tests on a simulated engine (including an Ice Boat runtime simulation and the duel-preparation repro), and soaks with 2–20 players that include all 17 events and Ice Boat. See the in-game checklist in [docs/MIGRATION.md](docs/MIGRATION.md).
 - **V2.8 is not tested in-game.** It is checked only in Node: typecheck, the validator and 485 automated tests on a simulated engine. These include all 17 events back to back with cleanup, logouts during events, every kit in every mode, and upgrades from real V2.3.0 / V2.6.0 / V2.7.0 worlds. See the in-game checklist in [docs/MIGRATION.md](docs/MIGRATION.md).
 - **V2.7.1 is not tested in-game** (single player or multiplayer). It is checked only in Node: typecheck, the validator and 371 automated tests, including 15 persistence tests that run the complete add-on in a simulated world that persists between sessions (upgrades from the real V2.3.0 / V2.6.0 / V2.7.0 code, reloads, two players, disconnects, failed reads / writes, damaged data, id changes, backup recovery). See [docs/MIGRATION.md](docs/MIGRATION.md) for the in-game checklist.
 - **V2.7 is not tested in-game.** It is checked only in Node: typecheck, the validator (including every trail / celebration particle and sound id) and 343 automated tests. See [docs/KITS_V2.7.md](docs/KITS_V2.7.md) for what still needs an in-game check.

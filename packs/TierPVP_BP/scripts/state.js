@@ -15,7 +15,7 @@
  * @property {number} [lastAttack]    tick of the last landed melee/ranged hit (optional Java charge reset)
  *
  * @typedef {object} Session
- * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"|"clutch"|"build"} mode  V2.5: "clutch" = on a Water Clutch tower (match or training); V2.8: "build" = BUILD role in a construction zone
+ * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"|"clutch"|"build"|"boat"} mode  V2.5: "clutch" = on a Water Clutch tower (match or training); V2.8: "build" = BUILD role in a construction zone; 2.9: "boat" = Ice Boat Racing (racing or spectating)
  * @property {string} [buildZone]    V2.8: construction zone the builder is in
  * @property {{x:number,y:number,z:number}} [buildSafe] V2.8: last position inside a zone
  * @property {string} [arenaId]
@@ -40,6 +40,8 @@
  * @property {number} [hudHoldUntil] V2.2: stats HUD paused until this tick (a notice / item name is showing)
  * @property {number} [hudSlot]      V2.2: hotbar slot seen by the HUD loop (item-name popup detection)
  * @property {number} [hudShownTick] V2.2: last tick the stats line was sent
+ * @property {string} [purgeMode]    2.8.1: mode seen by the lobby inventory guard (arrival detection)
+ * @property {number} [purgeSince]   2.8.1: tick the player arrived in the lobby / AFK garden
  * @property {number} [formsOpen]    V2.2: server forms currently open for this player
  * @property {string} [maceVariant]  V2.4: variant of the kit given last (perma | fireworks | noely); V2.4.1: Mace or Spear
  * @property {number[]} [lifeKillTicks] V2.4: ticks of the kills in this arena life (quests: chains / streaks)

@@ -94,6 +94,10 @@ export async function startPractice(player, opts) {
   if (s.mode === "ffa") return msg(player, "§cLeave FFA first (§e/spawn§c).");
   if (s.mode === "clutch") return msg(player, "§cFinish your Water Clutch drop first (§e/spawn§c).");
   if (s.mode === "afk") return msg(player, "§cLeave the AFK garden first (§e/afk§c).");
+  // 2.8.1 hardening: build mode was only refused after a pit had been reserved
+  // (the post-reserve "left the lobby" check); refuse it up front like FFA does.
+  if (s.mode === "build") return msg(player, "§cLeave build mode first (§e/spawn§c).");
+  if (s.mode === "boat") return msg(player, "§cLeave Ice Boat Racing first (§e/spawn§c).");
   if (s.queueKit) leaveQueue(player, true);
   const kitId = opts.kitId && getKit(opts.kitId) ? opts.kitId : type.kit;
   const existing = runs.get(player.id);

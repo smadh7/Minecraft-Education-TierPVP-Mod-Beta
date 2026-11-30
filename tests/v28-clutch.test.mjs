@@ -387,3 +387,105 @@ test("normal (non-clutch) buckets are untouched: the clutch hooks return null / 
   assert.equal(soon.length, before, "no follow-up scheduled for players outside Water Clutch");
   players = [];
 });
+
+// =============================================================================
+//  2.8.1 stability audit: disconnects, duplicate settlement, cancel, lane isolation
+// =============================================================================
+const ratingOr = (p) => profileOf(p).clutch?.rating ?? CC.startRating;
+
+test("2.8.1: disconnect during the COUNTDOWN = not rated; the others still drop and are rated once", () => {
+  const ps = ["cd1", "cd2", "cd3"].map((id) => fakePlayer(id));
+  players = [...ps];
+  for (const p of ps) C.joinClutchQueue(p);
+  for (let i = 0; i < 400 && !ps.every((p) => session(p).mode === "clutch"); i++) tick();
+  for (const p of ps) assert.equal(session(p).mode, "clutch");
+  assert.equal(ps[0].perms[MOVE], false, "still frozen = countdown");
+  const [gone, a, b] = ps;
+  players = players.filter((p) => p !== gone);
+  gone.isValid = false;
+  C.clutchPlayerGone(gone.id);
+  C.clutchPlayerGone(gone.id); // a second leave report changes nothing
+  for (let i = 0; i < 400 && a.perms[MOVE] !== true; i++) tick();
+  tick(4);
+  useBucketOnPad(a, laneOf(a), false);
+  landOnPad(a, laneOf(a));
+  landOnPad(b, laneOf(b));
+  tick(CC.confirmTicks + 2);
+  assert.equal(ratingOr(gone), CC.startRating, "left before the drop: not rated");
+  assert.equal(rating(a), CC.startRating + CC.successDelta);
+  assert.equal(rating(b), CC.startRating - CC.failDelta);
+  tick(40);
+  assert.equal(rating(a), CC.startRating + CC.successDelta, "never paid twice");
+  finish();
+});
+
+test("2.8.1: everybody disconnects during the countdown -> match cancelled, lanes reset, nothing rated", () => {
+  const ps = ["ce1", "ce2"].map((id) => fakePlayer(id));
+  players = [...ps];
+  for (const p of ps) C.joinClutchQueue(p);
+  for (let i = 0; i < 400 && !ps.every((p) => session(p).mode === "clutch"); i++) tick();
+  for (const p of ps) {
+    p.isValid = false;
+    C.clutchPlayerGone(p.id);
+  }
+  players = [];
+  tick(60);
+  assert.equal(C.activeClutchMatches(), 0);
+  assert.equal(C.clutchRunning(), false, "no unfinished match is left behind");
+  for (const p of ps) assert.equal(ratingOr(p), CC.startRating);
+});
+
+test("2.8.1: disconnect + /spawn + death reports for the same faller = exactly one miss", () => {
+  const [a, b] = startMatch(["dd1", "dd2"]);
+  C.leaveClutch(a, "spawn");
+  C.onClutchDeath(a);
+  C.clutchPlayerGone(a.id);
+  useBucketOnPad(b, laneOf(b), false);
+  landOnPad(b, laneOf(b));
+  tick(CC.confirmTicks + 2);
+  tick(40);
+  assert.equal(rating(a), CC.startRating - CC.failDelta, "one miss, not three");
+  assert.equal(rating(b), CC.startRating + CC.successDelta);
+  finish();
+});
+
+test("2.8.1: admin cancel mid-drop (after one result is already decided) rates nobody and cleans every lane", () => {
+  const [a, b] = startMatch(["ca1", "ca2"]);
+  const la = laneOf(a);
+  useBucketOnPad(a, la, false);
+  landOnPad(a, la);
+  tick(CC.confirmTicks + 2); // a is decided, b is still falling
+  C.cancelAllClutch("test");
+  tick(60);
+  for (const p of players) if (session(p).mode === "clutch") C.leaveClutch(p, "admin");
+  tick(5);
+  assert.equal(ratingOr(a), CC.startRating, "cancel = nothing paid, even decided results");
+  assert.equal(ratingOr(b), CC.startRating);
+  assert.equal([...blocks.values()].filter((id) => id === "minecraft:water").length, 0);
+  assert.equal(C.clutchRunning(), false);
+  players = [];
+  buddies = [];
+});
+
+test("2.8.1: one trainee's reset never touches another trainee's water", () => {
+  const t1 = fakePlayer("ti1");
+  const t2 = fakePlayer("ti2");
+  players = [t1, t2];
+  C.startTraining(t1, C.trainHeights()[0]);
+  C.startTraining(t2, C.trainHeights()[0]);
+  tick(CC.trainCountdownTicks + 4);
+  const l1 = laneOf(t1);
+  const l2 = laneOf(t2);
+  assert.notEqual(l1.id, l2.id);
+  useBucketOnPad(t1, l1, false);
+  tick(1);
+  assert.equal(blockAt(padCell(l1)), "minecraft:water");
+  C.startTraining(t2, C.trainHeights()[1]); // t2 restarts (lane reset)
+  C.leaveClutch(t2, "spawn"); // and leaves (lane reset again)
+  assert.equal(blockAt(padCell(l1)), "minecraft:water", "t1's water is still there");
+  landOnPad(t1, l1);
+  tick(CC.confirmTicks + 2);
+  assert.equal(profileOf(t1).clutch.train.s >= 1, true, "t1's clutch counted");
+  C.leaveClutch(t1, "spawn");
+  players = [];
+});

@@ -34,6 +34,7 @@ import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.j
 import { EVENT_KINDS, EVENT_NAMES, ADMIN_ONLY_EVENTS, clampPool } from "./eventlogic.js";
 import { softlockMenu, issuesOf } from "./softlock.js";
 import { rolesMenu } from "./roles.js";
+import { iceBoatAdminMenu, iceRacerCount, iceTrackReady, leaveIceBoat } from "./iceboat.js";
 
 const startedMs = Date.now();
 
@@ -77,7 +78,8 @@ export async function adminPanel(player) {
     .button("§0Edit Elo\n§8Any player, online or offline", "textures/items/emerald")
     .button(`§0Events ${onOff(st.eventsEnabled)}\n§8FFA minigame events: start / stop`, "textures/items/fireworks")
     .button(`§0Softlock check ${stuck ? `§4(${stuck})` : "§2(ok)"}\n§8Stuck players: diagnose + recover`, "textures/items/compass_item")
-    .button("§0Roles & construction\n§8DEV, BUILD, construction zones", "textures/items/diamond");
+    .button("§0Roles & construction\n§8DEV, BUILD, construction zones", "textures/items/diamond")
+    .button(`§0Ice Boat Racing ${iceTrackReady() ? "§2(ready)" : "§4(not built)"}\n§8${iceRacerCount()} racing · rebuild track, send racers home`, "textures/items/boat_oak");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -112,6 +114,12 @@ export async function adminPanel(player) {
     case 12: {
       // V2.8: DEV / BUILD roles + construction zones (ADMIN stays config-only).
       const r = await rolesMenu(player, () => guard(player));
+      if (r === "back") return adminPanel(player);
+      return;
+    }
+    case 13: {
+      // 2.9 Ice Boat Racing (isolated attraction)
+      const r = await iceBoatAdminMenu(player, () => guard(player));
       if (r === "back") return adminPanel(player);
       return;
     }
@@ -430,6 +438,7 @@ function sendPlayerHome(t) {
   if (s.mode === "duel" || s.duelId !== undefined) forfeit(t.id, "sent to lobby by an admin");
   else if (s.mode === "practice") leavePractice(t.id, true);
   else if (s.mode === "clutch") leaveClutch(t, "admin"); // V2.5: never rated
+  else if (s.mode === "boat") leaveIceBoat(t, "§eAn admin sent you back to the lobby."); // 2.9
   else sendToLobby(t);
 }
 

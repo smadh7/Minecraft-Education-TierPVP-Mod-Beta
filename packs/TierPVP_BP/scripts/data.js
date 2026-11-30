@@ -791,6 +791,7 @@ try {
   system.runInterval(() => flushProfiles(onlineIds()), 20 * (D().autosaveSeconds ?? 60));
   // Disconnect: write the leaving player's live profile once more.
   world.afterEvents.playerLeave.subscribe((ev) => {
+    forgetScores(ev.playerId);
     try {
       flushProfiles([ev.playerId]);
     } catch {}
@@ -944,9 +945,38 @@ export const OBJ = {
   top: `${CONFIG.ns}_top`,
 };
 
+// V2.8.1 (performance): a scoreboard write is a network update to every
+// client, so unchanged values are not re-sent. Every value is still
+// re-asserted at least every SCORE_REFRESH ticks (and right away after an
+// objective was (re)created or the player rejoined), so a reset scoreboard
+// heals by itself.
+const SCORE_REFRESH = 200;
+const scoreCache = new Map();
+/** Set a score only when it changed (or the refresh window passed). */
+export function setScoreCached(objId, player, value) {
+  const k = `${objId}|${player.id}`;
+  const t = system.currentTick;
+  const c = scoreCache.get(k);
+  if (c && c.v === value && t - c.t < SCORE_REFRESH) return false;
+  const obj = world.scoreboard.getObjective(objId);
+  if (!obj) return false;
+  obj.setScore(player, value);
+  scoreCache.set(k, { v: value, t });
+  return true;
+}
+export function forgetScores(playerId = undefined) {
+  if (playerId === undefined) return scoreCache.clear();
+  for (const k of [...scoreCache.keys()]) if (k.endsWith(`|${playerId}`)) scoreCache.delete(k);
+}
+
 export function ensureObjectives() {
   const sb = world.scoreboard;
-  const get = (id, display) => sb.getObjective(id) ?? sb.addObjective(id, display);
+  const get = (id, display) => {
+    const o = sb.getObjective(id);
+    if (o) return o;
+    forgetScores(); // a fresh objective has no scores: re-send everything
+    return sb.addObjective(id, display);
+  };
   get(OBJ.tier, "Tier");
   get(OBJ.elo, "Elo");
   const hp = get(OBJ.hp, "§cHP");
@@ -967,17 +997,29 @@ export function ensureObjectives() {
 export function syncScores(player) {
   try {
     const p = profileOf(player);
-    world.scoreboard.getObjective(OBJ.tier)?.setScore(player, tierOf(p).rank);
-    world.scoreboard.getObjective(OBJ.elo)?.setScore(player, p.elo);
+    setScoreCached(OBJ.tier, player, tierOf(p).rank);
+    setScoreCached(OBJ.elo, player, p.elo);
   } catch {}
 }
 
+let sidebarSig = "";
 export function refreshSidebar() {
   if (!CONFIG.sidebarLeaderboard) return;
   const obj = world.scoreboard.getObjective(OBJ.top);
   if (!obj) return;
   try {
-    for (const part of obj.getParticipants()) obj.removeParticipant(part);
-    topByElo(10).forEach((p, i) => obj.setScore(`§e${i + 1}. ${tierBadge(tierOf(p))} §f${p.name}`, p.elo));
-  } catch {}
+    /** @type {[string, number][]} */
+    const rows = topByElo(10).map((p, i) => [`§e${i + 1}. ${tierBadge(tierOf(p))} §f${p.name}`, p.elo]);
+    // V2.8.1 (performance): the board was wiped and rebuilt on every kill
+    // (throttled to 0.5 s) - 10+ scoreboard packets to every client and a
+    // visible flicker. Same rows + same participant count = nothing to send.
+    const sig = JSON.stringify(rows);
+    const parts = obj.getParticipants();
+    if (sig === sidebarSig && parts.length === rows.length) return;
+    for (const part of parts) obj.removeParticipant(part);
+    rows.forEach(([line, elo]) => obj.setScore(line, elo));
+    sidebarSig = sig;
+  } catch {
+    sidebarSig = "";
+  }
 }

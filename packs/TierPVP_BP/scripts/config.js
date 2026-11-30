@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.8.0";
+export const ADDON_VERSION = "2.9.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -669,6 +669,22 @@ export const CONFIG = {
    */
   softlock: {
     watchdog: true,
+  },
+
+  /**
+   * 2.9 Ice Boat Racing: an isolated attraction (session mode "boat") on a
+   * floating winter island far from every PvP build. Time trials on a shared
+   * track; best times live in their own world property (never in profiles,
+   * Elo, stats or tiers). The track is built once in the background (after
+   * the normal world setup is idle); bump trackVersion to rebuild it.
+   */
+  iceboat: {
+    enabled: true,
+    autoBuild: true,
+    center: { x: -1500, y: 140, z: 0 },
+    trackVersion: 1,
+    laps: 2,
+    gridSlots: 8,
   },
 
   /** Global leaderboard size. */

@@ -34,6 +34,7 @@ import { finishInventoryEdit } from "./layout.js";
 import { dataCheck } from "./datadiag.js";
 import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
 import { buildPanel, devCommand, exitBuild } from "./roles.js";
+import { leaveIceBoat, iceBoatMenu } from "./iceboat.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -138,6 +139,10 @@ export function registerCommands(reg) {
       exitBuild(player);
       return;
     }
+    if (s.mode === "boat") {
+      leaveIceBoat(player, "§7Left Ice Boat Racing.");
+      return;
+    }
     leaveQueue(player, true);
     leaveClutchQueue(player, true);
     sendToLobby(player);
@@ -206,6 +211,7 @@ export function registerCommands(reg) {
   );
 
   reg.registerCommand(def("practice", "Practice against AI opponents (never changes Elo)."), playerCmd((player) => practiceMenu(player)));
+  reg.registerCommand(def("iceboat", "Ice Boat Racing: race the frozen track (never changes Elo)."), playerCmd((player) => iceBoatMenu(player)));
 
   // ---- V2.5: Water Clutch + lobby parkour ------------------------------------
   reg.registerEnum("tpvp:wcaction", ["join", "leave", "train"]);

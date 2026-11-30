@@ -262,7 +262,9 @@ test("every exit path schedules the cleanup (death respawn, /spawn, join after r
   const send = lobby.slice(lobby.indexOf("export function sendToLobby"), lobby.indexOf("export function sendToLobby") + 1400);
   assert.match(send, /giveLobbyItems\(player\)/);
   assert.match(send, /purgeFightItems\(player, true\)/, "delayed re-check after arriving");
-  assert.match(lobby, /mode === "lobby" \|\| s\.mode === "afk"\) purgeFightItems\(pl\)/, "periodic sweep");
+  // 2.8.1: the periodic sweep is throttled (every second for 15 s after arriving, then every 4 s; see tests/v281 lobby-purge)
+  assert.match(lobby, /s\.mode === "lobby" \|\| s\.mode === "afk"/, "periodic sweep");
+  assert.match(lobby, /PURGE_FAST_TICKS \|\| \(purgeRound \+ idx\) % PURGE_EVERY === 0\) purgeFightItems\(pl\)/, "periodic sweep (throttled)");
   const join = main.slice(main.indexOf("function onJoin"), main.indexOf("function onJoin") + 1500);
   assert.match(join, /giveLobbyItems\(player\)/, "join while the lobby is (re)building still cleans the inventory");
 });
