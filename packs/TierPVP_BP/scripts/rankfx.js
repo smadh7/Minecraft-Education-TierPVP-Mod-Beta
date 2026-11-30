@@ -9,7 +9,8 @@
 //    dropping and climbing back). Played as a short camera shot, but only
 //    once the player is back in the lobby — never mid-fight.
 // =============================================================================
-import { system, EasingType, InputPermissionCategory } from "@minecraft/server";
+import { system, EasingType } from "@minecraft/server";
+import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 import { CONFIG } from "./config.js";
 import { TIERS, tierForElo, isRanked } from "./tiers.js";
 import { actionbar, dim, isValid, sound, title, playerById, broadcast } from "./util.js";
@@ -116,16 +117,12 @@ export function titleCutscene(player, tier) {
     inScene.delete(id);
     const p = playerById(id);
     if (!p) return;
-    try {
-      p.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
-    } catch {}
+    releaseInput(p, OWNERS.rankfx);
     try {
       p.camera.clear();
     } catch {}
   };
-  try {
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, false);
-  } catch {}
+  holdInput(player, OWNERS.rankfx, { camera: useCamera, ticks: total + 60, reason: "title cutscene" });
   if (useCamera) {
     try {
       player.camera.fade({ fadeColor: { red: 0, green: 0, blue: 0 }, fadeTime: { fadeInTime: 0.25, holdTime: 0.15, fadeOutTime: 0.6 } });

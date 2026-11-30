@@ -3,7 +3,8 @@
 //  (random opponent, Elo-based matchmaking). Both players are teleported to a
 //  private copy of a map, frozen for a countdown, and the winner gets 1.2x Elo.
 // =============================================================================
-import { system, InputPermissionCategory } from "@minecraft/server";
+import { system } from "@minecraft/server";
+import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { getKit, ALL_KITS } from "./kits.js";
@@ -200,10 +201,11 @@ export function matchmakingTick() {
 // ---------------------------------------------------------------------------
 //  Match lifecycle
 // ---------------------------------------------------------------------------
+// V2.8: an owned input hold (inputlock.js) with a hard expiry - another
+// system's unfreeze can't release it, a missed release can't keep it.
 function freeze(player, frozen) {
-  try {
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, !frozen);
-  } catch {}
+  if (frozen) holdInput(player, OWNERS.duel, { ticks: Math.max(D.countdownSeconds * 20, D.sumoRoundDelayTicks) + 200, reason: "duel countdown / Sumo round pause" });
+  else releaseInput(player, OWNERS.duel);
 }
 
 export async function startDuel(a, b, kitId, mapId, source) {

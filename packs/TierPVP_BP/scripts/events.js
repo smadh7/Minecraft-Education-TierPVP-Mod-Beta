@@ -17,7 +17,7 @@
 //   * rewards are paid once per event (`rewarded` flags), event kills use the
 //     normal anti-farm rules on top of the event multiplier.
 // =============================================================================
-import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, InputPermissionCategory, ItemLockMode, BlockVolume, StructureSaveMode, EasingType, MolangVariableMap } from "@minecraft/server";
+import { world, system, Player, ItemStack, EquipmentSlot, EntityDamageCause, ItemLockMode, BlockVolume, StructureSaveMode, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { FFA_ARENAS, arenaById, innerBounds } from "./arenas.js";
@@ -32,6 +32,8 @@ import { onArenaExit } from "./hooks.js";
 import { setKillRule, setTagLine, setEventProtection, setLiquidHold, setEffectOwner } from "./eventhooks.js";
 import { liveTrapperCells } from "./kitrules.js";
 import * as L from "./eventlogic.js";
+import { protectSession } from "./spawnprot.js";
+import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 
 const E = CONFIG.events;
 const STATE_KEY = `${CONFIG.ns}:event`;
@@ -353,6 +355,13 @@ function loop() {
   const t = now();
   if (pendingCleanup && t % 100 < 2) tryPendingCleanup();
   if (cur) {
+    // V2.8 softlock guard: no event can run (and hold its players) forever,
+    // whatever its own end time says.
+    if (t - cur.start > ticksOf(E.maxEventSeconds ?? 600)) {
+      console.warn(`[TierPvP] softlock recovery (auto): event ${cur.kind} ran over ${E.maxEventSeconds ?? 600}s - ended`);
+      endEvent("watchdog");
+      return;
+    }
     try {
       KINDS[cur.kind].tick?.(cur, t);
     } catch (e) {
@@ -717,7 +726,10 @@ function restoreBunker(info) {
       if ((head && !PASSABLE.test(head.typeId)) || (feet && !PASSABLE.test(feet.typeId))) {
         const a = arenaById(session(p).arenaId ?? "");
         const sp = a?.ffaSpawns?.[0];
-        if (sp) teleport(p, sp.pos, sp.look);
+        if (sp) {
+          teleport(p, sp.pos, sp.look);
+          protectSession(session(p), now()); // V2.8: a re-spawn = spawn protection
+        }
       }
     } catch {}
   }
@@ -1197,16 +1209,13 @@ const COSMIC_EFFECTS = ["resistance", "speed", "slow_falling"];
 /** projectile id -> kind */
 const projectiles = new Map();
 
+// V2.8: an owned input hold (inputlock.js, hard expiry) instead of a raw flag.
 function freeze(p) {
-  try {
-    p.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, false);
-  } catch {}
+  holdInput(p, OWNERS.cosmic, { camera: true, ticks: E.cosmic.cutsceneTicks + 200, reason: "Cosmic cutscene" });
 }
 
 function unfreeze(p) {
-  try {
-    p.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
-  } catch {}
+  releaseInput(p, OWNERS.cosmic);
   try {
     p.camera.clear();
   } catch {}

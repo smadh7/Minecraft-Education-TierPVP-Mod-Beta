@@ -5,7 +5,7 @@
 //    @minecraft/server 2.6.0, @minecraft/server-ui 2.0.0
 //  No Beta APIs / experiments, no graphics.pbr.
 // =============================================================================
-import { world, system, InputPermissionCategory } from "@minecraft/server";
+import { world, system } from "@minecraft/server";
 import { giveLobbyItems, purgeFightItems } from "./kitapply.js";
 import { registerCommands } from "./commands.js";
 import { initArenaState, isLobbyBuilt, inLobby } from "./arenas.js";
@@ -20,6 +20,8 @@ import { setLobbyCounters, refreshNpcs, refreshLiveHolograms } from "./lobby.js"
 import { leavePractice, activePracticeCount, respawnInPractice } from "./practice.js";
 import { handleLogout } from "./logout.js";
 import { cancelCutscene } from "./rankfx.js";
+import { joinInputCleanup, forgetInput } from "./inputlock.js";
+import { logRecovery } from "./softlock.js";
 import "./playtime.js";
 import { fireArenaExit } from "./hooks.js";
 import { restoreSavedJournal } from "./kitrules.js";
@@ -85,13 +87,10 @@ function onJoin(player, reload = false) {
   s.queueKit = undefined;
   const p = profileOf(player);
   if (p.settings?.animal) s.animal = p.settings.animal;
-  try {
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, true);
-  } catch {}
-  try {
-    // V2.5: Water Clutch freezes Jump too (a disconnect mid-countdown).
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Jump, true);
-  } catch {}
+  // V2.8: releases a freeze WE left behind (restart / disconnect mid-countdown
+  // or cutscene) - never a freeze a teacher / another add-on set on purpose.
+  const lock = joinInputCleanup(player);
+  if (lock === "released") logRecovery(player, "join-input", "input given back after a restart / disconnect while frozen");
   flashJoinCleanup(player); // V2.4: camera / movement after a disconnect or restart mid-flash
   if (isLobbyBuilt() || inLobby(player.location)) sendToLobby(player, true);
   else {
@@ -162,6 +161,7 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
 world.afterEvents.playerLeave.subscribe((ev) => {
   const s = session(ev.playerId);
   cancelCutscene(ev.playerId);
+  forgetInput(ev.playerId); // V2.8: their holds end with them (the join cleanup fixes the engine flags)
   let logged = false;
   try {
     logged = handleLogout(ev.playerId, ev.playerName, s); // in combat -> combat-log defeat (+loot)

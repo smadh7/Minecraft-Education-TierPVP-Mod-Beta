@@ -164,6 +164,11 @@ function placePlayer(player, run) {
 }
 
 /** Stop practising and return the player to spawn (if online). */
+/** V2.8 softlock watchdog: does this player have a practice run? */
+export function practiceLive(playerId) {
+  return runs.has(playerId);
+}
+
 export function leavePractice(playerId, toLobby = true) {
   const run = runs.get(playerId);
   if (!run) return;

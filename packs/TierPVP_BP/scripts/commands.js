@@ -32,6 +32,7 @@ import { startQuestFor, cancelQuestFor, progressText, questListText } from "./qu
 import { questMenu, layoutsMenu, toggleQuestHud } from "./v24ui.js";
 import { finishInventoryEdit } from "./layout.js";
 import { dataCheck } from "./datadiag.js";
+import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -319,6 +320,19 @@ export function registerCommands(reg) {
   reg.registerCommand(
     def("datacheck", "[Admin] Check the TierPvP save data: storage, backups, saves, a player's profile. Changes nothing.", { opt: [P("player", CustomCommandParamType.String)] }),
     playerCmd((player, name) => dataCheck(player, name))
+  );
+
+  // V2.8: softlock diagnostics + per-player recovery (admin only; never changes Elo / progress).
+  reg.registerCommand(
+    def("unstuck", "[Admin] Softlock check: diagnose and recover a stuck player (input, camera, game mode, session). Never changes Elo.", { opt: [P("player", CustomCommandParamType.String)] }),
+    playerCmd(async (player, name) => {
+      if (!canAdmin(player)) return msg(player, "§cOnly the admin can use the softlock recovery.");
+      const q = typeof name === "string" ? name.trim().toLowerCase() : "";
+      const t = q ? world.getAllPlayers().find((p) => p.name.toLowerCase() === q) ?? world.getAllPlayers().find((p) => p.name.toLowerCase().startsWith(q)) : undefined;
+      if (q && !t) return msg(player, `§cNo online player matches '${name}'.`);
+      if (t) await playerRecoveryMenu(player, t.id, () => canAdmin(player));
+      else await softlockMenu(player, () => canAdmin(player));
+    })
   );
 
   reg.registerCommand(

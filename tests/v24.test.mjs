@@ -502,9 +502,25 @@ test("restart mid-flash (simulated): journalled button removed, stand-ins swept,
   assert.equal(cells.get("11,141,10"), "minecraft:stone", "anything else in a journalled cell is left alone");
   assert.equal(store.has("tpvp:flashtmp"), false, "journal cleared");
   assert.deepEqual(removed, ["st1"], "orphan stand-in removed");
-  assert.deepEqual(stuck.calls.lock, [true], "movement given back");
+  // V2.8: the sweep no longer flips input flags blindly (that also undid a
+  // teacher's freeze); the record-based join cleanup frees the players WE
+  // froze before the restart (inputlock.js).
+  assert.deepEqual(stuck.calls.lock, [], "the sweep itself leaves input flags alone");
   assert.equal(stuck.calls.clear, 1, "camera reset");
   assert.equal(session(stuck).flashUntil, undefined);
+  const IL = await import("../packs/TierPVP_BP/scripts/inputlock.js");
+  IL._resetInputLocksForTest();
+  store.set("tpvp:ilock", JSON.stringify(["stuck1"])); // frozen by the flash before the restart
+  world.getDynamicProperty = (k) => store.get(k);
+  world.setDynamicProperty = (k, v) => (v === undefined ? store.delete(k) : store.set(k, v));
+  try {
+    assert.equal(IL.joinInputCleanup(stuck), "released");
+  } finally {
+    Object.assign(world, { getDynamicProperty: orig.get, setDynamicProperty: orig.set });
+    IL._resetInputLocksForTest();
+  }
+  assert.deepEqual(stuck.calls.lock, [true, true], "movement + jump given back on (re)join");
+  assert.equal(JSON.parse(store.get("tpvp:ilock")).length, 0, "record cleared");
 });
 
 test("achievement titles: granted from existing stats, once", () => {

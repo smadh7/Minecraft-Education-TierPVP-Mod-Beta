@@ -25,7 +25,8 @@
 //  success is judged from the player's state (isInWater / isOnGround / fall
 //  damage), which is what decides it in vanilla too.
 // =============================================================================
-import { world, system, GameMode, ItemStack, ItemLockMode, InputPermissionCategory, BlockVolume, BlockPermutation, EntityDamageCause } from "@minecraft/server";
+import { world, system, GameMode, ItemStack, ItemLockMode, BlockVolume, BlockPermutation, EntityDamageCause } from "@minecraft/server";
+import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 import { ActionFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
@@ -162,13 +163,10 @@ function inLane(lane, loc, tol = 0.6) {
 // -----------------------------------------------------------------------------
 //  Player prep / restore
 // -----------------------------------------------------------------------------
+// V2.8: an owned input hold (Movement + Jump, hard expiry) - see inputlock.js.
 function freeze(player, frozen) {
-  try {
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, !frozen);
-  } catch {}
-  try {
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Jump, !frozen);
-  } catch {}
+  if (frozen) holdInput(player, OWNERS.clutch, { jump: true, ticks: Math.max(cfg().countdownSeconds * 20, cfg().trainCountdownTicks ?? 0) + 200, reason: "Water Clutch countdown" });
+  else releaseInput(player, OWNERS.clutch);
 }
 
 /**
@@ -960,6 +958,11 @@ export function cancelAllClutch(why) {
     dropFromQueue(e.id);
     if (p) msg(p, `§7The Water Clutch queue was cleared (${why}).`);
   }
+}
+
+/** V2.8 softlock watchdog: is this player on a tower (match or training)? */
+export function clutchLive(playerId) {
+  return drops.has(playerId);
 }
 
 export function clutchRunning() {

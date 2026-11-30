@@ -41,7 +41,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {string} [mace]        V2.4: Mace variant (perma | fireworks | noely), written when picked
  * @property {{title:string, flash:string, titles:string[], flashes:string[]}} [cos]  V2.4 cosmetics (equipped + unlocked)
  * @property {{active:string, prog:Record<string, Record<string, number>>, done:string[], claimed:string[], started:Record<string, number>}} [quests]  V2.4 quests
- * @property {Record<string, Record<string, number>>} [layouts]  V2.4 kit layouts (default slot -> chosen slot)
+ * @property {Record<string, Record<string, number>>} [layouts]  V2.4 kit layouts (default slot -> chosen slot; V2.8: slot 36 = offhand)
  * @property {{buttons:string[], eggs?:string[]}} [secret]  V2.4 secret quest progress (V2.5: + annex secrets `eggs`)
  * @property {number} [dataVersion]  additive data version (V2.4 = 24, V2.4.1 = 25, V2.5 = 26, V2.6 = 27, V2.7 = 28)
  * @property {import("./clutchlogic.js").ClutchStats} [clutch]  V2.5 Water Clutch (separate rating; written on first use)

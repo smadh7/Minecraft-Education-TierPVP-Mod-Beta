@@ -292,6 +292,8 @@ export const CONFIG = {
   //  Timed minigame events (V2.3) - FFA arenas only, never in duels/practice
   // ---------------------------------------------------------------------------
   events: {
+    /** V2.8 softlock guard: hard cap for any event (seconds), whatever it extends itself to. */
+    maxEventSeconds: 600,
     /** Default for the admin toggle (Admin panel > Events). */
     enabled: true,
     /** Random gap between events (one at a time). */
@@ -560,6 +562,16 @@ export const CONFIG = {
     trainAfkLimit: 5,
     /** Water Clutch Champion title: rated successful clutches needed. */
     titleSuccesses: 25,
+  },
+
+  /**
+   * V2.8 softlock watchdog (softlock.js): once a second every online player
+   * is checked for stuck states (input frozen with no owner, a freeze past
+   * its hard expiry, a game mode / session state with nothing behind it...).
+   * Repairs are per player, logged, and never change Elo / stats / progress.
+   */
+  softlock: {
+    watchdog: true,
   },
 
   /** Global leaderboard size. */

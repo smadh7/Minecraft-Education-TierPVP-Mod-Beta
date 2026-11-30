@@ -32,6 +32,7 @@ import { sendToLobby, updateNameTag, requestLeaderboardRefresh, refreshLeaderboa
 import { exportMenu, importMenu } from "./transferui.js";
 import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.js";
 import { EVENT_KINDS, EVENT_NAMES } from "./eventlogic.js";
+import { softlockMenu, issuesOf } from "./softlock.js";
 
 const startedMs = Date.now();
 
@@ -59,6 +60,7 @@ export async function adminPanel(player) {
   if (!guard(player)) return;
   const st = settings();
   const online = world.getAllPlayers().length;
+  const stuck = stuckCount();
   const form = new ActionFormData()
     .title(`§l${adminBadge(0)} §r§lPanel`)
     .body(`§7Welcome, ${profileBadge(profileOf(player), tierOf(profileOf(player)))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
@@ -72,7 +74,8 @@ export async function adminPanel(player) {
     .button(`§0Build mode: ${player.hasTag("tpvp_admin") ? "§2ON" : "§4OFF"}\n§8Bypass spawn protection`, "textures/items/brick")
     .button("§0Data & barriers\n§8Backups, restore, verify arena walls", "textures/items/book_writable")
     .button("§0Edit Elo\n§8Any player, online or offline", "textures/items/emerald")
-    .button(`§0Events ${onOff(st.eventsEnabled)}\n§8FFA minigame events: start / stop`, "textures/items/fireworks");
+    .button(`§0Events ${onOff(st.eventsEnabled)}\n§8FFA minigame events: start / stop`, "textures/items/fireworks")
+    .button(`§0Softlock check ${stuck ? `§4(${stuck})` : "§2(ok)"}\n§8Stuck players: diagnose + recover`, "textures/items/compass_item");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -98,7 +101,24 @@ export async function adminPanel(player) {
       return eloSearch(player);
     case 10:
       return eventsMenu(player);
+    case 11: {
+      // V2.8: per-player diagnostics + recovery (never touches Elo / progress).
+      const r = await softlockMenu(player, () => guard(player));
+      if (r === "back") return adminPanel(player);
+      return;
+    }
   }
+}
+
+/** V2.8: online players with a detected softlock problem. */
+function stuckCount() {
+  let n = 0;
+  for (const p of world.getAllPlayers()) {
+    try {
+      if (issuesOf(p).length) n++;
+    } catch {}
+  }
+  return n;
 }
 
 function back(player) {

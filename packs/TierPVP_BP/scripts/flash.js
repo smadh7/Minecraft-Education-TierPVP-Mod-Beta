@@ -33,12 +33,13 @@
 //  finish, death, disconnect, a hard timeout (maxTicks) and after a
 //  restart (startup sweep + join cleanup).
 // =============================================================================
-import { world, system, InputPermissionCategory, InputButton, ButtonState, BlockPermutation, EasingType, MolangVariableMap } from "@minecraft/server";
+import { world, system, InputButton, ButtonState, BlockPermutation, EasingType, MolangVariableMap } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { profileOf } from "./data.js";
 import { onV24, setFlashBusy, setVictimHold } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
+import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 import { dim, now, msg, sound, playerById, isValid, teleport, flashPromptTitle, clearFlashPrompt } from "./util.js";
 import { equippedFlash, FLASHES } from "./cosmetics.js";
 import { inCutscene } from "./rankfx.js";
@@ -242,10 +243,11 @@ export function previewFlash(player, flashId) {
 // -----------------------------------------------------------------------------
 //  Playback
 // -----------------------------------------------------------------------------
+// V2.8: an owned input hold (inputlock.js): ending a flash never releases a
+// duel / clutch / cutscene freeze, and a missed restore expires by itself.
 function lock(player, on) {
-  try {
-    player.inputPermissions.setPermissionCategory(InputPermissionCategory.Movement, !on);
-  } catch {}
+  if (on) holdInput(player, OWNERS.flash, { camera: true, ticks: F.windowTicks + F.maxTicks + 200, reason: "Victory Flash" });
+  else releaseInput(player, OWNERS.flash);
 }
 
 function start(o) {

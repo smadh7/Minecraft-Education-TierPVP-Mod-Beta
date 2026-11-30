@@ -363,11 +363,15 @@ test("training: selectable height, quick reset, feedback, repeatable, NEVER chan
 });
 const WCattempts = (c) => (c.wins ?? 0) + (c.losses ?? 0);
 
-test("safety net: Water Clutch mode without a drop, or a dropper teleported out of the park, is returned", () => {
+test("safety net: Water Clutch mode without a drop, or a dropper teleported out of the park, is returned", async () => {
   const s = fakePlayer("ss");
   players = [s];
   session(s).mode = "clutch"; // e.g. left over after a script error
-  s.perms[MOVE] = false;
+  // V2.8: frozen by Water Clutch's own (owned) hold - a freeze somebody else
+  // set (no hold of ours) is deliberately left alone (inputlock.js).
+  const IL = await import("../packs/TierPVP_BP/scripts/inputlock.js");
+  IL.holdInput(s, IL.OWNERS.clutch, { jump: true, reason: "test leftover" });
+  assert.equal(s.perms[MOVE], false);
   second();
   assert.equal(drop(s), "lobby");
   assert.equal(s.perms[MOVE], true);
