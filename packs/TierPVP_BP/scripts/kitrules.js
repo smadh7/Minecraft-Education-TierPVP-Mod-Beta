@@ -22,8 +22,8 @@
 // =============================================================================
 import { world, system, Player, BlockPermutation, BlockVolume, EquipmentSlot, GameMode, EntityDamageCause, EntityInitializationCause } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { session } from "./state.js";
-import { getKit, animalById, ANIMALS } from "./kits.js";
+import { session, fightKitId } from "./state.js";
+import { getKit, fightKit, animalById, ANIMALS } from "./kits.js";
 import { arenaById, innerBounds, onArenaRebuild, arenaPlan, arenaAt } from "./arenas.js";
 import { blueprintRegion, specId, sameBlockFamily, padBox, inBox, growBox } from "./blueprint.js";
 import { onArenaExit } from "./hooks.js";
@@ -40,7 +40,7 @@ const COMBAT_MODES = new Set(["ffa", "duel", "practice"]);
 export function activeKit(player) {
   const s = session(player);
   if (!COMBAT_MODES.has(s.mode) || !s.arenaId) return undefined;
-  return getKit(s.kitId ?? "");
+  return fightKit(fightKitId(s) ?? "");
 }
 
 // =============================================================================

@@ -32,7 +32,7 @@ function rng(seed) {
 
 // ---------------------------------------------------------------------------
 test("config: every event exists, enabled by default, 5-10 min apart, warning before start", () => {
-  assert.deepEqual(L.EVENT_KINDS, ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic"]);
+  assert.deepEqual(L.EVENT_KINDS, ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite"]);
   for (const k of L.EVENT_KINDS) {
     assert.ok(E.weights[k] > 0, k);
     assert.ok(L.EVENT_NAMES[k], k);

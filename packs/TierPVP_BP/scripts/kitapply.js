@@ -4,7 +4,7 @@
 import { ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
 import { cmd } from "./util.js";
 import { session } from "./state.js";
-import { getKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
+import { getKit, fightKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
 import { CONFIG } from "./config.js";
 import { profileOf } from "./data.js";
 import { variantItems, variantOf, layoutKey, resolveSlots, effectsToKeep, layoutSlotsFor, OFFHAND_SLOT } from "./loadout.js";
@@ -149,7 +149,7 @@ export function heal(player) {
  * @param {boolean} [opts.keepEffects] V2.4 kill refill: potion effects keep their exact remaining time
  */
 export function applyKit(player, kitId, opts = {}) {
-  const kit = getKit(kitId);
+  const kit = fightKit(kitId);
   if (!kit) return false;
   // V2.4: snapshot effects BEFORE the reset wipes them (kill refills only).
   const keep = opts.keepEffects ? snapshotEffects(player, kit) : [];

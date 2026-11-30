@@ -97,7 +97,7 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {string} id
  * @property {string} name
  * @property {string} icon     texture path for menus
- * @property {"tier"|"practice"|"special"} category
+ * @property {"tier"|"practice"|"special"|"event"} category  V2.8: "event" = event-only loan kit (OG NETHERITE), never listed or rated
  * @property {"normal"|"trapper"|"animal"} [page]  which kit-menu page lists it
  * @property {string} [role]   archetype label shown in menus
  * @property {string} desc
@@ -107,7 +107,7 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {{id:string,amp:number,dur:number}[]} [effects]
  * @property {string} [perk]   V2.7: passive perk id (kitperks.js)
  * @property {string} [since]  V2.7: version the kit was added in (menus show NEW)
- * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean}} rules
+ * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean, event?:boolean}} rules
  */
 
 /** Elytra handed out by the Mace kit (V2.4: full durability; the variant decides how it wears - see loadout.js / kitrules.js). */
@@ -241,23 +241,27 @@ export const KITS = [
     icon: "textures/items/netherite_sword",
     category: "tier",
     role: "Netherite Brawler",
-    desc: "Netherite pot PvP (plain netherite armour), totems, gapples and XP.",
+    desc: "Netherite pot PvP (plain netherite armour), 2 totems, gapples, healing splashes. V2.8: rebalanced - the original lives on as the OG NETHERITE event.",
     armor: netherite(),
     offhand: { id: "minecraft:totem_of_undying" },
+    // V2.8 nerf (docs/CHANGELOG.md "Netherite rebalance"): armour stays plain
+    // netherite (V2.1 rule); damage, burn, healing and totems are cut.
+    //   Sharpness V -> IV, Fire Aspect II -> I, Strength II -> Strength I,
+    //   4 totems -> 2, 32 gapples -> 12, 23 Healing II -> 14, 16 pearls -> 8.
     items: [
-      it(0, "netherite_sword", 1, { sharpness: 5, fire_aspect: 2, unbreaking: 3 }),
-      it(1, "ender_pearl", 16),
-      it(2, "golden_apple", 32),
+      it(0, "netherite_sword", 1, { sharpness: 4, fire_aspect: 1, unbreaking: 3 }),
+      it(1, "ender_pearl", 8),
+      it(2, "golden_apple", 12),
       it(3, "experience_bottle", 32),
-      pot(4, POTION.STRENGTH_II),
+      pot(4, POTION.STRENGTH_LONG),
       pot(5, POTION.SPEED_II),
       pot(6, POTION.FIRE_RES_LONG),
       ...potRange(7, 8, POTION.HEALING_II),
       it(9, "wind_charge", 16),
-      ...itemRange(10, 12, "totem_of_undying"),
-      pot(13, POTION.STRENGTH_II),
+      it(10, "totem_of_undying"),
+      pot(13, POTION.STRENGTH_LONG),
       pot(14, POTION.SPEED_II),
-      ...potRange(15, 35, POTION.HEALING_II),
+      ...potRange(15, 26, POTION.HEALING_II),
     ],
     effects: [SAT],
     rules: { ffa: true, preferMap: "citadel" },
@@ -939,9 +943,59 @@ export const SPECIAL_KITS = [
 
 export const ALL_KITS = [...KITS, ...SPECIAL_KITS];
 
-/** @param {string} id */
+/**
+ * V2.8 OG NETHERITE: the NethOP kit EXACTLY as it was up to V2.7.1, kept for
+ * the 60 s OG NETHERITE event (everyone in the arena gets it, unrated). Its id
+ * stays identifiable and it is NOT in ALL_KITS: no menu, no rating, no layout
+ * editor, no kit stats. getKit() does NOT know it (it validates ids for
+ * menus, admin tools and imports); fightKit() resolves it for kit application.
+ */
+export const OG_NETHERITE_KIT_ID = "nethop_og";
+/** @type {Kit} */
+export const NETHOP_OG = {
+  id: OG_NETHERITE_KIT_ID,
+  name: "OG NETHERITE",
+  icon: "textures/items/netherite_sword",
+  category: "event",
+  role: "Netherite Brawler (original)",
+  desc: "The original NethOP loadout (up to V2.7.1). Event only, never rated.",
+  armor: netherite(),
+  offhand: { id: "minecraft:totem_of_undying" },
+  items: [
+    it(0, "netherite_sword", 1, { sharpness: 5, fire_aspect: 2, unbreaking: 3 }),
+    it(1, "ender_pearl", 16),
+    it(2, "golden_apple", 32),
+    it(3, "experience_bottle", 32),
+    pot(4, POTION.STRENGTH_II),
+    pot(5, POTION.SPEED_II),
+    pot(6, POTION.FIRE_RES_LONG),
+    ...potRange(7, 8, POTION.HEALING_II),
+    it(9, "wind_charge", 16),
+    ...itemRange(10, 12, "totem_of_undying"),
+    pot(13, POTION.STRENGTH_II),
+    pot(14, POTION.SPEED_II),
+    ...potRange(15, 35, POTION.HEALING_II),
+  ],
+  effects: [SAT],
+  rules: { ffa: true, event: true },
+};
+
+/**
+ * @param {string} id
+ * @returns {Kit|undefined}
+ */
 export function getKit(id) {
   return ALL_KITS.find((k) => k.id === id);
+}
+
+/**
+ * V2.8: kit lookup for what a player is actually fighting with: every normal
+ * kit plus the event-only loan kit (OG NETHERITE).
+ * @param {string} id
+ * @returns {Kit|undefined}
+ */
+export function fightKit(id) {
+  return id === OG_NETHERITE_KIT_ID ? NETHOP_OG : getKit(id);
 }
 
 export const KIT_IDS = ALL_KITS.map((k) => k.id);

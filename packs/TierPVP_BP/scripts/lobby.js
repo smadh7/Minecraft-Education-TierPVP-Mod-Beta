@@ -63,6 +63,7 @@ export function sendToLobby(player, silent = false, at = undefined) {
   s.mode = "lobby";
   s.arenaId = undefined;
   s.kitId = undefined;
+  s.eventKitId = undefined;
   s.duelId = undefined;
   s.lastAttacker = undefined;
   try {

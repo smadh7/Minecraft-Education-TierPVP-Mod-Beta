@@ -305,7 +305,9 @@ export const CONFIG = {
     minPlayers: 2,
     retrySeconds: 30,
     /** Relative chance of each event (0 = never). */
-    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1 },
+    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1, og_netherite: 1 },
+    /** V2.8: everyone in the arena gets the original NethOP kit; unrated; kits restored after. */
+    og_netherite: { seconds: 60 },
     nuke: { seconds: 10, size: 5, eloNukeSize: 7, minDist: 6, maxDist: 13, killScale: 0.3, eloLossMin: 50, eloLossMax: 100 },
     murderer: { seconds: 20, strengthLevel: 5, killScale: 0.4 },
     sniper: { seconds: 30, jumpLevel: 5, killScale: 0.35 },

@@ -3,7 +3,7 @@
 // =============================================================================
 import { world } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { session } from "./state.js";
+import { session, fightKitId } from "./state.js";
 import { getKit } from "./kits.js";
 import { ffaArena, buildArena } from "./arenas.js";
 import { MAPS } from "./maps.js";
@@ -73,6 +73,7 @@ export function joinFfa(player, mapId, kitId) {
   s.mode = "ffa";
   s.arenaId = arena.id;
   s.kitId = kit.id;
+  s.eventKitId = undefined;
   s.lastFfa = { mapId, kitId: kit.id };
   s.lastAttacker = undefined;
   protectSession(s, now()); // V2.8: >= 5 s, no damage either way
@@ -111,7 +112,7 @@ export function onFfaDeath(victim, killer) {
     if (isValid(killer)) {
       // A farmed kill (anti-farm factor 0) refills the kit but never the
       // Mace kit's elytra budget: only legitimate kills restore flight.
-      applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: r.farm <= 0, keepEffects: true });
+      applyKit(killer, fightKitId(ks) ?? kitId, { mode: "ffa", keepGlide: r.farm <= 0, keepEffects: true });
       heal(killer);
       ks.lastAttacker = undefined;
       // (the Elo toast from ranking.js already shows +Elo; add the refill note)
@@ -123,7 +124,7 @@ export function onFfaDeath(victim, killer) {
     if (killer && rule.unrated && ks?.mode === "ffa" && ks.arenaId === vs.arenaId) {
       for (const p of ffaPlayers(vs.arenaId)) p.sendMessage(`§c${victim.name} §7was killed by §a${killer.name} §8(${rule.note ?? "event"}§8: no Elo)`);
       if (isValid(killer) && !rule.noRefill) {
-        applyKit(killer, ks.kitId ?? kitId, { mode: "ffa", keepGlide: true, keepEffects: true });
+        applyKit(killer, fightKitId(ks) ?? kitId, { mode: "ffa", keepGlide: true, keepEffects: true });
         heal(killer);
       }
     }

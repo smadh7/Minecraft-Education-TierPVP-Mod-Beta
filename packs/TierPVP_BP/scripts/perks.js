@@ -7,8 +7,8 @@
 // =============================================================================
 import { world, system, Player } from "@minecraft/server";
 import { CONFIG } from "./config.js";
-import { session } from "./state.js";
-import { getKit } from "./kits.js";
+import { session, fightKitId } from "./state.js";
+import { getKit, fightKit } from "./kits.js";
 import { now, isValid, sound, dim, heldItemId, playerById } from "./util.js";
 import { perkOfKit, PERK_MODES, isBehind, backstabBonus, bloodlustTriggers, RANGED_PROJECTILES, isTridentHit } from "./kitperks.js";
 import { eventOwnsEffect } from "./eventhooks.js";
@@ -28,7 +28,7 @@ function activePerk(player) {
   if (!(player instanceof Player)) return undefined;
   const s = session(player);
   if (!PERK_MODES.has(s.mode)) return undefined;
-  return perkOfKit(getKit(s.kitId ?? ""));
+  return perkOfKit(fightKit(fightKitId(s) ?? ""));
 }
 
 function addEffectSafe(entity, id, ticks, amp = 0) {

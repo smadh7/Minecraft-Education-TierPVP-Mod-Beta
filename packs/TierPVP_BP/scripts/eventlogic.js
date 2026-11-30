@@ -5,7 +5,7 @@
 //  Block ids in this file are checked by tools/validate.mjs.
 // =============================================================================
 
-export const EVENT_KINDS = ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic"];
+export const EVENT_KINDS = ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite"];
 
 export const EVENT_NAMES = {
   nuke: "NUKE",
@@ -16,6 +16,7 @@ export const EVENT_NAMES = {
   warden: "WARDEN BOBBY",
   bounty: "BOUNTY",
   cosmic: "COSMIC TRANSFORMATION",
+  og_netherite: "OG NETHERITE",
 };
 
 // -----------------------------------------------------------------------------
@@ -238,6 +239,9 @@ export function resolveKill(st, victimId, killerId, cfg) {
     const s = cfg.sniper.killScale;
     return { winnerScale: s, loserScale: s, note: `§cSNIPER ${s}x` };
   }
+  // V2.8 OG NETHERITE: everybody fights with the original (pre-nerf) NethOP
+  // kit - a fun event, so no kill in that arena changes anybody's Elo.
+  if (st.kind === "og_netherite") return { unrated: true, note: "§5OG NETHERITE" };
   if (st.kind === "cosmic") {
     // The cosmic player never earns normal kill Elo during the event.
     if (killerId && killerId === st.special) return { unrated: true, noRefill: true, note: "§dCOSMIC (no Elo)" };

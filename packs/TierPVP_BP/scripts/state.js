@@ -18,6 +18,7 @@
  * @property {"lobby"|"ffa"|"duel"|"practice"|"afk"|"clutch"} mode  V2.5: "clutch" = on a Water Clutch tower (match or training)
  * @property {string} [arenaId]
  * @property {string} [kitId]
+ * @property {string} [eventKitId]   V2.8: kit an FFA event lends for its duration (OG NETHERITE); refills / perks / kit rules use it, ratings and stats keep kitId
  * @property {number} [duelId]
  * @property {number} protectedUntil
  * @property {boolean} [protectNoted]  V2.8: "spawn protection over" shown
@@ -69,6 +70,11 @@ export function session(playerOrId) {
     sessions.set(id, s);
   }
   return s;
+}
+
+/** V2.8: the kit a player is actually fighting with (an event's loan kit first). */
+export function fightKitId(s) {
+  return s?.eventKitId ?? s?.kitId;
 }
 
 export function dropSession(id) {

@@ -23,7 +23,8 @@ import { session } from "./state.js";
 import { FFA_ARENAS, arenaById, innerBounds } from "./arenas.js";
 import { ffaPlayers } from "./ffa.js";
 import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
-import { makeItem } from "./kitapply.js";
+import { makeItem, applyKit, heal } from "./kitapply.js";
+import { OG_NETHERITE_KIT_ID } from "./kits.js";
 import { profileOf } from "./data.js";
 import { adjustElo, bonusWin } from "./ranking.js";
 import { updateNameTag } from "./lobby.js";
@@ -349,6 +350,7 @@ const BLURB = {
   warden: "§7Kill BOBBY for +30 Elo.",
   bounty: "§7Hit the bounty holder to steal it.",
   cosmic: "§7Someone ascends. Survive.",
+  og_netherite: "§7Everyone gets the ORIGINAL NethOP kit for 60s. No Elo.",
 };
 
 function loop() {
@@ -1741,7 +1743,69 @@ function removeByName(p, label) {
 //  Registry + admin API
 // -----------------------------------------------------------------------------
 /** @type {Record<string, any>} */
-const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic };
+// -----------------------------------------------------------------------------
+//  OG NETHERITE (V2.8): the pre-nerf NethOP kit for everybody, 60 s, unrated
+// -----------------------------------------------------------------------------
+/** Lend the OG kit: snapshot what the player had, then equip it. */
+function lendOgKit(ev, p) {
+  const s = session(p);
+  if (s.mode !== "ffa" || s.arenaId !== ev.arenaId) return;
+  ev.data.snaps[p.id] = snapshot(p);
+  s.eventKitId = OG_NETHERITE_KIT_ID;
+  applyKit(p, OG_NETHERITE_KIT_ID, { mode: "ffa", keepGlide: true });
+  heal(p);
+  title(p, "§5§lOG NETHERITE", "§7The original NethOP kit - no Elo for 60s", 0, 50, 10);
+  sound(p, "armor.equip_netherite", 1, 0.8);
+}
+
+/** Give the player's own kit back exactly as it was when the event lent the OG one. */
+function returnOgKit(ev, p) {
+  const s = session(p);
+  const snap = ev.data.snaps[p.id];
+  delete ev.data.snaps[p.id];
+  if (s.eventKitId !== OG_NETHERITE_KIT_ID) return;
+  s.eventKitId = undefined;
+  if (s.mode !== "ffa" || s.arenaId !== ev.arenaId) return; // left / died: the lobby reset already cleaned up
+  clearKit(p);
+  if (snap) restoreSnapshot(p, snap);
+  else if (s.kitId) applyKit(p, s.kitId, { mode: "ffa", keepGlide: true });
+  msg(p, "§7OG NETHERITE is over - §fyour own kit is back§7.");
+}
+
+const ogNetherite = {
+  start(ev, players) {
+    ev.end = ev.start + ticksOf(E.og_netherite?.seconds ?? 60);
+    ev.data.snaps = {};
+    for (const p of players) lendOgKit(ev, p);
+    shout(ev, `§5§lOG NETHERITE: §r§7everyone has the §foriginal NethOP kit §7for ${E.og_netherite?.seconds ?? 60}s. Kills in this arena give §fno Elo§7.`);
+  },
+  tick(ev, t) {
+    if (t % 20 !== 0) return;
+    // Late joiners get the OG kit too (one rule for the whole arena).
+    for (const p of arenaPlayers(ev)) {
+      if (session(p).eventKitId === OG_NETHERITE_KIT_ID) continue;
+      ev.participants.add(p.id);
+      lendOgKit(ev, p);
+    }
+    const left = Math.ceil((ev.end - t) / 20);
+    if (left <= 5 || left % 15 === 0) for (const p of arenaPlayers(ev)) actionbar(p, `§5§lOG NETHERITE §r§f${left}s §8| §7no Elo`);
+  },
+  exit(ev, id) {
+    delete ev.data.snaps[id];
+    const p = playerById(id);
+    if (p && session(p).eventKitId === OG_NETHERITE_KIT_ID) session(p).eventKitId = undefined;
+  },
+  end(ev) {
+    for (const id of Object.keys(ev.data.snaps ?? {})) {
+      const p = playerById(id);
+      if (p) returnOgKit(ev, p);
+    }
+    // Safety: nobody keeps the loan kit id, whatever happened.
+    for (const p of world.getAllPlayers()) if (session(p).eventKitId === OG_NETHERITE_KIT_ID) session(p).eventKitId = undefined;
+  },
+};
+
+const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic, og_netherite: ogNetherite };
 
 /** For the admin panel. */
 export function eventStatus() {
