@@ -262,3 +262,100 @@ test("ice boat wiring: lobby NPC + holo, menu, command, admin, guards, best time
   assert.doesNotMatch(ib, /profileOf|save\(|\.elo|\.kills|\.deaths/, "never touches profile data");
   assert.match(ib, /iceboatpb/);
 });
+
+// --- V2.9.1 difficulties -------------------------------------------------------
+test("2.9.1 difficulties: MEDIUM is the original route (same points, widths, board + state keys)", () => {
+  const m = L.trackDef("medium");
+  assert.equal(L.ORIGINAL_TRACK, "medium");
+  assert.equal(m.points, L.TRACK_POINTS);
+  assert.equal(m.roadHalf, L.ROAD_HALF);
+  assert.equal(m.wallHalf, L.WALL_HALF);
+  assert.equal(m.gateHalf, L.GATE_HALF);
+  assert.equal(m.boardKey, "iceboatpb", "existing records stay where they are (no migration)");
+  assert.equal(m.stateKey, "iceboat");
+  assert.equal(m.dz, 0);
+  assert.equal(new Set(L.TRACK_IDS.map((id) => L.trackDef(id).boardKey)).size, 3, "three separate boards");
+  assert.equal(new Set(L.TRACK_IDS.map((id) => L.trackDef(id).stateKey)).size, 3);
+});
+
+test("2.9.1 difficulties: EASY wide + gentle, HARD narrow with hairpins + chicanes; each loop is clean", () => {
+  const e = L.trackDef("easy");
+  const h = L.trackDef("hard");
+  assert.ok(e.roadHalf > L.ROAD_HALF && h.roadHalf < L.ROAD_HALF, "easy wider, hard narrower than medium");
+  const turn = (S) => Math.max(...S.map((a, i) => (Math.acos(Math.max(-1, Math.min(1, a.d.x * S[(i + 1) % S.length].d.x + a.d.z * S[(i + 1) % S.length].d.z))) * 180) / Math.PI));
+  assert.ok(turn(L.segments(e.points)) <= 30, "easy: no corner sharper than 30 degrees");
+  assert.ok(h.seg.hairpin.length >= 6 && h.seg.chicane.length >= 6, "hard: hairpins + chicanes");
+  for (const id of L.TRACK_IDS) {
+    const tk = L.trackDef(id);
+    const S = L.segments(tk.points);
+    let worst = 1e9;
+    for (const a of S)
+      for (const s of S) {
+        const gap = Math.min(Math.abs(a.i - s.i), S.length - Math.abs(a.i - s.i));
+        if (gap <= 1) continue;
+        for (let t = 0; t <= a.len; t++) worst = Math.min(worst, L.distToSegment(a.a.x + a.d.x * t, a.a.z + a.d.z * t, s));
+      }
+    assert.ok(worst > tk.wallHalf * 2 + 4, `${id}: closest non-adjacent segments ${worst.toFixed(1)}`);
+    assert.ok(worst > tk.gateHalf + 4, `${id}: a gate can never be crossed from another part of the loop`);
+    for (const s of S) {
+      assert.ok(M.inIceArea({ x: s.a.x, z: s.a.z }, -(tk.wallHalf + 3)), `${id}: point ${s.i} inside the island`);
+      assert.equal(M.trackCell(Math.floor(s.mid.x), Math.floor(s.mid.z), id), "road", `${id}: gate ${s.i} on the road`);
+    }
+    for (let i = 0; i < 8; i++) {
+      const g = L.gridSlot(i, S, 8);
+      assert.equal(M.trackCell(Math.floor(g.x), Math.floor(g.z), id), "road", `${id}: grid slot ${i}`);
+    }
+  }
+});
+
+test("2.9.1 difficulties: three islands that never overlap each other or any arena; plans stay in their sections", () => {
+  const boxes = L.TRACK_IDS.map((id) => M.iceTrackBounds(L.trackCenter(id, C)));
+  for (let i = 0; i < 3; i++)
+    for (let j = i + 1; j < 3; j++) {
+      const a = boxes[i];
+      const b = boxes[j];
+      assert.ok(a.max.z + 16 < b.min.z || b.max.z + 16 < a.min.z || a.max.x + 16 < b.min.x || b.max.x + 16 < a.min.x, `${L.TRACK_IDS[i]} / ${L.TRACK_IDS[j]} apart`);
+    }
+  for (const b of boxes) assert.ok(b.max.x < -1200);
+  for (const id of ["easy", "hard"]) {
+    const c = L.trackCenter(id, C);
+    const parts = M.iceTrackSections(c);
+    assert.equal(parts.length, 8);
+    const ids = new Set();
+    for (const p of parts) {
+      const plan = M.buildIceTrack(c, p, id);
+      for (const o of plan.ops) {
+        assert.ok(o.a.x >= p.min.x && o.b.x <= p.max.x && o.a.z >= p.min.z && o.b.z <= p.max.z, `${id}: op outside section`);
+        ids.add(o.id ?? o.block);
+      }
+    }
+    for (const b of [...ids]) assert.match(String(b), /^minecraft:[a-z_]+$/);
+    assert.ok(ids.has(L.trackDef(id).look.rail), `${id}: own rail colour`);
+    const sp = M.standsSpot(c, id);
+    const col = M.columnOf(Math.floor(sp.pos.x - c.x), Math.floor(sp.pos.z - c.z), c.y, id);
+    const at = (y) => col.find(([a, b]) => y >= a && y <= b)?.[2];
+    assert.ok(at(sp.pos.y - 1) && at(sp.pos.y - 1) !== "minecraft:air", `${id}: grandstand floor`);
+    assert.equal(at(sp.pos.y), "minecraft:air");
+  }
+});
+
+test("2.9.1 difficulties (simulation): own timing + boards per route, no cross-submission, V2.9.0 record kept", () => {
+  const r = scenario("iceboat-tracks");
+  assert.equal(r.errors, 0, r.firstError);
+  assert.deepEqual(r.ready, [true, true, true]);
+  assert.equal(r.oldRecordKept, true);
+  assert.equal(r.joinedEasy, true);
+  assert.equal(r.onEasyIsland, true);
+  assert.ok(Math.abs(r.easyRun - r.easyExpected) / r.easyExpected < 0.1, `easy ${r.easyRun} vs ${r.easyExpected}`);
+  assert.equal(r.mediumAfterEasy, null, "an EASY time never lands on MEDIUM");
+  assert.equal(r.hardAfterEasy, null);
+  assert.equal(r.crossRunsEasy, 0, "driving another route never finishes an EASY run");
+  assert.equal(r.crossMedium, null, "...nor submits to MEDIUM");
+  assert.equal(r.pulledBack, true);
+  assert.ok(Math.abs(r.hardRun - r.hardExpected) / r.hardExpected < 0.1, `hard ${r.hardRun} vs ${r.hardExpected}`);
+  assert.equal(r.easyRunAfterHard, r.easyRun, "the EASY board is untouched by HARD");
+  assert.ok(r.mediumRun > 0);
+  assert.equal(r.oldRecordStill, true, "the original-route record is still there");
+  assert.match(r.holo, /EASY.*\n.*MEDIUM.*\n.*HARD/);
+  assert.equal(r.boatsLeft, 0);
+});

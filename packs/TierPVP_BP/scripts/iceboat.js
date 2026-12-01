@@ -22,6 +22,15 @@
 //  1 s loop self-heals both directions: a racer record without the mode and
 //  the mode without a racer record).
 //  No new loop runs while nobody races (the per-2-tick loop returns at once).
+//
+//  V2.9.1 difficulties: EASY / MEDIUM / HARD are three separate routes on
+//  three islands (iceboatlogic.js TRACKS). MEDIUM is the original V2.9.0
+//  route with the original world properties (tpvp:iceboat, tpvp:iceboatpb),
+//  so every existing record stays on the route it was driven on. EASY and
+//  HARD have their own build state and board (tpvp:iceboat_easy /
+//  tpvp:iceboatpb_easy, ..._hard). A racer is bound to one track for the
+//  whole session (rec.track): gates, laps, timing and records only ever use
+//  that track - a time can never be submitted to another difficulty.
 // =============================================================================
 import { world, system, GameMode, ItemStack, ItemLockMode } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
@@ -39,9 +48,13 @@ import * as L from "./iceboatlogic.js";
 import { buildIceTrack, iceTrackSections, standsSpot, inIceArea } from "./iceboatmap.js";
 
 const IB = () => CONFIG.iceboat;
-const C = () => IB().center;
-const STATE_KEY = `${CONFIG.ns}:iceboat`;
-const BOARD_KEY = `${CONFIG.ns}:iceboatpb`;
+/** Centre of a track's island (MEDIUM = CONFIG.iceboat.center). */
+const C = (id = L.ORIGINAL_TRACK) => L.trackCenter(id, IB().center);
+const stateKey = (id) => `${CONFIG.ns}:${L.trackDef(id).stateKey}`;
+const boardKey = (id) => `${CONFIG.ns}:${L.trackDef(id).boardKey}`;
+const lapsOf = (id) => L.lapsOf(id, IB().laps);
+const gateHalf = (id) => L.trackDef(id).gateHalf;
+const trackLabel = (id) => `${L.trackDef(id).color}§l${L.trackDef(id).name}§r`;
 export const BOAT_TAG = "tpvp_iceboat";
 const BOAT_TYPE = "minecraft:boat";
 
@@ -51,87 +64,107 @@ export const RACE_ITEMS = {
   leave: { slot: 5, id: "minecraft:red_dye", name: "§c§lLeave Ice Boat §r§7(use)" },
 };
 
-const SEGS = L.segments();
+/** @type {Map<string, import("./iceboatlogic.js").Segment[]>} */
+const segCache = new Map();
+/** Segments of a track (computed once). */
+function segsOf(id) {
+  let s = segCache.get(id);
+  if (!s) segCache.set(id, (s = L.segments(L.trackDef(id).points)));
+  return s;
+}
 
 // -----------------------------------------------------------------------------
-//  Persistent state: track built? (+ the personal-best board)
+//  Persistent state per track: built? (+ the personal-best boards)
 // -----------------------------------------------------------------------------
-let st = { v: 0, built: false };
-let stLoaded = false;
-function state() {
-  if (!stLoaded) {
-    stLoaded = true;
+/** @type {Record<string, {v:number, built:boolean}>} */
+const st = {};
+function state(id = L.ORIGINAL_TRACK) {
+  if (!st[id]) {
+    st[id] = { v: 0, built: false };
     try {
-      const raw = world.getDynamicProperty(STATE_KEY);
+      const raw = world.getDynamicProperty(stateKey(id));
       if (typeof raw === "string") {
         const o = JSON.parse(raw);
-        if (o && typeof o === "object") st = { v: Number(o.v) || 0, built: !!o.built };
+        if (o && typeof o === "object") st[id] = { v: Number(o.v) || 0, built: !!o.built };
       }
     } catch {}
   }
-  return st;
+  return st[id];
 }
-function saveState() {
+function saveState(id) {
   try {
-    world.setDynamicProperty(STATE_KEY, JSON.stringify(st));
+    world.setDynamicProperty(stateKey(id), JSON.stringify(state(id)));
   } catch {}
 }
 
-let board;
-function boardOf() {
-  if (!board) {
+/** @type {Record<string, import("./iceboatlogic.js").Board>} */
+const boards = {};
+function boardOf(id = L.ORIGINAL_TRACK) {
+  if (!boards[id]) {
     try {
-      board = L.parseBoard(world.getDynamicProperty(BOARD_KEY));
+      boards[id] = L.parseBoard(world.getDynamicProperty(boardKey(id)));
     } catch {
-      board = {};
+      boards[id] = {};
     }
   }
-  return board;
+  return boards[id];
 }
-function saveBoard() {
+function saveBoard(id) {
   try {
-    world.setDynamicProperty(BOARD_KEY, JSON.stringify(boardOf()));
+    world.setDynamicProperty(boardKey(id), JSON.stringify(boardOf(id)));
   } catch (e) {
-    console.warn(`[TierPvP] ice boat: could not save the best times: ${e}`);
+    console.warn(`[TierPvP] ice boat: could not save the best times (${id}): ${e}`);
   }
 }
 
-let building = false;
-export function iceTrackReady() {
-  return !!IB()?.enabled && !building && state().built && state().v === IB().trackVersion;
+/** Track being built right now (one at a time), or undefined. */
+let building;
+export function iceTrackReady(id = L.ORIGINAL_TRACK) {
+  return !!IB()?.enabled && building !== id && state(id).built && state(id).v === IB().trackVersion;
 }
-export function iceTrackBuilding() {
-  return building;
+/** Any track (or the given one) being built? */
+export function iceTrackBuilding(id = undefined) {
+  return id ? building === id : building !== undefined;
 }
 
-/** Build (or rebuild) the track, section by section, through the shared build queue. */
-export async function buildIceTrackArea(by = undefined) {
-  if (building || !IB()?.enabled) return false;
-  building = true;
-  state();
-  st = { v: IB().trackVersion, built: false };
-  saveState();
-  for (const id of [...racers.keys()]) {
-    const p = playerById(id);
-    if (p) leaveIceBoat(p, "§eThe Ice Boat track is being rebuilt.");
-    else dropRacer(id);
+/**
+ * Build (or rebuild) tracks one after the other, section by section, through
+ * the shared build queue. `ids` = which ones (default: every track that is
+ * not ready - MEDIUM first, it holds the existing records). Only the racers
+ * of the track being rebuilt are sent back.
+ */
+export async function buildIceTrackArea(by = undefined, ids = undefined) {
+  if (building !== undefined || !IB()?.enabled) return false;
+  const list = ids ?? [L.ORIGINAL_TRACK, ...L.TRACK_IDS.filter((t) => t !== L.ORIGINAL_TRACK)].filter((t) => !iceTrackReady(t));
+  let all = true;
+  for (const id of list) {
+    building = id;
+    st[id] = { v: IB().trackVersion, built: false };
+    saveState(id);
+    for (const pid of [...racers.keys()]) {
+      if (racers.get(pid)?.track !== id) continue;
+      const p = playerById(pid);
+      if (p) leaveIceBoat(p, `§eThe ${trackLabel(id)} §eIce Boat track is being rebuilt.`);
+      else dropRacer(pid);
+    }
+    const c = C(id);
+    const parts = iceTrackSections(c);
+    let ok = true;
+    console.log(`[TierPvP] ice boat: building the ${id} track (${parts.length} sections)${by ? ` - started by ${by}` : ""}`);
+    for (let i = 0; i < parts.length; i++) {
+      const box = parts[i];
+      const done = await queueBuild({ label: `ice boat ${id} ${i + 1}/${parts.length}`, min: box.min, max: box.max, area: "tpvp_iceboat", plan: () => buildIceTrack(c, box, id) });
+      if (!done) ok = false;
+    }
+    st[id] = { v: IB().trackVersion, built: ok };
+    saveState(id);
+    building = undefined;
+    if (!ok) all = false;
+    console.log(`[TierPvP] ice boat: ${id} track ${ok ? "ready" : "NOT complete (a section did not load) - retry from the admin panel"}`);
+    for (const p of world.getAllPlayers()) if (p.hasTag("tpvp_admin") || isAdminP(p)) msg(p, ok ? `§b[Ice Boat] §aThe ${trackLabel(id)} §atrack is ready.` : `§b[Ice Boat] §cThe ${trackLabel(id)} §ctrack could not be finished (a section did not load). Admin panel -> Ice Boat Racing -> Rebuild.`);
   }
-  const c = C();
-  const parts = iceTrackSections(c);
-  let ok = true;
-  console.log(`[TierPvP] ice boat: building the track (${parts.length} sections)${by ? ` - started by ${by}` : ""}`);
-  for (let i = 0; i < parts.length; i++) {
-    const box = parts[i];
-    const done = await queueBuild({ label: `ice boat track ${i + 1}/${parts.length}`, min: box.min, max: box.max, area: "tpvp_iceboat", plan: () => buildIceTrack(c, box) });
-    if (!done) ok = false;
-  }
-  st = { v: IB().trackVersion, built: ok };
-  saveState();
-  building = false;
-  console.log(`[TierPvP] ice boat: track ${ok ? "ready" : "NOT complete (a section did not load) - retry from the admin panel"}`);
-  for (const p of world.getAllPlayers()) if (p.hasTag("tpvp_admin") || isAdminP(p)) msg(p, ok ? "§b[Ice Boat] §aThe track is ready." : "§b[Ice Boat] §cThe track could not be finished (a section did not load). Admin panel -> Ice Boat Racing -> Rebuild.");
   requestLeaderboardRefresh();
-  return ok;
+  return all;
 }
 function isAdminP(p) {
   try {
@@ -144,7 +177,7 @@ function isAdminP(p) {
 /** World load: build the track once the normal setup is idle (never during another build). */
 let autoTries = 0;
 function autoBuildCheck() {
-  if (!IB()?.enabled || !IB().autoBuild || iceTrackReady() || building) return;
+  if (!IB()?.enabled || !IB().autoBuild || L.TRACK_IDS.every((id) => iceTrackReady(id)) || building !== undefined) return;
   if (++autoTries > 40) return;
   if (setupRunning() || buildsPending() > 0 || !isLobbyBuilt()) {
     system.runTimeout(autoBuildCheck, 300);
@@ -159,6 +192,7 @@ function autoBuildCheck() {
 /**
  * @typedef {object} RacerRec
  * @property {"race"|"spectate"} kind
+ * @property {"easy"|"medium"|"hard"} track  V2.9.1: the ONE track of this session
  * @property {import("./iceboatlogic.js").Racer} r
  * @property {string} [boatId]
  * @property {import("@minecraft/server").Entity} [boat]
@@ -204,31 +238,38 @@ function equip(player) {
   } catch {}
 }
 
-function freeSlot() {
-  const used = new Set([...racers.values()].filter((r) => r.kind === "race" && r.r.state === "grid").map((r) => r.slot));
+function freeSlot(track = L.ORIGINAL_TRACK) {
+  const used = new Set([...racers.values()].filter((r) => r.kind === "race" && r.track === track && r.r.state === "grid").map((r) => r.slot));
   for (let i = 0; i < IB().gridSlots; i++) if (!used.has(i)) return i;
   return Math.floor(Math.random() * IB().gridSlots);
 }
 
-const abs = (rel, dy = 0) => ({ x: C().x + rel.x, y: C().y + dy, z: C().z + rel.z });
+const abs = (track, rel, dy = 0) => {
+  const c = C(track);
+  return { x: c.x + rel.x, y: c.y + dy, z: c.z + rel.z };
+};
 
-/** Why this player can't start Ice Boat now (undefined = ok). */
-function blockReason(player) {
+/** Why this player can't start Ice Boat on `track` now (undefined = ok). */
+function blockReason(player, track = L.ORIGINAL_TRACK) {
   if (!IB()?.enabled) return "§cIce Boat Racing is turned off.";
-  if (building) return "§eThe Ice Boat track is being built. Try again in a minute.";
-  if (!iceTrackReady()) return "§eThe Ice Boat track isn't built yet - it starts building now (about a minute).";
+  if (building === track) return `§eThe ${trackLabel(track)} §etrack is being built. Try again in a minute.`;
+  if (!iceTrackReady(track)) return `§eThe ${trackLabel(track)} §eIce Boat track isn't built yet - ${building !== undefined ? "it is queued (another track is building)" : "it starts building now (about a minute)"}.`;
   const s = session(player);
   if (s.mode !== "lobby" || s.duelId !== undefined) return "§cLeave your current game first (/spawn).";
   if (s.layoutEdit) return "§cFinish the kit layout editor first.";
   return undefined;
 }
 
-/** Start racing (time trial on the shared track) or spectating from the grandstand. */
-export function joinIceBoat(player, kind = "race") {
-  const why = blockReason(player);
+/**
+ * Start racing (time trial on `track`) or spectating from that track's grandstand.
+ * @param {"easy"|"medium"|"hard"} [track]
+ */
+export function joinIceBoat(player, kind = "race", track = L.ORIGINAL_TRACK) {
+  if (!L.TRACKS[track]) track = L.ORIGINAL_TRACK;
+  const why = blockReason(player, track);
   if (why) {
     msg(player, why);
-    if (!building && !iceTrackReady() && IB()?.enabled) buildIceTrackArea(player.name);
+    if (building === undefined && !iceTrackReady(track) && IB()?.enabled) buildIceTrackArea(player.name);
     return false;
   }
   const s = session(player);
@@ -238,16 +279,16 @@ export function joinIceBoat(player, kind = "race") {
   s.arenaId = undefined;
   equip(player);
   /** @type {RacerRec} */
-  const rec = { kind: kind === "spectate" ? "spectate" : "race", r: L.newRacer(), slot: kind === "spectate" ? -1 : freeSlot(), since: now() };
+  const rec = { kind: kind === "spectate" ? "spectate" : "race", track, r: L.newRacer(), slot: kind === "spectate" ? -1 : freeSlot(track), since: now() };
   racers.set(player.id, rec);
   if (kind === "spectate") {
-    const sp = standsSpot(C());
+    const sp = standsSpot(C(track), track);
     teleport(player, sp.pos, sp.look);
-    title(player, "§b§lICE BOAT RACING", "§7Spectating - §fred dye §7or §f/spawn §7to leave", 5, 50, 10);
+    title(player, "§b§lICE BOAT RACING", `${trackLabel(track)} §7spectating - §fred dye §7or §f/spawn §7to leave`, 5, 50, 10);
   } else {
     placeOnGrid(player, rec);
-    title(player, "§b§lICE BOAT RACING", `§7${IB().laps} laps - the clock starts at the line`, 5, 60, 10);
-    msg(player, `§b§lICE BOAT RACING §r§7- ${IB().laps} laps of ${Math.round(L.lapLength())} blocks. The clock starts when you cross the §fstart line§7. Pass every checkpoint in order (no shortcuts).`);
+    title(player, `§b§lICE BOAT §r${trackLabel(track)}`, `§7${lapsOf(track)} laps - the clock starts at the line`, 5, 60, 10);
+    msg(player, `§b§lICE BOAT RACING §r${trackLabel(track)} §7- ${lapsOf(track)} laps of ${Math.round(L.lapLength(L.trackDef(track).points))} blocks. The clock starts when you cross the §fstart line§7. Pass all ${segsOf(track).length} checkpoints in order (no shortcuts). §8Times count for ${L.trackDef(track).name} only.`);
     msg(player, "§7Feather: back to the last checkpoint · Compass: menu · Red dye or §f/spawn§7: back to the lobby. §8Never changes Elo, stats or kits.");
   }
   sound(player, "random.orb", 1.2);
@@ -257,7 +298,7 @@ export function joinIceBoat(player, kind = "race") {
 /** Fresh boat at a grid slot behind the start line (the clock stops). */
 function placeOnGrid(player, rec) {
   L.resetRacer(rec.r);
-  const g = L.gridSlot(rec.slot < 0 ? 0 : rec.slot, SEGS, IB().gridSlots);
+  const g = L.gridSlot(rec.slot < 0 ? 0 : rec.slot, segsOf(rec.track), IB().gridSlots);
   newBoat(player, rec, g);
 }
 
@@ -265,7 +306,7 @@ function placeOnGrid(player, rec) {
 function toCheckpoint(player, rec) {
   if (rec.r.state !== "racing" || rec.r.lastGate < 0) return placeOnGrid(player, rec);
   rec.r.prev = undefined; // a teleport is not a crossing
-  newBoat(player, rec, L.gateSpot(rec.r.lastGate, SEGS));
+  newBoat(player, rec, L.gateSpot(rec.r.lastGate, segsOf(rec.track)));
 }
 
 function removeBoat(rec) {
@@ -283,7 +324,7 @@ function removeBoat(rec) {
  */
 function newBoat(player, rec, spot) {
   removeBoat(rec);
-  const loc = abs(spot, 0.2);
+  const loc = abs(rec.track, spot, 0.2);
   const yaw = spot.yaw;
   try {
     player.teleport({ x: loc.x, y: loc.y + 0.3, z: loc.z }, { dimension: dim(), rotation: { x: 10, y: yaw }, keepVelocity: false });
@@ -377,29 +418,31 @@ export function leaveIceBoat(player, why = "") {
 //  Race loop (every 2 ticks while somebody races; a no-op otherwise)
 // -----------------------------------------------------------------------------
 function onRaceEvents(player, rec, evs) {
+  const tr = rec.track;
+  const laps = lapsOf(tr);
   for (const e of evs) {
     if (e.type === "start") {
-      title(player, "§a§lGO!", `§7lap 1/${IB().laps}`, 0, 20, 5);
+      title(player, "§a§lGO!", `§7lap 1/${laps}`, 0, 20, 5);
       sound(player, "note.pling", 1.6);
     } else if (e.type === "gate") {
       sound(player, "note.hat", 1.4, 0.6);
     } else if (e.type === "lap") {
-      const best = L.recordLap(boardOf(), player.id, player.name, e.lapTicks, Date.now());
-      if (best) saveBoard();
-      if (e.lap < IB().laps) {
-        title(player, `§fLap ${e.lap + 1}/${IB().laps}`, `§7last lap §e${L.fmtTicks(e.lapTicks)}${best ? " §6- best lap!" : ""}`, 0, 30, 5);
+      const best = L.recordLap(boardOf(tr), player.id, player.name, e.lapTicks, Date.now());
+      if (best) saveBoard(tr);
+      if (e.lap < laps) {
+        title(player, `§fLap ${e.lap + 1}/${laps}`, `§7last lap §e${L.fmtTicks(e.lapTicks)}${best ? " §6- best lap!" : ""}`, 0, 30, 5);
         sound(player, "random.orb", 1.4);
       }
     } else if (e.type === "finish") {
-      const r = L.recordRun(boardOf(), player.id, player.name, e.runTicks, e.lapTicks, Date.now());
-      saveBoard();
-      const pos = L.runPosition(boardOf(), player.id);
+      const r = L.recordRun(boardOf(tr), player.id, player.name, e.runTicks, e.lapTicks, Date.now());
+      saveBoard(tr);
+      const pos = L.runPosition(boardOf(tr), player.id);
       title(player, "§b§lFINISH!", `§e${L.fmtTicks(e.runTicks)}${r.run ? " §6- personal best!" : ""}`, 0, 50, 10);
-      msg(player, `§b[Ice Boat] §fFinished in §e${L.fmtTicks(e.runTicks)}§f${r.run ? " §6(new personal best!)" : ` §7(best §f${L.fmtTicks(r.entry.run)}§7)`} §8| §7rank §f#${pos} §8| §7best lap §f${L.fmtTicks(r.entry.lap)}`);
+      msg(player, `§b[Ice Boat] ${trackLabel(tr)} §fFinished in §e${L.fmtTicks(e.runTicks)}§f${r.run ? " §6(new personal best!)" : ` §7(best §f${L.fmtTicks(r.entry.run)}§7)`} §8| §7rank §f#${pos} §8| §7best lap §f${L.fmtTicks(r.entry.lap)}`);
       msg(player, "§7The next run has already started - keep going, or use the red dye to leave.");
       sound(player, "random.levelup", 1.2);
       if (r.run && pos > 0 && pos <= 3) {
-        for (const p of world.getAllPlayers()) if (p.id !== player.id) msg(p, `§b[Ice Boat] §f${player.name} §7set the §f#${pos} §7time: §e${L.fmtTicks(e.runTicks)}`);
+        for (const p of world.getAllPlayers()) if (p.id !== player.id) msg(p, `§b[Ice Boat] ${trackLabel(tr)} §f${player.name} §7set the §f#${pos} §7time: §e${L.fmtTicks(e.runTicks)}`);
         requestLeaderboardRefresh();
       }
     }
@@ -408,20 +451,22 @@ function onRaceEvents(player, rec, evs) {
 
 function hud(player, rec, t) {
   const r = rec.r;
-  const pb = boardOf()[player.id]?.run;
+  const pb = boardOf(rec.track)[player.id]?.run;
+  const SEGS = segsOf(rec.track);
   if (r.state === "grid") {
     actionbar(player, `§bDrive forward §7- the clock starts at the §fstart line§7${pb ? ` §8| §7PB §f${L.fmtTicks(pb)}` : ""}`);
     return;
   }
   const run = t - (r.runStart ?? t);
-  actionbar(player, `§fLap ${r.lap}/${IB().laps} §8| §e${L.fmtTicks(run)} §8| §7CP §f${r.next === 0 ? SEGS.length : r.next}/${SEGS.length}${pb ? ` §8| §7PB §f${L.fmtTicks(pb)}` : ""}`);
+  actionbar(player, `${trackLabel(rec.track)} §fLap ${r.lap}/${lapsOf(rec.track)} §8| §e${L.fmtTicks(run)} §8| §7CP §f${r.next === 0 ? SEGS.length : r.next}/${SEGS.length}${pb ? ` §8| §7PB §f${L.fmtTicks(pb)}` : ""}`);
 }
 
 export function raceTick() {
   if (racers.size === 0) return;
   const t = now();
-  const T = C().y;
   for (const [id, rec] of [...racers]) {
+    const c = C(rec.track);
+    const T = c.y;
     const p = playerById(id);
     if (!p) {
       dropRacer(id);
@@ -434,14 +479,14 @@ export function raceTick() {
     try {
       const loc = p.location;
       if (rec.kind === "spectate") {
-        if (loc.y < T - 8 || !inIceArea({ x: loc.x - C().x, z: loc.z - C().z }, 16)) {
-          const sp = standsSpot(C());
+        if (loc.y < T - 8 || !inIceArea({ x: loc.x - c.x, z: loc.z - c.z }, 16)) {
+          const sp = standsSpot(c, rec.track);
           teleport(p, sp.pos, sp.look);
         }
         continue;
       }
       if (rec.mountUntil !== undefined && t < rec.mountUntil) continue;
-      if (loc.y < T - 4 || !inIceArea({ x: loc.x - C().x, z: loc.z - C().z }, 8)) {
+      if (loc.y < T - 4 || !inIceArea({ x: loc.x - c.x, z: loc.z - c.z }, 8)) {
         msg(p, "§7Off the track - back to the last checkpoint.");
         toCheckpoint(p, rec);
         continue;
@@ -455,7 +500,7 @@ export function raceTick() {
         continue;
       }
       rec.offSince = undefined;
-      const evs = L.advanceRacer(rec.r, { x: loc.x - C().x, z: loc.z - C().z }, t, SEGS, IB().laps);
+      const evs = L.advanceRacer(rec.r, { x: loc.x - c.x, z: loc.z - c.z }, t, segsOf(rec.track), lapsOf(rec.track), gateHalf(rec.track));
       if (evs.length) onRaceEvents(p, rec, evs);
       if (evs.length || t >= (rec.hudAt ?? 0)) {
         rec.hudAt = t + 10;
@@ -553,110 +598,183 @@ world.afterEvents.worldLoad.subscribe(() => {
 });
 
 // -----------------------------------------------------------------------------
-//  Menus
+//  Menus (V2.9.1: the difficulty menu at the entrance)
 // -----------------------------------------------------------------------------
-function topText(n = 5) {
-  const top = L.topRuns(boardOf(), n);
+function topText(track, n = 5) {
+  const top = L.topRuns(boardOf(track), n);
   if (!top.length) return "§7No times yet - be the first!";
   return top.map((e, i) => `§f#${i + 1} §e${L.fmtTicks(e.run)} §7${e.n}`).join("\n");
 }
 
+function trackStatus(track) {
+  if (!IB()?.enabled) return "§cturned off";
+  if (building === track) return "§ebeing built...";
+  if (iceTrackReady(track)) return "§aopen";
+  return "§enot built yet";
+}
+
+/** Entrance menu: pick a difficulty (each has its own route, timing and board). */
 export async function iceBoatMenu(player) {
   const s = session(player);
   const rec = racers.get(player.id);
-  const mine = boardOf()[player.id];
-  const pos = L.runPosition(boardOf(), player.id);
-  const status = !IB()?.enabled ? "§cturned off" : building ? "§ebeing built..." : iceTrackReady() ? `§aopen §8| §7racing now: §f${iceRacerCount()}` : "§enot built yet";
+  if (s.mode === "boat" && rec) return raceMenu(player, rec);
+  const f = new ActionFormData().title("§b§lICE BOAT RACING").body(
+    [
+      "§fThree frozen circuits far away from every arena. §7Pick a difficulty - each one is its own route with its own checkpoints, timing, personal bests and leaderboard.",
+      "§8Just for fun: never changes Elo, kills, tiers, kits or quests.",
+    ].join("\n")
+  );
+  for (const id of L.TRACK_IDS) {
+    const tk = L.trackDef(id);
+    const mine = boardOf(id)[player.id];
+    f.button(`${tk.color}§l${tk.name}§r §8- ${trackStatus(id)}\n§8PB ${L.fmtTicks(mine?.run)} | ${lapsOf(id)} laps`, "textures/items/boat_oak");
+  }
+  f.button("§0Leaderboards\n§8all three difficulties", "textures/items/clock_item");
+  f.button("§0Close");
+  const r = await showForm(player, f);
+  if (!r || r.canceled || r.selection === undefined || !isValid(player)) return;
+  if (r.selection < L.TRACK_IDS.length) return trackMenu(player, L.TRACK_IDS[r.selection]);
+  if (r.selection === L.TRACK_IDS.length) return leaderboardMenu(player);
+}
+
+/** One difficulty: race / spectate / its board. */
+async function trackMenu(player, track) {
+  const tk = L.trackDef(track);
+  const mine = boardOf(track)[player.id];
+  const pos = L.runPosition(boardOf(track), player.id);
+  const racing = [...racers.values()].filter((x) => x.kind === "race" && x.track === track).length;
   const body = [
-    "§fA frozen circuit far away from every arena: a §bblue-ice boost bridge§f, a §fmountain tunnel§f, an §3underwater glass tube§f, a hairpin, a chicane and a grandstand.",
-    `§7${IB().laps} laps of ${Math.round(L.lapLength())} blocks per run. The clock starts when you cross the start line; pass every checkpoint in order.`,
-    "§8Just for fun: never changes Elo, kills, tiers, kits or quests.",
+    `${trackLabel(track)} §f- ${tk.blurb}.`,
+    `§7${lapsOf(track)} laps of ${Math.round(L.lapLength(tk.points))} blocks, ${segsOf(track).length} checkpoints. The clock starts at the start line.`,
     "",
-    `§7Track: ${status}`,
+    `§7Track: ${trackStatus(track)} §8| §7racing now: §f${racing}`,
     `§7Your best: §e${L.fmtTicks(mine?.run)}${pos ? ` §7(#${pos})` : ""} §8| §7best lap §f${L.fmtTicks(mine?.lap)}`,
     "",
-    "§b§lTop times",
-    topText(5),
+    `§b§lTop times §r${trackLabel(track)}`,
+    topText(track, 5),
   ].join("\n");
-  const f = new ActionFormData().title("§b§lICE BOAT RACING").body(body);
+  const f = new ActionFormData()
+    .title(`§b§lICE BOAT §r${trackLabel(track)}`)
+    .body(body)
+    .button("§b§lRACE!\n§8time trial on this route", "textures/items/boat_oak")
+    .button("§fSpectate\n§8from the grandstand", "textures/items/spyglass")
+    .button("§0Back");
+  const r = await showForm(player, f);
+  if (!r || r.canceled || r.selection === undefined || !isValid(player)) return;
+  if (r.selection === 0) return joinIceBoat(player, "race", track);
+  if (r.selection === 1) return joinIceBoat(player, "spectate", track);
+  return iceBoatMenu(player);
+}
+
+/** In a race (compass): checkpoint, restart, switch difficulty, spectate, leave. */
+async function raceMenu(player, rec) {
+  const tr = rec.track;
+  const mine = boardOf(tr)[player.id];
+  const f = new ActionFormData().title(`§b§lICE BOAT §r${trackLabel(tr)}`).body(`§7Your best here: §e${L.fmtTicks(mine?.run)} §8| §7best lap §f${L.fmtTicks(mine?.lap)}\n\n§b§lTop times\n${topText(tr, 5)}`);
   /** @type {(() => any)[]} */
   const acts = [];
-  if (s.mode === "boat" && rec) {
-    if (rec.kind === "race") {
-      f.button("§e§lBack to checkpoint", "textures/items/feather");
-      acts.push(() => toCheckpoint(player, rec));
-      f.button("§fRestart on the grid\n§8the clock stops", "textures/items/boat_oak");
-      acts.push(() => placeOnGrid(player, rec));
-      f.button("§7Spectate from the grandstand", "textures/items/spyglass");
-      acts.push(() => {
-        removeBoat(rec);
-        rec.kind = "spectate";
-        const sp = standsSpot(C());
-        teleport(player, sp.pos, sp.look);
-      });
-    } else {
-      f.button("§b§lRace!", "textures/items/boat_oak");
-      acts.push(() => {
-        rec.kind = "race";
-        rec.slot = freeSlot();
-        placeOnGrid(player, rec);
-      });
-    }
-    f.button("§c§lLeave Ice Boat\n§8back to the lobby", "textures/items/dye_powder_red");
-    acts.push(() => leaveIceBoat(player, "§7Left Ice Boat Racing."));
+  if (rec.kind === "race") {
+    f.button("§e§lBack to checkpoint", "textures/items/feather");
+    acts.push(() => toCheckpoint(player, rec));
+    f.button("§fRestart on the grid\n§8the clock stops", "textures/items/boat_oak");
+    acts.push(() => placeOnGrid(player, rec));
+    f.button("§7Spectate from the grandstand", "textures/items/spyglass");
+    acts.push(() => {
+      removeBoat(rec);
+      rec.kind = "spectate";
+      const sp = standsSpot(C(tr), tr);
+      teleport(player, sp.pos, sp.look);
+    });
   } else {
-    f.button("§b§lRACE!\n§8time trial on the shared track", "textures/items/boat_oak");
-    acts.push(() => joinIceBoat(player, "race"));
-    f.button("§fSpectate\n§8from the grandstand", "textures/items/spyglass");
-    acts.push(() => joinIceBoat(player, "spectate"));
+    f.button("§b§lRace!", "textures/items/boat_oak");
+    acts.push(() => {
+      rec.kind = "race";
+      rec.slot = freeSlot(tr);
+      placeOnGrid(player, rec);
+    });
   }
-  f.button("§0Leaderboard", "textures/items/clock_item");
+  for (const id of L.TRACK_IDS) {
+    if (id === tr) continue;
+    f.button(`§0Switch to ${L.trackDef(id).color}§l${L.trackDef(id).name}§r\n§8${trackStatus(id)} - the clock stops`, "textures/items/compass_item");
+    acts.push(() => switchTrack(player, rec, id));
+  }
+  f.button("§0Leaderboards", "textures/items/clock_item");
   acts.push(() => leaderboardMenu(player));
+  f.button("§c§lLeave Ice Boat\n§8back to the lobby", "textures/items/dye_powder_red");
+  acts.push(() => leaveIceBoat(player, "§7Left Ice Boat Racing."));
   f.button("§0Close");
   acts.push(() => undefined);
   const r = await showForm(player, f);
   if (!r || r.canceled || r.selection === undefined || !isValid(player)) return;
   // The world may have changed while the form was open (left, died, ...).
-  if (s.mode === "boat" && (session(player).mode !== "boat" || racers.get(player.id) !== rec)) return;
+  if (session(player).mode !== "boat" || racers.get(player.id) !== rec) return;
   acts[r.selection]?.();
 }
 
+/**
+ * Change difficulty without leaving the mode: a NEW racer state on the new
+ * track (the old run is abandoned, nothing is recorded anywhere).
+ */
+function switchTrack(player, rec, track) {
+  if (!iceTrackReady(track)) {
+    msg(player, building === track ? `§eThe ${trackLabel(track)} §etrack is being built. Try again in a minute.` : `§eThe ${trackLabel(track)} §etrack isn't built yet - it starts building now.`);
+    if (building === undefined && IB()?.enabled) buildIceTrackArea(player.name);
+    return false;
+  }
+  removeBoat(rec);
+  rec.track = track;
+  rec.r = L.newRacer();
+  rec.kind = "race";
+  rec.slot = freeSlot(track);
+  placeOnGrid(player, rec);
+  msg(player, `§b[Ice Boat] §7Now racing ${trackLabel(track)}§7. §8Times count for ${L.trackDef(track).name} only.`);
+  return true;
+}
+
 async function leaderboardMenu(player) {
-  const top = L.topRuns(boardOf(), 10);
-  const lines = top.length ? top.map((e, i) => `§f#${i + 1} §e${L.fmtTicks(e.run)} §f${e.n} §8(best lap ${L.fmtTicks(e.lap)})`) : ["§7No times yet."];
-  await showForm(player, new ActionFormData().title("§b§lIce Boat - best times").body(`§7${IB().laps} laps, fastest first:\n\n${lines.join("\n")}`).button("§0Close"));
+  const parts = [];
+  for (const id of L.TRACK_IDS) {
+    const top = L.topRuns(boardOf(id), 10);
+    const lines = top.length ? top.map((e, i) => `§f#${i + 1} §e${L.fmtTicks(e.run)} §f${e.n} §8(best lap ${L.fmtTicks(e.lap)})`) : ["§7No times yet."];
+    parts.push(`${trackLabel(id)} §8(${lapsOf(id)} laps${id === L.ORIGINAL_TRACK ? ", the original route" : ""})\n${lines.join("\n")}`);
+  }
+  await showForm(player, new ActionFormData().title("§b§lIce Boat - best times").body(`§7Fastest first, per difficulty:\n\n${parts.join("\n\n")}`).button("§0Close"));
 }
 
 /** Admin panel page. Returns "back" for the caller's back button. */
 export async function iceBoatAdminMenu(player, guard) {
-  const status = building ? "§ebuilding..." : iceTrackReady() ? "§aready" : "§cnot built";
-  const r = await showForm(
-    player,
-    new ActionFormData()
-      .title("§lIce Boat Racing")
-      .body(`§7Track: ${status} §8| §7v${state().v}/${IB().trackVersion}\n§7Racers: §f${iceRacerCount()} §8| §7spectators: §f${racers.size - iceRacerCount()}\n§7Centre: §f${C().x} ${C().y} ${C().z} §8(isolated from every arena)\n§7Best times stored: §f${Object.keys(boardOf()).length}`)
-      .button("§0Rebuild the track\n§8background build, ~1 min", "textures/items/iron_pickaxe")
-      .button("§0Send every racer to the lobby", "textures/items/bed_red")
-      .button("§0Back")
-  );
+  const lines = L.TRACK_IDS.map((id) => {
+    const c = C(id);
+    return `${trackLabel(id)} §7${trackStatus(id)} §8| §7v${state(id).v}/${IB().trackVersion} §8| §7${c.x} ${c.y} ${c.z} §8| §7times §f${Object.keys(boardOf(id)).length}`;
+  });
+  const f = new ActionFormData()
+    .title("§lIce Boat Racing")
+    .body(`${lines.join("\n")}\n§7Racers: §f${iceRacerCount()} §8| §7spectators: §f${racers.size - iceRacerCount()}\n§8Every island is isolated from the arenas. Best times are kept on a rebuild.`)
+    .button("§0Build missing tracks\n§8background build", "textures/items/iron_pickaxe");
+  for (const id of L.TRACK_IDS) f.button(`§0Rebuild ${L.trackDef(id).name}\n§8background build, ~1 min`, "textures/items/iron_pickaxe");
+  f.button("§0Send every racer to the lobby", "textures/items/bed_red").button("§0Back");
+  const r = await showForm(player, f);
   if (!r || r.canceled || r.selection === undefined || !guard()) return;
-  if (r.selection === 0) {
-    const c = await showForm(player, new MessageFormData().title("§lRebuild Ice Boat track?").body("§fRacers are sent to the lobby, then the track is rebuilt in the background. Best times are kept.").button1("§cRebuild").button2("§0Cancel"));
+  const n = L.TRACK_IDS.length;
+  if (r.selection <= n) {
+    const ids = r.selection === 0 ? undefined : [L.TRACK_IDS[r.selection - 1]];
+    const what = ids ? `the ${L.trackDef(ids[0]).name} track` : "every missing track";
+    const c = await showForm(player, new MessageFormData().title("§lBuild Ice Boat?").body(`§fRacers on ${what} are sent to the lobby, then it is (re)built in the background. Best times are kept.`).button1("§cBuild").button2("§0Cancel"));
     if (!c || c.canceled || c.selection !== 0 || !guard()) return;
-    if (building) return msg(player, "§eAlready building.");
-    msg(player, "§b[Ice Boat] §7Rebuilding the track in the background...");
-    buildIceTrackArea(player.name);
+    if (building !== undefined) return msg(player, "§eAlready building.");
+    msg(player, `§b[Ice Boat] §7Building ${what} in the background...`);
+    buildIceTrackArea(player.name, ids);
     return;
   }
-  if (r.selection === 1) {
-    let n = 0;
+  if (r.selection === n + 1) {
+    let k = 0;
     for (const id of [...racers.keys()]) {
       const p = playerById(id);
       if (p) leaveIceBoat(p, "§eAn admin sent you back to the lobby.");
       else dropRacer(id);
-      n++;
+      k++;
     }
-    msg(player, `§7Sent ${n} player(s) back.`);
+    msg(player, `§7Sent ${k} player(s) back.`);
     return;
   }
   return "back";
@@ -665,7 +783,11 @@ export async function iceBoatAdminMenu(player, guard) {
 // Lobby board next to the racer NPC (registered a tick later: import cycles).
 export function iceHoloText(id) {
   if (id !== "iceboat") return undefined;
-  const top = L.topRuns(boardOf(), 1)[0];
-  return ["§b§lICE BOAT RACING", top ? `§7Record: §e${L.fmtTicks(top.run)} §f${top.n}` : "§7Race the frozen track!"].join("\n");
+  const lines = ["§b§lICE BOAT RACING"];
+  for (const t of L.TRACK_IDS) {
+    const top = L.topRuns(boardOf(t), 1)[0];
+    lines.push(`${L.trackDef(t).color}${L.trackDef(t).name} §7${top ? `§e${L.fmtTicks(top.run)} §f${top.n}` : "no record yet"}`);
+  }
+  return lines.join("\n");
 }
 system.run(() => addHoloText(iceHoloText));

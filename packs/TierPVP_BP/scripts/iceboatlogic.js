@@ -50,6 +50,160 @@ export const TRACK_POINTS = [
   { x: -115, z: 45 },
 ];
 
+// -----------------------------------------------------------------------------
+//  V2.9.1 difficulties: three separate routes, each on its own island.
+//  MEDIUM is the ORIGINAL V2.9.0 route (same points, widths, board key
+//  tpvp:iceboatpb), so every existing record stays exactly where it was.
+//  EASY and HARD are new routes with their own island, timing, checkpoints,
+//  personal bests and leaderboard (their own world properties).
+// -----------------------------------------------------------------------------
+/** Easy: a wide stadium oval (2 straights + 2 gentle 7-step arcs). */
+function ovalPoints() {
+  const out = [{ x: -50, z: 60, f: "start" }, { x: 45, z: 60 }];
+  const arc = (cx, a0, a1) => {
+    for (let k = 1; k <= 6; k++) {
+      const a = ((a0 + ((a1 - a0) * k) / 7) * Math.PI) / 180;
+      out.push({ x: Math.round(cx + 65 * Math.cos(a)), z: Math.round(-5 + 65 * Math.sin(a)) });
+    }
+  };
+  arc(45, 90, -90);
+  out.push({ x: 45, z: -70, f: "bridge" }, { x: -50, z: -70 });
+  arc(-50, 270, 90);
+  return out;
+}
+export const EASY_POINTS = ovalPoints();
+
+/** Hard: narrow, two chicanes and three hairpins. */
+export const HARD_POINTS = [
+  { x: -90, z: 60, f: "start" },
+  { x: 30, z: 60 },
+  { x: 48, z: 48 },
+  { x: 48, z: 20, f: "chicane" },
+  { x: 58, z: 12 },
+  { x: 58, z: 0, f: "chicane" },
+  { x: 48, z: -8 },
+  { x: 48, z: -55, f: "hairpin" },
+  { x: 54, z: -66, f: "hairpin" },
+  { x: 66, z: -66, f: "hairpin" },
+  { x: 72, z: -55 },
+  { x: 72, z: 30 },
+  { x: 84, z: 40 },
+  { x: 100, z: 30 },
+  { x: 104, z: -70, f: "hairpin" },
+  { x: 96, z: -82 },
+  { x: 30, z: -82 },
+  { x: -20, z: -82 },
+  { x: -30, z: -70 },
+  { x: -30, z: -40, f: "chicane" },
+  { x: -40, z: -32 },
+  { x: -40, z: -20, f: "chicane" },
+  { x: -30, z: -12 },
+  { x: -30, z: 20, f: "hairpin" },
+  { x: -40, z: 32, f: "hairpin" },
+  { x: -55, z: 32, f: "hairpin" },
+  { x: -62, z: 20 },
+  { x: -62, z: -60 },
+  { x: -75, z: -75 },
+  { x: -100, z: -75 },
+  { x: -112, z: -60 },
+  { x: -112, z: 40 },
+  { x: -104, z: 54 },
+];
+
+/**
+ * @typedef {object} TrackDef
+ * @property {"easy"|"medium"|"hard"} id
+ * @property {string} name
+ * @property {string} color
+ * @property {number} dz            island offset (z) from CONFIG.iceboat.center
+ * @property {{x:number,z:number,f?:string}[]} points
+ * @property {number} roadHalf
+ * @property {number} wallHalf
+ * @property {number} gateHalf
+ * @property {number} [laps]        undefined = CONFIG.iceboat.laps
+ * @property {string} boardKey      world property suffix (after "tpvp:")
+ * @property {string} stateKey
+ * @property {{tunnel:number, hairpin:number[], underwater:number, bridge:number, chicane:number[], kerbs:number[]}} seg
+ * @property {{wall:string, rail:string, log:string, leaves:string}} look
+ * @property {{x1:number, x2:number, spotX:number}} stands
+ * @property {number} seed
+ * @property {string} blurb
+ */
+/** @type {Record<"easy"|"medium"|"hard", TrackDef>} */
+export const TRACKS = {
+  easy: {
+    id: "easy",
+    name: "EASY",
+    color: "§a",
+    dz: -320,
+    points: EASY_POINTS,
+    roadHalf: 5.5,
+    wallHalf: 6.5,
+    gateHalf: 8,
+    laps: 2,
+    boardKey: "iceboatpb_easy",
+    stateKey: "iceboat_easy",
+    seg: { tunnel: -1, hairpin: [], underwater: -1, bridge: 8, chicane: [], kerbs: [] },
+    look: { wall: "minecraft:smooth_quartz", rail: "minecraft:lime_stained_glass", log: "minecraft:birch_log", leaves: "minecraft:birch_leaves" },
+    stands: { x1: -45, x2: 20, spotX: -12.5 },
+    seed: 2911,
+    blurb: "a wide 11-block road round a stadium oval with gentle bends and a blue-ice boost bridge over a frozen lake",
+  },
+  medium: {
+    id: "medium",
+    name: "MEDIUM",
+    color: "§e",
+    dz: 0,
+    points: TRACK_POINTS,
+    roadHalf: ROAD_HALF,
+    wallHalf: WALL_HALF,
+    gateHalf: GATE_HALF,
+    laps: undefined,
+    boardKey: "iceboatpb",
+    stateKey: "iceboat",
+    seg: { tunnel: 4, hairpin: [6, 7], underwater: 8, bridge: 11, chicane: [14, 15], kerbs: [6, 7, 14, 15] },
+    look: { wall: "minecraft:polished_andesite", rail: "minecraft:light_blue_stained_glass", log: "minecraft:spruce_log", leaves: "minecraft:spruce_leaves" },
+    stands: { x1: -75, x2: 15, spotX: -24.5 },
+    seed: 2909,
+    blurb: "the original circuit: a blue-ice boost bridge, a mountain tunnel, an underwater glass tube, a hairpin and a chicane",
+  },
+  hard: {
+    id: "hard",
+    name: "HARD",
+    color: "§c",
+    dz: 320,
+    points: HARD_POINTS,
+    roadHalf: 2.5,
+    wallHalf: 3.5,
+    gateHalf: 4.5,
+    laps: 2,
+    boardKey: "iceboatpb_hard",
+    stateKey: "iceboat_hard",
+    seg: { tunnel: -1, hairpin: [7, 8, 9, 13, 14, 23, 24, 25], underwater: -1, bridge: -1, chicane: [3, 4, 5, 19, 20, 21], kerbs: [3, 4, 5, 7, 8, 9, 13, 14, 19, 20, 21, 23, 24, 25] },
+    look: { wall: "minecraft:polished_blackstone_bricks", rail: "minecraft:red_stained_glass", log: "minecraft:spruce_log", leaves: "minecraft:spruce_leaves" },
+    stands: { x1: -75, x2: 15, spotX: -29.5 },
+    seed: 2913,
+    blurb: "a narrow 5-block road with three hairpins and two chicanes - every wall touch costs time",
+  },
+};
+export const TRACK_IDS = /** @type {("easy"|"medium"|"hard")[]} */ (["easy", "medium", "hard"]);
+/** The original V2.9.0 route (where every pre-2.9.1 record lives). */
+/** @type {"easy"|"medium"|"hard"} */
+export const ORIGINAL_TRACK = "medium";
+
+/** @returns {TrackDef} */
+export function trackDef(id) {
+  return TRACKS[id] ?? TRACKS[ORIGINAL_TRACK];
+}
+/** Laps of a run on this track. */
+export function lapsOf(id, cfgLaps = 2) {
+  return trackDef(id).laps ?? cfgLaps;
+}
+/** Absolute centre of a track's island. */
+export function trackCenter(id, base) {
+  return { x: base.x, y: base.y, z: base.z + trackDef(id).dz };
+}
+
 /** @typedef {{a:{x:number,z:number}, b:{x:number,z:number}, len:number, d:{x:number,z:number}, mid:{x:number,z:number}, f?:string, i:number}} Segment */
 
 /** @returns {Segment[]} */
@@ -94,10 +248,10 @@ export function nearest(x, z, segs) {
 }
 
 /** Cell kind at integer cell (x, z) (cell centre = x + 0.5). */
-export function cellKind(x, z, segs) {
+export function cellKind(x, z, segs, roadHalf = ROAD_HALF, wallHalf = WALL_HALF) {
   const d = nearest(x + 0.5, z + 0.5, segs).dist;
-  if (d <= ROAD_HALF) return "road";
-  if (d <= WALL_HALF) return "wall";
+  if (d <= roadHalf) return "road";
+  if (d <= wallHalf) return "wall";
   return undefined;
 }
 
@@ -114,15 +268,15 @@ export function gateSide(seg, x, z) {
 }
 
 /** Did a move from p to q cross gate `seg` forwards inside the track? */
-export function crossed(seg, p, q) {
-  return crossFraction(seg, p, q) !== undefined;
+export function crossed(seg, p, q, gateHalf = GATE_HALF) {
+  return crossFraction(seg, p, q, gateHalf) !== undefined;
 }
 
 /** Where between p (0) and q (1) the gate was crossed forwards, or undefined. */
-export function crossFraction(seg, p, q) {
+export function crossFraction(seg, p, q, gateHalf = GATE_HALF) {
   const a = gateSide(seg, p.x, p.z);
   const b = gateSide(seg, q.x, q.z);
-  if (!(a.along < 0 && b.along >= 0 && b.lateral <= GATE_HALF && a.lateral <= GATE_HALF + 4)) return undefined;
+  if (!(a.along < 0 && b.along >= 0 && b.lateral <= gateHalf && a.lateral <= gateHalf + 4)) return undefined;
   return -a.along / (b.along - a.along);
 }
 
@@ -175,9 +329,10 @@ export function newRacer() {
  * @param {number} t tick
  * @param {Segment[]} segs
  * @param {number} laps
+ * @param {number} [gateHalf] the track's gate half-width (V2.9.1 difficulties)
  * @returns {{type:"start"|"gate"|"lap"|"finish", gate?:number, lapTicks?:number, runTicks?:number, lap?:number}[]}
  */
-export function advanceRacer(r, pos, t, segs, laps) {
+export function advanceRacer(r, pos, t, segs, laps, gateHalf = GATE_HALF) {
   /** @type {{type:"start"|"gate"|"lap"|"finish", gate?:number, lapTicks?:number, runTicks?:number, lap?:number}[]} */
   const ev = [];
   const prev = r.prev;
@@ -186,7 +341,7 @@ export function advanceRacer(r, pos, t, segs, laps) {
   r.prevT = t;
   if (!prev) return ev;
   const g = r.next;
-  const f = crossFraction(segs[g], prev, pos);
+  const f = crossFraction(segs[g], prev, pos, gateHalf);
   if (f === undefined) return ev;
   // The exact crossing moment between the two samples (fair timing at any sample rate).
   t = prevT + (t - prevT) * f;

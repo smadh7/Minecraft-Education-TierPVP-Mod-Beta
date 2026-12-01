@@ -18,7 +18,9 @@
 // =============================================================================
 import { Plan } from "./builder.js";
 import { rng } from "./util.js";
-import { segments, nearest, distToSegment, ROAD_HALF, WALL_HALF } from "./iceboatlogic.js";
+import { segments, nearest, distToSegment, trackDef } from "./iceboatlogic.js";
+// V2.9.1: every function takes a track id ("easy" | "medium" | "hard"; the
+// default is "medium" = the original route, built exactly as in V2.9.0).
 
 /** Track area relative to the centre (inclusive). */
 export const ICE_AREA = { x1: -128, x2: 127, z1: -96, z2: 95 };
@@ -50,16 +52,17 @@ const B = {
   lantern: "minecraft:lantern",
 };
 
-/** Feature segment indexes (see TRACK_POINTS `f`). */
-const SEG = { tunnel: 4, hairpin: [6, 7], underwater: 8, bridge: 11, chicane: [14, 15] };
 const MOUNTAIN_R = 18;
 const AQUA_R = 7;
 const LAKE_R = 20;
 
-/** Where spectators stand (relative): on the grandstand, looking at the start line. */
+/** Where spectators stand on the ORIGINAL (medium) track (relative). */
 export const STANDS_SPOT = { x: -24.5, dy: 5, z: 70.5, yaw: 180 };
-/** Grandstand box (relative x range + rows). */
-const STANDS = { x1: -75, x2: 15, z0: 65, rows: 7 };
+const STAND_ROWS = 7;
+/** Grandstand box of a track: next to its start straight (z = 60), behind its wall. */
+function standsOf(tk) {
+  return { x1: tk.stands.x1, x2: tk.stands.x2, z0: Math.floor(59.5 + tk.wallHalf) + 1, rows: STAND_ROWS };
+}
 
 /** Absolute bounds of the whole build. */
 export function iceTrackBounds(c) {
@@ -84,20 +87,23 @@ export function inIceArea(rel, margin = 0) {
 // -----------------------------------------------------------------------------
 //  Cell classification (computed once, cached)
 // -----------------------------------------------------------------------------
-let cache;
+/** @type {Map<string, any>} */
+const caches = new Map();
 /**
  * Per cell (relative): track kind, nearest segment, distance; plus the
  * feature distances used for the scenery. Only cells near a segment are
  * measured (per-segment bounding boxes), the rest is "far".
  */
-function cells() {
-  if (cache) return cache;
-  const segs = segments();
+function cells(id = "medium") {
+  const tk = trackDef(id);
+  const hit = caches.get(tk.id);
+  if (hit) return hit;
+  const segs = segments(tk.points);
   const W = ICE_AREA.x2 - ICE_AREA.x1 + 1;
   const H = ICE_AREA.z2 - ICE_AREA.z1 + 1;
   const dist = new Float32Array(W * H).fill(1e9);
   const segOf = new Int16Array(W * H).fill(-1);
-  const R = Math.max(WALL_HALF + 1, 12);
+  const R = Math.max(tk.wallHalf + 1, 12);
   for (const s of segs) {
     const x1 = Math.max(ICE_AREA.x1, Math.floor(Math.min(s.a.x, s.b.x) - R));
     const x2 = Math.min(ICE_AREA.x2, Math.ceil(Math.max(s.a.x, s.b.x) + R));
@@ -113,53 +119,61 @@ function cells() {
         }
       }
   }
-  cache = { segs, W, H, dist, segOf };
+  const cache = { segs, W, H, dist, segOf, tk };
+  caches.set(tk.id, cache);
   return cache;
 }
 
-function at(x, z) {
-  const c = cells();
+function at(x, z, id = "medium") {
+  const c = cells(id);
   if (x < ICE_AREA.x1 || x > ICE_AREA.x2 || z < ICE_AREA.z1 || z > ICE_AREA.z2) return { d: 1e9, seg: -1 };
   const k = (z - ICE_AREA.z1) * c.W + (x - ICE_AREA.x1);
   return { d: c.dist[k], seg: c.segOf[k] };
 }
 
 /** "road" | "wall" | undefined for a relative cell. */
-export function trackCell(x, z) {
-  const { d } = at(x, z);
-  if (d <= ROAD_HALF) return "road";
-  if (d <= WALL_HALF) return "wall";
+export function trackCell(x, z, id = "medium") {
+  const { d } = at(x, z, id);
+  const tk = trackDef(id);
+  if (d <= tk.roadHalf) return "road";
+  if (d <= tk.wallHalf) return "wall";
   return undefined;
 }
 
-const dSeg = (x, z, i) => distToSegment(x + 0.5, z + 0.5, cells().segs[i]);
-const inAqua = (x, z) => dSeg(x, z, SEG.underwater) <= AQUA_R;
-const mountainTop = (y0, x, z) => {
-  const d = dSeg(x, z, SEG.tunnel);
+/** Distance to feature segment `i` of track `id` (no such feature = far away). */
+const dSeg = (x, z, i, id = "medium") => (i < 0 ? 1e9 : distToSegment(x + 0.5, z + 0.5, cells(id).segs[i]));
+const inAqua = (x, z, id = "medium") => dSeg(x, z, trackDef(id).seg.underwater, id) <= AQUA_R;
+const mountainTop = (y0, x, z, id = "medium") => {
+  const d = dSeg(x, z, trackDef(id).seg.tunnel, id);
   if (d > MOUNTAIN_R) return undefined;
   return y0 + 8 - Math.round(Math.max(0, d - 4) * 1.8);
 };
-const inStands = (x, z) => x >= STANDS.x1 && x <= STANDS.x2 && z >= STANDS.z0 && z < STANDS.z0 + STANDS.rows + 1;
+const inStands = (x, z, id = "medium") => {
+  const S = standsOf(trackDef(id));
+  return x >= S.x1 && x <= S.x2 && z >= S.z0 && z < S.z0 + S.rows + 1;
+};
 
 /**
  * Column recipe for one relative cell: disjoint [y1, y2, block] ranges
  * (absolute y). Air ranges clear whatever was there.
  * @returns {[number, number, string][]}
  */
-export function columnOf(x, z, T) {
+export function columnOf(x, z, T, id = "medium") {
+  const tk = trackDef(id);
+  const SEG = tk.seg;
   const G = T - GROUND_DROP;
   /** @type {[number, number, string][]} */
   const col = [];
-  const kind = trackCell(x, z);
-  const { seg } = at(x, z);
+  const kind = trackCell(x, z, id);
+  const { seg } = at(x, z, id);
   // --- Aquarium (underwater tube) ---------------------------------------
-  if (inAqua(x, z)) {
+  if (inAqua(x, z, id)) {
     const edge = [
       [1, 0],
       [-1, 0],
       [0, 1],
       [0, -1],
-    ].some(([dx, dz]) => !inAqua(x + dx, z + dz));
+    ].some(([dx, dz]) => !inAqua(x + dx, z + dz, id));
     col.push([G, G, B.ground], [T - 3, T - 3, B.glass], [T + 7, T + 7, B.glass]);
     col.push([G + 1, T - 4, B.base]); // a solid foundation under the tank
     if (kind) {
@@ -171,15 +185,15 @@ export function columnOf(x, z, T) {
     return col;
   }
   // --- Mountain (tunnel) ------------------------------------------------
-  const top = mountainTop(T, x, z);
+  const top = mountainTop(T, x, z, id);
   if (top !== undefined && top > G + 1) {
     col.push([G, G, B.ground]);
     if (kind) {
-      col.push([G + 1, T - 3, B.stone], ...trackColumn(x, z, T, kind, seg));
+      col.push([G + 1, T - 3, B.stone], ...trackColumn(x, z, T, kind, seg, id));
       if (top >= T + 5) {
         // tunnel: ceiling + rock above (the track column ends at T + 1 / air to T + 6)
         strip(col, T, T + 6);
-        if (kind === "road") col.push([T, T + 3, "minecraft:air"], [T + 4, T + 4, (x + z) % 6 === 0 && at(x, z).d <= 1.5 ? B.light : B.stone]);
+        if (kind === "road") col.push([T, T + 3, "minecraft:air"], [T + 4, T + 4, (x + z) % 6 === 0 && at(x, z, id).d <= 1.5 ? B.light : B.stone]);
         else col.push([T, T + 4, B.stone]);
         if (top > T + 5) col.push([T + 5, top - 1, B.stone]);
         col.push([top, top, B.snow]);
@@ -190,10 +204,11 @@ export function columnOf(x, z, T) {
     return col;
   }
   // --- Island ground ------------------------------------------------------
-  const lake = dSeg(x, z, SEG.bridge) <= LAKE_R;
+  const lake = dSeg(x, z, SEG.bridge, id) <= LAKE_R;
   col.push([G, G, lake ? B.lake : B.ground]);
   // --- Grandstand -------------------------------------------------------
-  if (!kind && inStands(x, z)) {
+  if (!kind && inStands(x, z, id)) {
+    const STANDS = standsOf(tk);
     const row = z - STANDS.z0; // 0 = floor next to the wall
     col.push([G + 1, T - 2, B.base]);
     if (row === 0) col.push([T - 1, T - 1, B.base], [T, T + 6, "minecraft:air"]);
@@ -202,10 +217,10 @@ export function columnOf(x, z, T) {
     return col;
   }
   if (!kind) return col;
-  col.push(...trackColumn(x, z, T, kind, seg));
+  col.push(...trackColumn(x, z, T, kind, seg, id));
   // Bridge pillars every 12 blocks under the walls.
   if (seg === SEG.bridge && kind === "wall") {
-    const s = cells().segs[SEG.bridge];
+    const s = cells(id).segs[SEG.bridge];
     const t = (x + 0.5 - s.a.x) * s.d.x + (z + 0.5 - s.a.z) * s.d.z;
     if (Math.round(t) % 12 === 0) col.push([G + 1, T - 3, B.base]);
   }
@@ -227,23 +242,24 @@ function strip(col, y1, y2) {
  * The road / wall column at the road level (T - 2 .. T + 6).
  * @returns {[number, number, string][]}
  */
-function trackColumn(x, z, T, kind, seg) {
-  const bridge = seg === SEG.bridge;
+function trackColumn(x, z, T, kind, seg, id = "medium") {
+  const tk = trackDef(id);
+  const bridge = seg >= 0 && seg === tk.seg.bridge;
   const base = bridge ? B.plank : B.base;
   if (kind === "road") {
-    const boost = bridge && at(x, z).d <= 1.5;
+    const boost = bridge && at(x, z, id).d <= 1.5;
     return [
       [T - 2, T - 2, base],
       [T - 1, T - 1, boost ? B.boost : B.road],
       [T, T + 6, "minecraft:air"],
     ];
   }
-  const kerb = SEG.hairpin.includes(seg) || SEG.chicane.includes(seg);
-  const low = bridge ? B.glass : kerb ? (((x + z) >> 1) & 1 ? B.kerbA : B.kerbB) : B.wall;
+  const kerb = tk.seg.kerbs.includes(seg);
+  const low = bridge ? B.glass : kerb ? (((x + z) >> 1) & 1 ? B.kerbA : B.kerbB) : tk.look.wall;
   return [
     [T - 2, T - 1, base],
     [T, T, low],
-    [T + 1, T + 1, B.rail],
+    [T + 1, T + 1, tk.look.rail],
     [T + 2, T + 6, "minecraft:air"],
   ];
 }
@@ -258,7 +274,7 @@ function trackColumn(x, z, T, kind, seg) {
  * @param {{x:number,y:number,z:number}} c centre
  * @param {{min:{x:number,z:number}, max:{x:number,z:number}}} [box]
  */
-export function buildIceTrack(c, box = undefined) {
+export function buildIceTrack(c, box = undefined, id = "medium") {
   const p = new Plan();
   const T = c.y;
   const x1 = box ? box.min.x - c.x : ICE_AREA.x1;
@@ -267,10 +283,10 @@ export function buildIceTrack(c, box = undefined) {
   const z2 = box ? box.max.z - c.z : ICE_AREA.z2;
   for (let z = z1; z <= z2; z++) {
     let runStart = x1;
-    let cur = columnOf(x1, z, T);
+    let cur = columnOf(x1, z, T, id);
     let curKey = JSON.stringify(cur);
     for (let x = x1 + 1; x <= x2 + 1; x++) {
-      const next = x <= x2 ? columnOf(x, z, T) : undefined;
+      const next = x <= x2 ? columnOf(x, z, T, id) : undefined;
       const k = next ? JSON.stringify(next) : "";
       if (x > x2 || k !== curKey) {
         for (const [ya, yb, id] of cur) if (yb >= ya) p.box(c.x + runStart, ya, c.z + z, c.x + x - 1, yb, c.z + z, id);
@@ -280,22 +296,24 @@ export function buildIceTrack(c, box = undefined) {
       }
     }
   }
-  decorate(p, c, { x1, x2, z1, z2 });
-  arch(p, c, { x1, x2, z1, z2 });
+  decorate(p, c, { x1, x2, z1, z2 }, id);
+  arch(p, c, { x1, x2, z1, z2 }, id);
   return p;
 }
 
 /** Trees + ice spikes on free island cells (deterministic). */
-function decorate(p, c, r) {
+function decorate(p, c, r, id = "medium") {
+  const tk = trackDef(id);
+  const S = standsOf(tk);
   const G = c.y - GROUND_DROP;
-  const rand = rng(2909);
+  const rand = rng(tk.seed);
   for (let i = 0; i < 160; i++) {
     const x = Math.floor(ICE_AREA.x1 + 4 + rand() * (ICE_AREA.x2 - ICE_AREA.x1 - 8));
     const z = Math.floor(ICE_AREA.z1 + 4 + rand() * (ICE_AREA.z2 - ICE_AREA.z1 - 8));
     const spike = rand() < 0.3;
     const h = spike ? 5 + Math.floor(rand() * 9) : 6;
     if (x - 2 < r.x1 || x + 2 > r.x2 || z - 2 < r.z1 || z + 2 > r.z2) continue; // another section's (or on a border)
-    if (at(x, z).d < 9 || inAqua(x, z) || mountainTop(c.y, x, z) !== undefined || dSeg(x, z, SEG.bridge) <= LAKE_R || inStands(x, z) || (Math.abs(z - 68) < 7 && x > STANDS.x1 - 4 && x < STANDS.x2 + 4)) continue;
+    if (at(x, z, id).d < tk.wallHalf + 4.5 || inAqua(x, z, id) || mountainTop(c.y, x, z, id) !== undefined || dSeg(x, z, tk.seg.bridge, id) <= LAKE_R || inStands(x, z, id) || (Math.abs(z - (S.z0 + 3)) < 7 && x > S.x1 - 4 && x < S.x2 + 4)) continue;
     const ax = c.x + x;
     const az = c.z + z;
     if (spike) {
@@ -303,27 +321,29 @@ function decorate(p, c, r) {
       p.box(ax - 1, G + 1, az, ax + 1, G + 2, az, B.lake);
       p.box(ax, G + 1, az - 1, ax, G + 2, az + 1, B.lake);
     } else {
-      p.box(ax - 2, G + 3, az - 2, ax + 2, G + 4, az + 2, B.leaves);
-      p.box(ax - 1, G + 5, az - 1, ax + 1, G + 6, az + 1, B.leaves);
-      p.set(ax, G + 7, az, B.leaves);
-      p.box(ax, G + 1, az, ax, G + h, az, B.log);
+      p.box(ax - 2, G + 3, az - 2, ax + 2, G + 4, az + 2, tk.look.leaves);
+      p.box(ax - 1, G + 5, az - 1, ax + 1, G + 6, az + 1, tk.look.leaves);
+      p.set(ax, G + 7, az, tk.look.leaves);
+      p.box(ax, G + 1, az, ax, G + h, az, tk.look.log);
     }
   }
 }
 
 /** Start / finish arch over gate 0 (checkered beam). */
-function arch(p, c, r) {
-  const s = cells().segs[0];
+function arch(p, c, r, id = "medium") {
+  const s = cells(id).segs[0];
   const T = c.y;
   const gx = Math.floor(s.mid.x);
   if (gx < r.x1 || gx > r.x2) return;
   const perp = { x: -s.d.z, z: s.d.x };
-  // walls are the cells at lateral -5 and +4 (the 8-wide road is cells -4..3)
-  for (let k = -5; k <= 4; k++) {
+  // walls are the cells at lateral -(h+1) and +h (the road is cells -h..h-1);
+  // h = 4 on the original track (8-wide road, walls at -5 / +4)
+  const h = Math.ceil(trackDef(id).roadHalf);
+  for (let k = -h - 1; k <= h; k++) {
     const x = Math.floor(s.mid.x + perp.x * k);
     const z = Math.floor(s.mid.z + perp.z * k);
     if (z < r.z1 || z > r.z2) continue;
-    const pillar = k === -5 || k === 4;
+    const pillar = k === -h - 1 || k === h;
     if (pillar) for (let y = T; y <= T + 6; y++) p.set(c.x + x, y, c.z + z, (y + k) % 2 === 0 ? B.black : B.white);
     p.set(c.x + x, T + 6, c.z + z, k % 2 === 0 ? B.black : B.white);
     p.set(c.x + x, T + 7, c.z + z, k % 2 === 0 ? B.white : B.black);
@@ -331,11 +351,15 @@ function arch(p, c, r) {
 }
 
 /** Absolute spectator spot. */
-export function standsSpot(c) {
-  return { pos: { x: c.x + STANDS_SPOT.x, y: c.y + STANDS_SPOT.dy, z: c.z + STANDS_SPOT.z }, look: { x: c.x + STANDS_SPOT.x, y: c.y + 2, z: c.z + 60 } };
+export function standsSpot(c, id = "medium") {
+  const tk = trackDef(id);
+  const S = standsOf(tk);
+  const sx = tk.stands.spotX;
+  const sz = S.z0 + 5.5;
+  return { pos: { x: c.x + sx, y: c.y + STANDS_SPOT.dy, z: c.z + sz }, look: { x: c.x + sx, y: c.y + 2, z: c.z + 60 } };
 }
 
 /** Test helper: nearest segment for a relative point. */
-export function nearestSeg(x, z) {
-  return nearest(x, z, cells().segs);
+export function nearestSeg(x, z, id = "medium") {
+  return nearest(x, z, cells(id).segs);
 }

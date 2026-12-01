@@ -26,6 +26,11 @@ const A = await import(url("arenas.js"));
 const ready = Object.fromEntries(A.ALL_ARENAS.map((a) => [a.id, true]));
 H.store.set(`${CONFIG.ns}:arenas`, JSON.stringify({ v: W.buildVersion, lv: W.lobbyVersion, av: W.afkVersion, xv: W.annexVersion, ready, lobby: true }));
 if (scenario.startsWith("iceboat")) H.store.set(`${CONFIG.ns}:iceboat`, JSON.stringify({ v: CONFIG.iceboat.trackVersion, built: scenario !== "iceboat-unbuilt" }));
+if (scenario === "iceboat-tracks") {
+  // V2.9.1 difficulties: all three islands built; a V2.9.0 record on the original route.
+  for (const k of ["iceboat_easy", "iceboat_hard"]) H.store.set(`${CONFIG.ns}:${k}`, JSON.stringify({ v: CONFIG.iceboat.trackVersion, built: true }));
+  H.store.set(`${CONFIG.ns}:iceboatpb`, JSON.stringify({ "-9": { n: "OldRacer", run: 2400, lap: 1150, runs: 3, at: 1 } }));
+}
 await import(url("main.js"));
 for (const a of A.ALL_ARENAS) a.ready = true;
 E.fire("world.afterEvents.worldLoad", {});
@@ -322,6 +327,80 @@ else if (scenario === "iceboat" || scenario === "iceboat-unbuilt") {
     out.profileUnchanged = prof(a) === profBefore;
     void cmds;
   }
+}
+if (scenario === "iceboat-tracks") {
+  // V2.9.1: EASY / MEDIUM / HARD - separate routes, timing, boards; no cross-submission.
+  const IBm = await import(url("iceboat.js"));
+  const LG = await import(url("iceboatlogic.js"));
+  const IC = CONFIG.iceboat;
+  const a = join("-1", "Alpha");
+  E.advance(40);
+  await drain();
+  a.ridingOn = undefined;
+  const orig = a.getComponent;
+  a.getComponent = (c) => (c === "minecraft:riding" || c === "riding" ? (a.ridingOn && a.ridingOn.isValid ? { entityRidingOn: a.ridingOn } : undefined) : orig(c));
+  const boatsOf = () => H.entities.filter((e) => e.typeId === "minecraft:boat" && e.hasTag(`tpvp_iceboat_${a.id.replace(/-/g, "m")}`));
+  const sit = () => (a.ridingOn = boatsOf()[0]);
+  const board = (id) => LG.parseBoard(H.store.get(`${CONFIG.ns}:${LG.trackDef(id).boardKey}`));
+  const driveTrack = (id, laps, centreOf = id) => {
+    const segs = LG.segments(LG.trackDef(id).points);
+    const c = LG.trackCenter(centreOf, IC.center);
+    for (let lap = 0; lap < laps; lap++)
+      for (const sg of segs)
+        for (let t = 0; t < sg.len; t += 3) {
+          a.location = { x: c.x + sg.a.x + sg.d.x * t, y: c.y, z: c.z + sg.a.z + sg.d.z * t };
+          E.advance(2);
+        }
+    const sg0 = segs[0];
+    for (let t = 0; t <= sg0.len / 2 + 4; t += 3) {
+      a.location = { x: c.x + sg0.a.x + sg0.d.x * t, y: c.y, z: c.z + sg0.a.z + sg0.d.z * t };
+      E.advance(2);
+    }
+  };
+  out.ready = LG.TRACK_IDS.map((id) => IBm.iceTrackReady(id));
+  out.oldRecordKept = board("medium")["-9"]?.run === 2400;
+  // EASY
+  out.joinedEasy = IBm.joinIceBoat(a, "race", "easy");
+  E.advance(10);
+  sit();
+  const ec = LG.trackCenter("easy", IC.center);
+  out.onEasyIsland = Math.abs(a.location.z - ec.z) < 120;
+  driveTrack("easy", LG.lapsOf("easy", IC.laps));
+  out.easyRun = board("easy")[a.id]?.run ?? null;
+  out.easyExpected = Math.round((LG.lapLength(LG.trackDef("easy").points) * LG.lapsOf("easy", IC.laps)) / 1.5);
+  out.mediumAfterEasy = board("medium")[a.id]?.run ?? null;
+  out.hardAfterEasy = board("hard")[a.id]?.run ?? null;
+  // cross-submission: an EASY racer driving the MEDIUM route (on the medium island) is pulled back, never timed
+  const runsEasy = board("easy")[a.id]?.runs ?? 0;
+  driveTrack("medium", 1, "medium");
+  out.crossRunsEasy = (board("easy")[a.id]?.runs ?? 0) - runsEasy;
+  out.crossMedium = board("medium")[a.id]?.run ?? null;
+  out.pulledBack = a.msgs.some((m) => m.includes("Off the track"));
+  // HARD via the in-race switch (internal: the menu calls it)
+  IBm.leaveIceBoat(a);
+  E.advance(25);
+  await drain();
+  out.joinedHard = IBm.joinIceBoat(a, "race", "hard");
+  E.advance(10);
+  sit();
+  driveTrack("hard", LG.lapsOf("hard", IC.laps));
+  out.hardRun = board("hard")[a.id]?.run ?? null;
+  out.hardExpected = Math.round((LG.lapLength(LG.trackDef("hard").points) * LG.lapsOf("hard", IC.laps)) / 1.5);
+  out.easyRunAfterHard = board("easy")[a.id]?.run ?? null;
+  // MEDIUM (the original route): its own board, old record untouched
+  IBm.leaveIceBoat(a);
+  E.advance(25);
+  await drain();
+  IBm.joinIceBoat(a, "race", "medium");
+  E.advance(10);
+  sit();
+  driveTrack("medium", IC.laps);
+  out.mediumRun = board("medium")[a.id]?.run ?? null;
+  out.oldRecordStill = board("medium")["-9"]?.run === 2400;
+  out.holo = IBm.iceHoloText("iceboat");
+  IBm.leaveIceBoat(a);
+  E.advance(25);
+  out.boatsLeft = H.entities.filter((e) => e.typeId === "minecraft:boat").length;
 }
 const errors = H.log.filter((l) => /^\[(timer-error|event-error)\]/.test(l));
 out.errors = errors.length;

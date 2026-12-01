@@ -74,7 +74,7 @@ export const LOBBY2_HOLOS = {
   duo: { x: 38.0, y: 4.4, z: 30.5, lines: 4 },
   vows: { x: -31.5, y: 3.9, z: -35.5, lines: 2 },
   // 2.9 Ice Boat Racing (an entity + hologram next to the spawn, no rebuild)
-  iceboat: { x: -4.5, y: 3.9, z: 11.5, lines: 2 },
+  iceboat: { x: -4.5, y: 4.3, z: 11.5, lines: 4 }, // V2.9.1: one record line per difficulty
 };
 
 /**
