@@ -505,6 +505,7 @@ function waterAt(v) {
   }
 }
 const WATER_IDS = new Set(["minecraft:water", "minecraft:flowing_water"]);
+export const EMPTY_BUCKET = "minecraft:bucket";
 
 function judge(player, d, t) {
   const loc = player.location;
@@ -773,11 +774,15 @@ export async function trainMenu(player) {
   else endTraining(player, "§7Left the training tower.");
 }
 
-// Training hotbar items.
+// Training hotbar items (+ V2.9.1: the empty bucket never scoops the clutch water).
 world.beforeEvents.itemUse.subscribe((ev) => {
   const player = ev.source;
   const s = session(player);
   if (s.mode !== "clutch") return;
+  if (ev.itemStack?.typeId === EMPTY_BUCKET) {
+    if (clutchPickupVerdict(player)) ev.cancel = true;
+    return;
+  }
   const which = trainItemOf(ev.itemStack);
   if (!which) return;
   ev.cancel = true;
@@ -815,6 +820,32 @@ export function clutchBucketVerdict(player, cells) {
   if (!cells.every(inside)) return "§cOnly inside your own lane.";
   d.usedBucket = true;
   return undefined;
+}
+
+/**
+ * V2.9.1 ROOT CAUSE FIX ("the water is removed almost immediately and the
+ * clutch is not credited"). Once the water bucket is emptied, slot 0 holds an
+ * EMPTY bucket - and nothing in the add-on ever guarded the empty bucket
+ * (protection.js only knew water / lava / powder-snow buckets). Every further
+ * use - the use button still held (touch, controller and mouse repeat the
+ * use while held), a double tap, the vanilla "MLG and pick it back up"
+ * reflex - scooped the clutch water straight back up: the water vanished,
+ * the bucket was full again, the player hit the pad dry (FAIL) or stood in
+ * it for less than the confirm window ("left the water" = FAIL).
+ * Now an empty bucket can't pick up anything while the player is on a
+ * Water Clutch tower; the lane is cleaned by the script AFTER the result.
+ * Returns true = cancel this use (null = not a Water Clutch player).
+ * @param {import("@minecraft/server").Player} player
+ * @returns {boolean|null}
+ */
+export function clutchPickupVerdict(player) {
+  if (session(player).mode !== "clutch" && !drops.has(player.id)) return null;
+  const s = session(player);
+  if (now() - (s.wcPickupNote ?? -100) >= 40) {
+    s.wcPickupNote = now();
+    system.run(() => isValid(player) && actionbar(player, "§bYour water stays until the result - no need to pick it up."));
+  }
+  return true;
 }
 
 /**

@@ -28,7 +28,7 @@ import { openLobbyMenu, showProfileOf } from "./ui.js";
 import { ffaPlayers } from "./ffa.js";
 import { markPracticeDirty } from "./practice.js";
 import { eventProtects, eventHoldsLiquids } from "./eventhooks.js";
-import { clutchBucketVerdict, clutchBucketUsed } from "./clutch.js";
+import { clutchBucketVerdict, clutchBucketUsed, clutchPickupVerdict, EMPTY_BUCKET } from "./clutch.js";
 import { buildVerdict } from "./roles.js";
 
 /** Direction enum value -> the neighbouring cell (blockFace of an interaction). */
@@ -163,6 +163,12 @@ world.beforeEvents.playerInteractWithBlock.subscribe((ev) => {
   const id = item.typeId;
   const player = ev.player;
   const loc = ev.block.location;
+  // V2.9.1 Water Clutch root cause: an EMPTY bucket scooped the clutch water
+  // back up (held use button / double tap) - see clutch.js clutchPickupVerdict.
+  if (id === EMPTY_BUCKET && clutchPickupVerdict(player)) {
+    ev.cancel = true;
+    return;
+  }
   if (BUCKETS.has(id)) {
     // V2.4 bucket fix. Every refusal now tells the player why (before, a
     // few refusals were silent and looked like the liquid "vanished"), and

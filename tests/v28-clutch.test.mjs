@@ -173,7 +173,7 @@ function useBucketOnPad(p, lane, engineRejects) {
 /** The engine's view of a player who fell onto the pad: in water only if there is water. */
 function landOnPad(p, lane, { lagInWater = false } = {}) {
   p.location = { x: L.x + lane.mx + 0.5, y: L.y + 1, z: L.z + lane.mz + 0.5 };
-  const wet = blockAt(p.location) === "minecraft:water";
+  const wet = /^minecraft:(flowing_)?water$/.test(blockAt(p.location));
   p.isInWater = wet && !lagInWater;
   p.isOnGround = true;
   if (!wet) C.onClutchHurt(p, "fall"); // the engine reports (and the add-on cancels) the fall damage
@@ -487,5 +487,146 @@ test("2.8.1: one trainee's reset never touches another trainee's water", () => {
   tick(CC.confirmTicks + 2);
   assert.equal(profileOf(t1).clutch.train.s >= 1, true, "t1's clutch counted");
   C.leaveClutch(t1, "spawn");
+  players = [];
+});
+
+// =============================================================================
+//  V2.9.1 P0: "the water is placed, removed almost immediately, no credit"
+//  Root cause: the EMPTY bucket (slot 0 after the water is placed) was never
+//  guarded, so a held use button / double tap / reflex pickup scooped the
+//  clutch water back up. These tests fail on V2.9.0 and pass on V2.9.1.
+// =============================================================================
+/**
+ * The engine's empty-bucket pickup, both ways Bedrock can route it: the
+ * block-interaction before-event (aiming at the water block) and the plain
+ * item-use before-event. If no handler cancels it the water is gone and the
+ * bucket is full again - exactly the reported symptom.
+ */
+function scoopWater(p, lane, via = "block") {
+  const cell = padCell(lane);
+  const item = p.items[p.selectedSlotIndex];
+  const ev =
+    via === "block"
+      ? { player: p, itemStack: item, block: { typeId: blockAt(cell), x: cell.x, y: cell.y, z: cell.z, location: cell }, blockFace: "Up", isFirstEvent: false, cancel: false }
+      : { source: p, itemStack: item, cancel: false };
+  for (const f of handlers[via === "block" ? "before.playerInteractWithBlock" : "before.itemUse"]) f(ev);
+  if (!ev.cancel && item?.typeId === "minecraft:bucket" && blockAt(cell) === "minecraft:water") {
+    blocks.delete(bk(cell));
+    p.items[p.selectedSlotIndex] = { typeId: "minecraft:water_bucket", amount: 1 };
+  }
+  return ev;
+}
+const attempts = (p) => (profileOf(p).clutch?.wins ?? 0) + (profileOf(p).clutch?.losses ?? 0);
+
+test("2.9.1 ROOT CAUSE: held use button right after placing (empty bucket) can't scoop the water back up -> SUCCESS once", () => {
+  const [a, b] = startMatch(["sc1", "sc2"]);
+  const la = laneOf(a);
+  const lb = laneOf(b);
+  useBucketOnPad(a, la, false);
+  useBucketOnPad(b, lb, false);
+  // The button is still held: the engine repeats the use with the now-empty bucket.
+  for (let i = 0; i < 3; i++) {
+    assert.equal(scoopWater(a, la, "block").cancel, true, "block path refused");
+    assert.equal(scoopWater(b, lb, "item").cancel, true, "item-use path refused");
+    tick(1);
+  }
+  assert.equal(blockAt(padCell(la)), "minecraft:water", "a's water persists");
+  assert.equal(blockAt(padCell(lb)), "minecraft:water", "b's water persists");
+  assert.equal(a.items[0].typeId, "minecraft:bucket", "bucket stays empty (no refill)");
+  landOnPad(a, la);
+  landOnPad(b, lb);
+  tick(CC.confirmTicks + 2);
+  assert.equal(rating(a), CC.startRating + CC.successDelta);
+  assert.equal(rating(b), CC.startRating + CC.successDelta);
+  assert.equal(attempts(a), 1, "exactly one rating for the attempt");
+  assert.equal(blockAt(padCell(la)), "minecraft:water", "no cleanup before the result screen ends");
+  tick(30);
+  assert.equal(attempts(a), 1, "never rated twice");
+  finish();
+  assert.equal(blockAt(padCell(la)), "minecraft:air", "cleaned after the result");
+  assert.equal(blockAt(padCell(lb)), "minecraft:air");
+});
+
+test("2.9.1: the guard is scoped - an empty bucket outside Water Clutch is not touched", () => {
+  const p = fakePlayer("out1");
+  players = [p];
+  assert.equal(C.clutchPickupVerdict(p), null);
+  p.items[0] = { typeId: "minecraft:bucket", amount: 1 };
+  const ev = { source: p, itemStack: p.items[0], cancel: false };
+  for (const f of handlers["before.itemUse"]) f(ev);
+  assert.equal(ev.cancel, false);
+  players = [];
+});
+
+test("2.9.1: water placed on the landing tick, and a few ticks earlier, both count", () => {
+  const [a, b] = startMatch(["tm1", "tm2"]);
+  const la = laneOf(a);
+  const lb = laneOf(b);
+  useBucketOnPad(b, lb, false);
+  tick(3); // b: slightly earlier
+  useBucketOnPad(a, la, false); // a: the very last moment, same tick as the landing
+  landOnPad(a, la);
+  landOnPad(b, lb);
+  tick(CC.confirmTicks + 2);
+  assert.equal(rating(a), CC.startRating + CC.successDelta);
+  assert.equal(rating(b), CC.startRating + CC.successDelta);
+  finish();
+});
+
+test("2.9.1: flowing water under the feet counts as a water landing (source and flowing)", () => {
+  const [a] = startMatch(["fw1"]);
+  const la = laneOf(a);
+  d_markBucket(a, la);
+  blocks.set(bk(padCell(la)), "minecraft:flowing_water");
+  landOnPad(a, la);
+  a.isInWater = true;
+  decide();
+  assert.equal(rating(a), CC.startRating + CC.successDelta);
+  finish();
+});
+/** A legal bucket use whose water the engine spreads somewhere we decide (flowing test). */
+function d_markBucket(p, lane) {
+  const ev = useBucketOnPad(p, lane, true);
+  assert.equal(ev.cancel, false);
+  tick(1); // the script follow-up places the source
+  blocks.delete(bk(padCell(lane)));
+}
+
+test("2.9.1: a water landing whose water disappears before the confirm window ends is still a SUCCESS (not 'left the water')", () => {
+  const [a, b] = startMatch(["gw1", "gw2"]);
+  const la = laneOf(a);
+  useBucketOnPad(a, la, false);
+  landOnPad(a, la);
+  tick(2); // in water, waiting for the confirm window
+  blocks.delete(bk(padCell(la))); // the water goes (any reason)
+  a.isInWater = false;
+  landOnPad(b, laneOf(b)); // b: dry = FAIL still counts
+  tick(CC.confirmTicks + 2);
+  assert.equal(rating(a), CC.startRating + CC.successDelta);
+  assert.equal(rating(b), CC.startRating - CC.failDelta, "failures still count");
+  assert.equal(attempts(a) + attempts(b), 2, "one rating each");
+  finish();
+});
+
+test("2.9.1: training - the empty-bucket guard works, repeats each count once, never rated", () => {
+  const t = fakePlayer("trr1");
+  players = [t];
+  C.startTraining(t, C.trainHeights()[0]);
+  for (let drop = 1; drop <= 3; drop++) {
+    for (let i = 0; i < 200 && C.clutchPhase?.(t) !== "falling" && t.perms[MOVE] !== true; i++) tick();
+    tick(CC.trainCountdownTicks + 4);
+    const lane = laneOf(t);
+    if (!lane) break;
+    t.items[0] = { typeId: "minecraft:water_bucket", amount: 1 };
+    const ev = useBucketOnPad(t, lane, false);
+    if (ev.cancel) break; // not falling yet in this simulated cycle
+    assert.equal(scoopWater(t, lane, "block").cancel, true);
+    landOnPad(t, lane);
+    tick(CC.confirmTicks + 2);
+    assert.equal(profileOf(t).clutch.train.s, drop, `drop ${drop} counted exactly once`);
+  }
+  assert.ok(profileOf(t).clutch.train.s >= 1);
+  assert.equal(profileOf(t).clutch.rating ?? CC.startRating, CC.startRating, "never rated");
+  C.leaveClutch(t, "spawn");
   players = [];
 });

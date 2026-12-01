@@ -288,10 +288,19 @@ export function judgeLanding(s, cfg) {
     if (s.sinceRelease - since >= cfg.confirmTicks) return { verdict: "success", why: "landed in water" };
     return { verdict: "wait", waterSince: since };
   }
-  // Down on the pad, dry: a landing without water (backup for a missing
-  // fall-damage report). A water landing that already started but is no
-  // longer in water (walked out) before confirming is a fail too.
-  if (s.onGround && s.feetY < s.padTop + 0.2) return { verdict: "fail", why: s.waterSince !== undefined ? "left the water" : "no water" };
+  // V2.9.1: the landing already happened IN water (down at the pad, in water,
+  // no fall damage). Up to V2.9.0 a single dry tick before the confirm window
+  // ended was a FAIL ("left the water") - so a water landing whose water was
+  // scooped back up (the empty bucket was never guarded) or that the player
+  // stepped out of was punished. The confirm window only exists so a late
+  // fall-damage report can still turn it into a fail (checked first, above).
+  if (s.waterSince !== undefined) {
+    if (s.sinceRelease - s.waterSince >= cfg.confirmTicks) return { verdict: "success", why: "landed in water" };
+    return { verdict: "wait", waterSince: s.waterSince };
+  }
+  // Down on the pad, dry, never in water: a landing without water (backup
+  // for a missing fall-damage report).
+  if (s.onGround && s.feetY < s.padTop + 0.2) return { verdict: "fail", why: "no water" };
   if (s.sinceRelease >= cfg.timeoutTicks) return { verdict: "void", why: "no landing (timeout)" };
   return { verdict: "wait", waterSince: undefined };
 }

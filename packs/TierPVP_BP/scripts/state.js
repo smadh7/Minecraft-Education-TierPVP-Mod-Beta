@@ -30,6 +30,7 @@
  * @property {number} [queueSince]
  * @property {{id:string, name:string, tick:number}} [lastAttacker]
  * @property {SwapTrack} swap
+ * @property {number} [wcPickupNote] V2.9.1: last "keep your water" hint (Water Clutch empty-bucket guard)
  * @property {number} lastMenuTick
  * @property {number} [lastChatTick]
  * @property {number} [glideTicks]   elytra ticks used this life (Mace kit budget)
