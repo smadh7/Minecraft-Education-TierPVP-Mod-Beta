@@ -25,3 +25,5 @@ export const ButtonState = { Pressed: "Pressed", Released: "Released" };
 export const StructureSaveMode = { World: "World", Memory: "Memory" };
 export class MolangVariableMap { constructor() { this.v = {}; } setColorRGB(n, c) { this.v[n] = c; } setColorRGBA(n, c) { this.v[n] = c; } setFloat(n, f) { this.v[n] = f; } setVector3(n, x) { this.v[n] = x; } }
 export const EntityInitializationCause = { Born: "Born", Event: "Event", Loaded: "Loaded", Spawned: "Spawned", Transformed: "Transformed" };
+export const HudElement = { PaperDoll: 0, Armor: 1, ToolTips: 2, TouchControls: 3, Crosshair: 4, Hotbar: 5, Health: 6, ProgressBar: 7, Hunger: 8, AirBubbles: 9, HorseHealth: 10, StatusEffects: 11, ItemText: 12 };
+export const HudVisibility = { Hide: 0, Reset: 1 };

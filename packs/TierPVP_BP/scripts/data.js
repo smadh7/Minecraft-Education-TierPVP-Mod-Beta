@@ -27,7 +27,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} streak
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
- * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on)
+ * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean, flashFx?:string}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on); flashFx: V2.10 flash screen effects "full"|"soft"|"off" (absent = full)
  * @property {number} [combatLogs]
  * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
  * @property {{w:number,l:number,boss:number,best:Record<string,number>}} [practice]

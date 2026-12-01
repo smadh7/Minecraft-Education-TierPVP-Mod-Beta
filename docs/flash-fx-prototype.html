@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TierPvP V2.10 - Victory Flash screen-effect prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* DESIGN PROTOTYPE ONLY. Minecraft Education cannot run HTML/CSS: the game
+     shows the same PNG frames through the resource-pack HUD
+     (packs/TierPVP_RP/ui/hud_screen.json "tpvp_flash_fx"), switched by the
+     behaviour pack (scripts/flashfx.js timeline -> title tokens). */
+  body { margin: 0; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
+  header { padding: 10px 16px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  header b { color: #ff2ea4; }
+  select, button { font: inherit; padding: 4px 10px; }
+  #stage { position: relative; width: min(96vw, 960px); aspect-ratio: 16 / 9; margin: 0 auto; overflow: hidden;
+    background: linear-gradient(#6ea0e6 0 60%, #5a9446 60% 100%); image-rendering: auto; }
+  /* stand-in "game view": two blocky players */
+  .mob { position: absolute; bottom: 22%; width: 4%; height: 22%; background: #3b5bdb; }
+  .mob::before { content: ""; position: absolute; top: -36%; left: 0; width: 100%; height: 36%; background: #c99b72; }
+  #killer { left: 38%; } #victim { left: 58%; background: #c92a2a; }
+  .fx, .bar { position: absolute; left: 0; width: 100%; pointer-events: none; display: none; }
+  .fx { top: 0; height: 100%; }
+  .bar { height: 9%; background: #000; }
+  #barTop { top: 0; } #barBottom { bottom: 0; }
+  #skip { position: absolute; bottom: 1.4%; left: 50%; transform: translateX(-50%); display: none;
+    background: rgba(0,0,0,.7); color: #fff; padding: 2px 10px; font: 13px monospace; text-shadow: 1px 1px #333; }
+  #fade { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #log { width: min(96vw, 960px); margin: 8px auto; font: 12px monospace; color: #999; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <b>Victory Flash - screen-effect prototype</b>
+  <label>Flash <select id="flash"></select></label>
+  <label>Intensity <select id="intensity"><option>full</option><option>soft</option><option>off</option></select></label>
+  <button id="play">Play</button>
+  <span>SKIP: <kbd>Space</kbd> / <kbd>Shift</kbd> (after 0.5 s)</span>
+</header>
+<div id="stage">
+  <div class="mob" id="killer"></div><div class="mob" id="victim"></div>
+  <div id="frames"></div>
+  <div class="bar" id="barTop"></div><div class="bar" id="barBottom"></div>
+  <div id="skip"></div>
+  <div id="fade"></div>
+</div>
+<div id="log"></div>
+<script type="module">
+  // Serve the repository root (e.g. `python3 -m http.server`) and open
+  // /docs/flash-fx-prototype.html - browsers block module imports from file://.
+  import * as FX from "../packs/TierPVP_BP/scripts/flashfx.js";
+  const TICKS = { spark: 54, blitz: 70, clash: 72, domain: 80, ratio: 72, collapse: 68, four_black: 88, train_choke: 90, button: 84 };
+  const $ = (id) => document.getElementById(id);
+  for (const id of Object.keys(TICKS)) $("flash").append(new Option(id, id));
+  const frames = {};
+  for (const [name, f] of Object.entries(FX.FX_FRAMES)) {
+    const img = document.createElement("img");
+    img.className = "fx";
+    img.src = `../packs/TierPVP_RP/${FX.FX_TEXTURE_DIR}/${f.tex}.png`;
+    img.style.opacity = f.alpha;
+    $("frames").append(img);
+    frames[f.code] = img;
+  }
+  let timers = [], t0 = 0, skipped = false;
+  // Mirror of the HUD bindings: visibility = "does the title contain this token".
+  function render(title) {
+    for (const [code, img] of Object.entries(frames)) img.style.display = title.includes(`${FX.FX_MARK}§${code}`) ? "block" : "none";
+    const bars = title.includes(FX.FX_BARS) ? "block" : "none";
+    $("barTop").style.display = $("barBottom").style.display = bars;
+    const i = title.indexOf(FX.FX_SKIP);
+    $("skip").style.display = i >= 0 ? "block" : "none";
+    $("skip").textContent = i >= 0 ? title.slice(i + FX.FX_SKIP.length).replace(/§./g, "") : "";
+  }
+  function stop() { timers.forEach(clearTimeout); timers = []; render(FX.FX_CLEAR); }
+  function play() {
+    stop();
+    skipped = false;
+    const id = $("flash").value, total = TICKS[id], fx = $("intensity").value;
+    const ups = FX.fxUpdates(id, total);
+    $("log").textContent = FX.fxSegments(id, total).map((s) => `${String(s.t).padStart(3)}t  ${s.frame} (${s.dur}t)`).join("\n");
+    t0 = performance.now();
+    for (const u of ups) timers.push(setTimeout(() => render(FX.fxTitle(u, fx, FX.skipText("KeyboardAndMouse"))), u.t * 50));
+    timers.push(setTimeout(() => { $("fade").style.opacity = 1; }, (total - 4) * 50));
+    timers.push(setTimeout(() => { $("fade").style.opacity = 0; }, (total + 4) * 50));
+  }
+  $("play").onclick = play;
+  addEventListener("keydown", (e) => {
+    if (!timers.length || skipped || (e.key !== " " && e.key !== "Shift")) return;
+    if (performance.now() - t0 < FX.SKIP_GRACE * 50) return;
+    skipped = true;
+    $("fade").style.opacity = 1;
+    setTimeout(() => { stop(); $("fade").style.opacity = 0; }, 150);
+    e.preventDefault();
+  });
+</script>
+</body>
+</html>

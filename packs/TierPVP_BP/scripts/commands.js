@@ -35,6 +35,7 @@ import { dataCheck } from "./datadiag.js";
 import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
 import { buildPanel, exitBuild } from "./roles.js";
 import { devCommand } from "./devpanel.js";
+import { skipFlash } from "./flash.js";
 import { leaveIceBoat, iceBoatMenu } from "./iceboat.js";
 import { effectCommand } from "./effectcmd.js";
 
@@ -151,6 +152,13 @@ export function registerCommands(reg) {
   });
   reg.registerCommand(def("spawn", "Return to spawn (forfeits an active duel)."), toSpawn);
   reg.registerCommand(def("hub", "Return to spawn (forfeits an active duel)."), toSpawn);
+  // V2.10: skip YOUR view of the Victory Flash that is playing (fallback for the JUMP / SNEAK skip).
+  reg.registerCommand(
+    def("skip", "Skip your view of the Victory Flash playing right now (only yours; never a cutscene)."),
+    playerCmd((player) => {
+      if (!skipFlash(player)) msg(player, "§7Nothing to skip right now.");
+    })
+  );
   reg.registerCommand(
     def("afk", "Go to (or leave) the protected AFK garden. Not usable in combat."),
     playerCmd((player) => toggleAfk(player))

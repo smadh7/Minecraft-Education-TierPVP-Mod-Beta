@@ -552,6 +552,7 @@ export function validateProfile(raw, eloCfg) {
   // V2.4 settings (optional: V2.3 exports simply don't have them).
   if (typeof st.questHud === "boolean") p.settings.questHud = st.questHud;
   if (typeof st.watchFlashes === "boolean") p.settings.watchFlashes = st.watchFlashes;
+  if (st.flashFx === "full" || st.flashFx === "soft" || st.flashFx === "off") p.settings.flashFx = st.flashFx; // V2.10
   if (typeof st.animal === "string" && /^[a-z0-9_]{1,32}$/.test(st.animal)) p.settings.animal = st.animal;
   if (isCount(raw.combatLogs)) p.combatLogs = raw.combatLogs;
   if (Array.isArray(raw.clTimes)) p.clTimes = raw.clTimes.filter((t) => typeof t === "number" && Number.isFinite(t)).slice(-20);
@@ -798,6 +799,7 @@ export function mergeV24(incoming, existing, policy = "skip") {
   }
   if (e.settings && p.settings) {
     for (const k of ["questHud", "watchFlashes"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
+    if (e.settings.flashFx === "full" || e.settings.flashFx === "soft" || e.settings.flashFx === "off") p.settings.flashFx = e.settings.flashFx;
   }
   if (typeof e.dataVersion === "number") p.dataVersion = Math.max(e.dataVersion, p.dataVersion ?? 0);
   return p;

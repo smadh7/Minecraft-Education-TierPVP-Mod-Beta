@@ -28,29 +28,42 @@
 //     pose, and restore() plays the empty "reset" animation on the same
 //     controller, so an aborted flash never leaves anybody bent. If the
 //     engine refuses an animation, the scene still plays without it.
+//   - V2.10: full-screen "anime edit" frames (resource-pack textures shown by
+//     the HUD through title tokens, flashfx.js), letterbox bars, the HUD
+//     hidden while it plays (and put back), an intensity setting
+//     (full / soft / off) and a per-player SKIP: JUMP or SNEAK (keyboard,
+//     controller, touch) or /tpvp:skip. Skipping ends only THAT player's
+//     viewing; kill, rewards, Elo and the other participant are untouched.
+//     Only flashes are skippable (cutscenepolicy.js) - never a cutscene.
 //  Safety: every flash ends in restore() - camera clear, movement back,
 //  invisibility removed, stand-in removed, temporary button restored - on
 //  finish, death, disconnect, a hard timeout (maxTicks) and after a
 //  restart (startup sweep + join cleanup).
 // =============================================================================
-import { world, system, InputButton, ButtonState, BlockPermutation, EasingType, MolangVariableMap } from "@minecraft/server";
+import { world, system, InputButton, ButtonState, BlockPermutation, EasingType, MolangVariableMap, HudElement, HudVisibility } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { profileOf } from "./data.js";
 import { onV24, setFlashBusy, setVictimHold } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
-import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
+import { holdInput, releaseInput, hasHold, OWNERS } from "./inputlock.js";
 import { dim, now, msg, sound, playerById, isValid, teleport, flashPromptTitle, clearFlashPrompt } from "./util.js";
 import { equippedFlash, FLASHES } from "./cosmetics.js";
 import { inCutscene } from "./rankfx.js";
 import { FLASH_ANIMS, animId, ANIM_CONTROLLER, RESET_ANIM } from "./flashanims.js";
 import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason, killerPath, actorPath, burstPoints, stepColor, RGBA_PARTICLES, DIRECTED_PARTICLES, frameShot, trainPath, TRAIN_TYPE } from "./flashscript.js";
 import { pushSky, popSky, FLASH_SKY } from "./skyframe.js";
+import { fxUpdates, fxTitle, fxIntensity, skipText, FX_CLEAR, SKIP_GRACE } from "./flashfx.js";
+import { isSkippable, VICTORY_FLASH } from "./cutscenepolicy.js";
 
 const F = CONFIG.v24.flash;
 const STANDIN_TYPE = "tpvp:lobby_npc";
 export const FLASH_TAG = "tpvp_flash";
 const TMP_KEY = "tpvp:flashtmp";
+/** V2.10: players whose HUD a flash hid (journal: a restart / reconnect mid-flash still puts it back). */
+const HUD_KEY = "tpvp:flashhud";
+/** HUD parts hidden while a flash plays. Touch controls stay (the touch JUMP / SNEAK buttons are the SKIP). */
+export const FLASH_HIDDEN_HUD = [HudElement.PaperDoll, HudElement.Armor, HudElement.ToolTips, HudElement.Crosshair, HudElement.Hotbar, HudElement.Health, HudElement.ProgressBar, HudElement.Hunger, HudElement.AirBubbles, HudElement.HorseHealth, HudElement.StatusEffects, HudElement.ItemText];
 /** V2.6: ticks between the teleport back and the camera release (inside the black end fade). */
 export const END_CAMERA_DELAY = 3;
 
@@ -64,13 +77,15 @@ const running = new Map();
 const busyPlayers = new Set();
 /** arenaId -> running flash count */
 const busyArenas = new Map();
+/** V2.10: player ids with a flash overlay on screen */
+const fxActive = new Set();
 let seq = 0;
 
 setFlashBusy((id) => busyPlayers.has(id) || holds.has(id));
 setVictimHold((player) => holdVictim(player));
 
 export function flashState() {
-  return { pending: pending.size, holds: holds.size, running: running.size, busyPlayers: busyPlayers.size };
+  return { pending: pending.size, holds: holds.size, running: running.size, busyPlayers: busyPlayers.size, fx: fxActive.size, hudHidden: hudJournal().size };
 }
 
 /** "Watch Victory Flashes" preference (default on). */
@@ -271,7 +286,7 @@ function start(o) {
     rot = killer.getRotation();
   } catch {}
   const home = { loc: { ...killer.location }, rot };
-  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false, props: [] };
+  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false, props: [], kind: VICTORY_FLASH, skipped: new Set(), vanished: false };
   running.set(id, run);
   busyPlayers.add(killer.id);
   if (o.victim) {
@@ -293,6 +308,9 @@ function start(o) {
   }
   // V2.8: cutscene backdrop (per-player fog) for the viewers.
   for (const p of viewers(run)) pushSky(p, FLASH_SKY[o.flashId] ?? "night");
+  // V2.10: screen effects + SKIP label (one title per frame change, no per-tick loop).
+  for (const p of viewers(run)) beginFx(run, p);
+  for (const u of fxUpdates(o.flashId, total)) run.timers.push(system.runTimeout(() => fxStep(run, u), Math.max(1, u.t)));
   // Steps
   for (const st of steps) {
     if (st.t > total) continue;
@@ -320,9 +338,14 @@ function audience(run) {
   return out;
 }
 
-/** Players whose camera follows the scene: killer + victim only. */
+/** Players whose camera follows the scene: killer + victim only (V2.10: minus those who skipped). */
 function viewers(run) {
-  return [run.killerId, run.victimId].map((id) => (id ? playerById(id) : undefined)).filter((p) => p && isValid(p));
+  return [run.killerId, run.victimId].map((id) => (id && !run.skipped?.has(id) ? playerById(id) : undefined)).filter((p) => p && isValid(p));
+}
+
+/** The killer as a performer (undefined once they skipped: they are back in the game). */
+function killerOf(run) {
+  return run.skipped?.has(run.killerId) ? undefined : playerById(run.killerId);
 }
 
 function actorOf(run) {
@@ -451,7 +474,7 @@ function play(run, st) {
         buttonOp(run, st.op);
         break;
       case "anim":
-        animOp(st.who === "k" ? playerById(run.killerId) : actorOf(run), st.name);
+        animOp(st.who === "k" ? killerOf(run) : actorOf(run), st.name);
         break;
       case "train":
         trainOp(run, st);
@@ -582,11 +605,11 @@ function playPath(run, getEnt, path, onMove) {
 
 function killerOp(run, st) {
   const fr = run.frame;
-  const k = playerById(run.killerId);
+  const k = killerOf(run);
   if (!k) return;
   const before = { ...(fr.k ?? fr.K) };
   const path = killerPath(fr, st);
-  playPath(run, () => playerById(run.killerId), path, (pos) => {
+  playPath(run, () => killerOf(run), path, (pos) => {
     fr.k = { ...pos };
     run.killerMoved = true;
   });
@@ -608,6 +631,7 @@ function actorOp(run, op) {
   if (!a) return;
   const fr = run.frame;
   if (op === "vanish") {
+    run.vanished = true;
     if (run.victimId) {
       try {
         a.addEffect("invisibility", 60, { amplifier: 0, showParticles: false });
@@ -674,7 +698,9 @@ function restore(run, why) {
     } catch {}
   }
   running.delete(run.id);
-  busyPlayers.delete(run.killerId);
+  // V2.10: a killer who skipped is no longer part of this run (they may be in a new one).
+  const killerSkipped = run.skipped?.has(run.killerId);
+  if (!killerSkipped) busyPlayers.delete(run.killerId);
   if (run.victimId) busyPlayers.delete(run.victimId);
   const n = (busyArenas.get(run.arenaId) ?? 1) - 1;
   if (n > 0) busyArenas.set(run.arenaId, n);
@@ -687,20 +713,12 @@ function restore(run, why) {
     } catch {}
     run.standin = undefined;
   }
-  const k = playerById(run.killerId);
+  const k = killerSkipped ? undefined : playerById(run.killerId);
   if (k) {
     // V2.4.1: the killer moved during the scene - put them back exactly where
     // (and how) they stood, so a flash never repositions anyone. Not when
     // the killer themselves left / died / was sent elsewhere ("killer").
-    if (run.killerMoved && run.home && why !== "killer") {
-      const ks = session(k);
-      const same = run.preview ? ks.mode === "lobby" : ks.arenaId === run.arenaId;
-      if (same) {
-        try {
-          k.teleport(run.home.loc, { rotation: run.home.rot });
-        } catch {}
-      }
-    }
+    if (why !== "killer") sendKillerBack(run, k);
     resetPlayer(k, why === "end");
     clearFlashPrompt(k);
     if (why === "end" && !run.preview) sound(k, "random.orb", 1.4, 0.6);
@@ -718,6 +736,17 @@ function restore(run, why) {
   }
 }
 
+/** Put the killer back exactly where (and how) they stood, if the scene moved them and they are still in that game. */
+function sendKillerBack(run, k) {
+  if (!run.killerMoved || !run.home) return;
+  const ks = session(k);
+  const same = run.preview ? ks.mode === "lobby" : ks.arenaId === run.arenaId;
+  if (!same) return;
+  try {
+    k.teleport(run.home.loc, { rotation: run.home.rot });
+  } catch {}
+}
+
 /**
  * Camera / movement / flags / pose back to normal for one player.
  * @param {boolean} [underFade] V2.6: normal ending - the screen is black
@@ -731,6 +760,7 @@ function resetPlayer(p, underFade = false) {
   lock(p, false);
   animOp(p, RESET_ANIM);
   popSky(p); // V2.8 cutscene backdrop
+  endFx(p); // V2.10 overlay + HUD
   const clear = () => {
     try {
       // Never cut another cinematic that started meanwhile (rank-up scene).
@@ -743,6 +773,137 @@ function resetPlayer(p, underFade = false) {
 }
 
 // -----------------------------------------------------------------------------
+//  V2.10 screen effects (resource-pack overlay + hidden HUD) and SKIP
+// -----------------------------------------------------------------------------
+/** @type {Set<string>|undefined} */
+let hudSet;
+function hudJournal() {
+  if (!hudSet) {
+    hudSet = new Set();
+    try {
+      const raw = world.getDynamicProperty(HUD_KEY);
+      if (typeof raw === "string") for (const id of JSON.parse(raw)) if (typeof id === "string") hudSet.add(id);
+    } catch {}
+  }
+  return hudSet;
+}
+/** Tests: forget the cached journal (= a fresh boot reads it again). */
+export function _reloadHudJournalForTest() {
+  hudSet = undefined;
+}
+function hudJournalWrite() {
+  try {
+    world.setDynamicProperty(HUD_KEY, hudSet && hudSet.size ? JSON.stringify([...hudSet]) : undefined);
+  } catch {}
+}
+
+function fxTitleOptions() {
+  return { fadeInDuration: 0, stayDuration: 40, fadeOutDuration: 0, subtitle: "" };
+}
+
+/** A viewer's flash starts: remember their intensity, hide the HUD (not touch controls). */
+function beginFx(run, p) {
+  const s = session(p);
+  const fx = fxIntensity(profileOf(p));
+  s.flashFx = fx;
+  s.titleBusyUntil = run.t0 + run.total + 5; // the quest tracker waits
+  fxActive.add(p.id);
+  if (fx === "off") return;
+  try {
+    p.onScreenDisplay.setHudVisibility(HudVisibility.Hide, FLASH_HIDDEN_HUD);
+    hudJournal().add(p.id);
+    hudJournalWrite();
+  } catch {}
+}
+
+/** One overlay frame change for every (non-skipped) viewer. */
+function fxStep(run, u) {
+  for (const p of viewers(run)) {
+    const s = session(p);
+    let mode;
+    try {
+      mode = p.inputInfo?.lastInputModeUsed;
+    } catch {}
+    try {
+      p.onScreenDisplay.setTitle(fxTitle(u, s.flashFx ?? "full", skipText(mode)), fxTitleOptions());
+    } catch {}
+  }
+}
+
+/** Overlay off + HUD back (idempotent; only undoes what a flash did). */
+function endFx(p) {
+  const s = session(p);
+  if (fxActive.delete(p.id) || s.flashFx) {
+    try {
+      p.onScreenDisplay.setTitle(FX_CLEAR, { fadeInDuration: 0, stayDuration: 1, fadeOutDuration: 0, subtitle: "" });
+    } catch {}
+    s.flashFx = undefined;
+    s.titleBusyUntil = 0;
+    s.questHud = undefined;
+  }
+  if (hudJournal().has(p.id)) {
+    try {
+      p.onScreenDisplay.setHudVisibility(HudVisibility.Reset, FLASH_HIDDEN_HUD);
+    } catch {}
+    hudJournal().delete(p.id);
+    hudJournalWrite();
+  }
+}
+
+/**
+ * SKIP: ends THIS player's viewing only. The kill, rewards and Elo were
+ * settled before the flash started; the other participant keeps watching.
+ * Never acts on anything but a Victory Flash (cutscenepolicy.js), never
+ * during another cinematic (rank-up scene, Cosmic scene).
+ * @returns {boolean} skipped
+ */
+export function skipFlash(player) {
+  if (!player) return false;
+  const id = player.id;
+  const run = [...running.values()].find((r) => !r.done && (r.killerId === id || r.victimId === id) && !r.skipped.has(id));
+  if (!run || !isSkippable(run.kind)) return false;
+  if (now() - run.t0 < SKIP_GRACE) return false; // the press that started it / a jump still held from the fight
+  if (inCutscene(player) || hasHold(id, OWNERS.cosmic)) return false; // another cinematic owns the screen
+  run.skipped.add(id);
+  try {
+    player.camera.fade({ fadeColor: { red: 0, green: 0, blue: 0 }, fadeTime: { fadeInTime: 0.05, holdTime: 0.1, fadeOutTime: 0.3 } });
+  } catch {}
+  if (id === run.killerId) {
+    busyPlayers.delete(id);
+    sendKillerBack(run, player);
+    resetPlayer(player, true);
+  } else {
+    run.victimId = undefined;
+    busyPlayers.delete(id);
+    holds.delete(id);
+    resetPlayer(player, true);
+    try {
+      player.removeEffect("invisibility");
+    } catch {}
+    sendHome(player);
+    // The killer still watching gets a stand-in to finish the scene on.
+    if (!run.vanished && !run.standin && viewers(run).length) {
+      const at = run.frame.a ?? run.frame.A;
+      run.standin = spawnStandin({ ...run.frame, A: at }, player.name);
+    }
+  }
+  try {
+    player.onScreenDisplay.setActionBar("§7Victory Flash skipped.");
+  } catch {}
+  if (!viewers(run).length) restore(run, "skip");
+  return true;
+}
+
+// JUMP or SNEAK (keyboard, controller or the touch buttons). The input API is
+// readable while input permissions are off (the flash freezes movement).
+world.afterEvents.playerButtonInput.subscribe(
+  (ev) => {
+    if (busyPlayers.has(ev.player.id)) skipFlash(ev.player);
+  },
+  { buttons: [InputButton.Jump, InputButton.Sneak], state: ButtonState.Pressed },
+);
+
+// -----------------------------------------------------------------------------
 //  Disconnect / death / restart
 // -----------------------------------------------------------------------------
 /** A participant left or died: end their flash, drop their pending flash. */
@@ -752,6 +913,8 @@ export function flashAbortFor(playerId) {
     if (pl) clearFlashPrompt(pl);
   }
   for (const run of [...running.values()]) {
+    // V2.10: a killer who skipped is already out of the scene - the victim keeps watching.
+    if (run.killerId === playerId && run.skipped?.has(playerId)) continue;
     if (run.killerId === playerId || run.victimId === playerId) {
       if (run.victimId === playerId) {
         // Never touch a player who left - but DO release their flags
@@ -770,7 +933,7 @@ export function flashAbortFor(playerId) {
 world.afterEvents.playerLeave.subscribe((ev) => flashAbortFor(ev.playerId));
 // The killer left the arena some other way (/spawn, event cleanup...).
 onArenaExit((e) => {
-  for (const run of [...running.values()]) if (!run.preview && run.killerId === e.playerId) restore(run, "killer");
+  for (const run of [...running.values()]) if (!run.preview && run.killerId === e.playerId && !run.skipped?.has(e.playerId)) restore(run, "killer");
 });
 world.afterEvents.entityDie.subscribe((ev) => {
   try {
@@ -823,6 +986,13 @@ system.runInterval(() => {
   for (const [id, pd] of pending) if (t > pd.until) pending.delete(id);
   for (const run of running.values()) if (t - run.t0 > F.maxTicks + 20) restore(run, "timeout");
   sweepStandins();
+  // V2.10: an overlay / hidden HUD never outlives the flash (only players who had one are looked at).
+  for (const id of [...fxActive]) {
+    if (busyPlayers.has(id)) continue;
+    const pl = playerById(id);
+    if (pl) endFx(pl);
+    else fxActive.delete(id);
+  }
 }, 100);
 
 /** For combat.js: a flash participant can neither hurt nor be hurt. */

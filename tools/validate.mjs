@@ -141,7 +141,11 @@ ok(`${files.length} script files, imports resolve, only stable modules used`);
   };
   for (const f of files) {
     const src = readFileSync(join(scriptsDir, f), "utf8");
-    for (const m of src.matchAll(/"(textures\/[a-z0-9_\/]+)"/g)) check(f, m[1]);
+    for (const m of src.matchAll(/"(textures\/[a-z0-9_\/]+)"/g)) {
+      const rp = join(root, "packs", "TierPVP_RP", m[1]);
+      if (existsSync(rp) || existsSync(`${rp}.png`)) continue; // V2.10: the add-on's own texture folder / file
+      check(f, m[1]);
+    }
   }
   for (const k of KITS) check(`kit ${k.id} icon`, k.icon);
   const walk = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? walk(join(dir, d.name)) : [join(dir, d.name)])) : []);
@@ -150,6 +154,15 @@ ok(`${files.length} script files, imports resolve, only stable modules used`);
     for (const m of src.matchAll(/"(textures\/(?:entity|items|blocks)\/[a-z0-9_\/]+)"/g)) {
       const own = ["png", "tga"].some((e) => existsSync(join(root, "packs", "TierPVP_RP", `${m[1]}.${e}`)));
       if (!own) check(f.slice(root.length + 1), m[1]);
+    }
+  }
+  // V2.10: resource-pack UI images (flash screen effects) - own file or vanilla.
+  for (const f of walk(join(root, "packs", "TierPVP_RP", "ui")).filter((x) => x.endsWith(".json"))) {
+    const src = readFileSync(f, "utf8");
+    for (const m of src.matchAll(/"texture": "(textures\/[a-z0-9_\/]+)"/g)) {
+      const own = ["png", "tga"].some((e) => existsSync(join(root, "packs", "TierPVP_RP", `${m[1]}.${e}`)));
+      if (!own) check(f.slice(root.length + 1), m[1]);
+      else n++;
     }
   }
   ok(`${n} texture references exist`);

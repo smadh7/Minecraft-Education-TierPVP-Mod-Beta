@@ -1,3 +1,7 @@
+# Upgrading to V2.10.0
+
+**Short version:** install `TierPVP-v2.10.0.mcaddon` (both packs) over V2.9.2 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays at 28. The only new profile field is the optional `settings.flashFx` ("soft" / "off"; absent = full), which export and import carry over. There is one new world property, `tpvp:flashhud`: a short list of players whose HUD a running flash hid. It is empty when no flash is playing. From V2.9.1 or older, the steps below still run once. Rolling back to V2.9.2 is safe: V2.9.2 ignores `settings.flashFx` and `tpvp:flashhud`.
+
 # Upgrading to V2.9.2
 
 **Short version:** install `TierPVP-v2.9.2.mcaddon` over V2.9.1 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays at 28, no profile field is added and no backup label is added. A damaged shared value (roles, Ice Boat board, admin log, OG totals) is copied to `tpvp:bak:damaged:<key>` the first time it is read. From V2.9.0 or older, the V2.9.1 steps below still run once. Rolling back to V2.9.1 is safe: the data is identical, and V2.9.1 ignores the `bak:damaged` copies.

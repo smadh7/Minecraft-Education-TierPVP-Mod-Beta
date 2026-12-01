@@ -15,7 +15,7 @@
       },
       {
         "binding_type": "view",
-        "source_property_name": "(((#hud_title_text_string - '§j§t§q') = #hud_title_text_string) and ((#hud_title_text_string - '§j§f§p') = #hud_title_text_string))",
+        "source_property_name": "((((#hud_title_text_string - '§j§t§q') = #hud_title_text_string) and ((#hud_title_text_string - '§j§f§p') = #hud_title_text_string)) and ((#hud_title_text_string - '§j§f§u') = #hud_title_text_string))",
         "target_property_name": "#visible"
       }
     ]
@@ -151,8 +151,445 @@
           },
           {
             "tpvp_flash_prompt@hud.tpvp_flash_prompt": {}
+          },
+          {
+            "tpvp_flash_fx@hud.tpvp_flash_fx": {}
           }
         ]
+      }
+    ]
+  },
+  "tpvp_flash_fx": {
+    "type": "panel",
+    "size": [
+      "100%",
+      "100%"
+    ],
+    "anchor_from": "center",
+    "anchor_to": "center",
+    "layer": 30,
+    "bindings": [
+      {
+        "binding_name": "#hud_title_text_string"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "((not ((#hud_title_text_string - '§j§f§u') = #hud_title_text_string)) and (not (#hud_title_text_string = '§j§f§u')))",
+        "target_property_name": "#visible"
+      }
+    ],
+    "controls": [
+      {
+        "tpvp_fx_bar_top": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/solid_black",
+          "size": [
+            "100%",
+            "9%"
+          ],
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "layer": 2,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§u§b') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_bar_bottom": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/solid_black",
+          "size": [
+            "100%",
+            "9%"
+          ],
+          "anchor_from": "bottom_middle",
+          "anchor_to": "bottom_middle",
+          "layer": 2,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§u§b') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_cut_a": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/cut_a",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 1,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§1') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_cut_b": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/cut_b",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 1,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§2') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_impact": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/impact",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.9,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§3') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_neon_a": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/neon_a",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.95,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§4') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_neon_b": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/neon_b",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.95,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§5') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_neon_c": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/neon_c",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.95,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§6') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_silhouette": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/silhouette",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.95,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§7') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_shard_a": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/shard_a",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 1,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§8') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_shard_b": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/shard_b",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 1,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§9') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_finish": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/finish",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 1,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§a') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_neon_a_soft": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/neon_a",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.4,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§b') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_neon_b_soft": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/neon_b",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.4,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§c') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_neon_c_soft": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/neon_c",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.4,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§d') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_finish_soft": {
+          "type": "image",
+          "texture": "textures/tpvp_fx/finish",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "alpha": 0.55,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§f§u§e') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "tpvp_fx_skip": {
+          "type": "panel",
+          "size": [
+            "100%c + 10px",
+            "100%c + 4px"
+          ],
+          "anchor_from": "bottom_middle",
+          "anchor_to": "bottom_middle",
+          "offset": [
+            0,
+            -4
+          ],
+          "layer": 5,
+          "bindings": [
+            {
+              "binding_name": "#hud_title_text_string"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#hud_title_text_string - '§j§u§s') = #hud_title_text_string))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "controls": [
+            {
+              "tpvp_fx_skip_bg": {
+                "type": "image",
+                "texture": "textures/ui/hud_tip_text_background",
+                "size": [
+                  "100%",
+                  "100%"
+                ],
+                "alpha": 0.7,
+                "layer": 1
+              }
+            },
+            {
+              "tpvp_fx_skip_text": {
+                "type": "label",
+                "size": [
+                  "default",
+                  "default"
+                ],
+                "text_alignment": "center",
+                "shadow": true,
+                "layer": 2,
+                "text": "#hud_title_text_string",
+                "bindings": [
+                  {
+                    "binding_name": "#hud_title_text_string"
+                  }
+                ]
+              }
+            }
+          ]
+        }
       }
     ]
   }

@@ -1,5 +1,61 @@
 # Changelog
 
+## v2.10.0 "Victory Flash: cinematic overhaul + SKIP"
+
+The Victory Flash gets real **screen effects** and a **per-player SKIP**. Research came first: see [VICTORY_FLASH_RESEARCH.md](VICTORY_FLASH_RESEARCH.md) for what Minecraft Education 26.32 supports (A/B/C/D), the storyboard and the in-game test list. **There is no data migration** (`dataVersion` stays at 28); the only new field is the optional `settings.flashFx`. **This has not been tested in Minecraft Education.** Every result below comes from the simulated engine.
+
+### Screen effects (resource pack + stable APIs)
+- Minecraft can't run HTML/CSS. The "anime edit" look is therefore pre-rendered into 11 small textures (`textures/tpvp_fx/`, made by `tools/gen-flash-fx.py`). The resource-pack HUD (`hud_screen.json`, new element `tpvp_flash_fx`) shows them **full screen**, switched by invisible title tokens (the same technique as the V2.4.1 prompt).
+- The frames are:
+  - a diagonal wipe in;
+  - an impact frame;
+  - a sweep of neon strips (yellow, hot pink, purple, cyan, red, white);
+  - a black silhouette of the defeated player (a generic blocky shape, because scripts can't read skins);
+  - a second impact;
+  - geometric shards;
+  - a finish frame with a victory pose and VICTORY;
+  - letterbox bars throughout.
+- The frames land on each flash's own strike ticks. About 15–22 title updates per flash, with no per-tick loop.
+- The HUD (hotbar, hearts, hunger, armour, crosshair, effects…) is hidden while a flash plays and restored on every exit path. Touch controls are never hidden.
+- A per-player journal (`tpvp:flashhud`) puts the HUD back after a restart or disconnect mid-flash.
+- **Intensity setting** (Flash menu → Screen effects):
+
+  | Setting | Effect |
+  |---|---|
+  | FULL | Default. |
+  | SOFT | Strips and finish only, no impact or silhouette frames. |
+  | OFF | Camera only, no overlay and no HUD change. |
+
+  It is per viewer and carried by export / import.
+- **No strobing:** at most 3 high-contrast frames in any second (tested for all 9 flashes), no full-white frames, and every frame lasts at least 2 ticks.
+
+### SKIP
+- A **SKIP** label at the bottom: "SPACE or SHIFT – SKIP", "Tap JUMP or SNEAK – SKIP" or "JUMP or SNEAK – SKIP", depending on the input in use. **JUMP or SNEAK** skips (keyboard, controller, touch), and **`/tpvp:skip`** works too.
+- It is accepted after 0.5 s, so the SNEAK press that started the flash never skips it.
+- It skips **only the presser's viewing**:
+  - **Killer skips:** they are put back on their spot, free and hittable at once; the victim keeps watching.
+  - **Victim skips:** they are sent home at once, and a stand-in finishes the scene for the killer.
+  - **Both skip, or the only viewer skips:** the flash ends cleanly.
+- Kill, rewards, Elo, killstreaks and quests are never touched (all settled before the flash).
+- **Cutscenes are never skippable.** `cutscenepolicy.js` allows only `victory_flash`; the rank-up scene, the Cosmic scene and future **exclusive cutscenes** are non-skippable by design. A press during the rank-up or Cosmic scene is ignored, and `rankfx.js` / `events.js` are unchanged.
+- A killer who skipped and then dies or leaves no longer ends the victim's viewing.
+
+### Tests and tools
+- `tests/v210-flash.test.mjs` (19 tests) covers:
+  - the storyboard, the photosensitivity budget, the title tokens, and `hud_screen.json` against its generator;
+  - the textures, the policy, and none / killer / victim / both skipping;
+  - the grace period, disconnect, death, join mid-flash and a restart journal;
+  - two arenas at once, the next activity, a cutscene that can't be skipped, intensity, preview and settings.
+- `tools/gen-flash-hud.mjs` regenerates the HUD element. `tools/validate.mjs` now also checks resource-pack UI textures.
+- `docs/flash-fx-prototype.html` is a browser **design prototype** of the frames and timing; it is not something the game runs.
+
+### Still needs in-game testing
+- The full list is in [VICTORY_FLASH_RESEARCH.md](VICTORY_FLASH_RESEARCH.md) §8. Most important:
+  - that the resource-pack HUD overlay shows in Education;
+  - that JUMP / SNEAK are reported while the flash has movement frozen;
+  - that the touch JUMP / SNEAK buttons are usable during a flash;
+  - that the HUD always comes back.
+
 ## v2.9.2 "Show preparation: save-data safety"
 
 A safety patch before the show. **It is not a feature update. There is no data migration** (`dataVersion` stays at 28, and no profile field is added). Every V2.9.1 feature and every stored value is kept. **This has not been tested in Minecraft Education.** All results below come from the simulated engine in `tests/harness`.

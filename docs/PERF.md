@@ -1,4 +1,12 @@
-# Performance notes (V2.9.2 and V2.9.1 addenda, then V2.9.0)
+# Performance notes (V2.10.0, V2.9.2 and V2.9.1 addenda, then V2.9.0)
+
+## V2.10.0 (same harness; simulated engine, not Minecraft)
+
+- **No new timer or loop.** Overlay frames are timed steps of the flash that is already playing: about 15–22 `setTitle` calls per viewer per flash, 2 `setHudVisibility` calls and 2 small world-property writes (the HUD journal). Leftover overlays are checked by the existing 100-tick flash housekeeping, which only looks at players who had an overlay.
+- **No extra cost outside flashes.** At 20 players over 120 s of mixed play, V2.9.2 and V2.10.0 make identical API calls per second (getComponent 245.6, getAllPlayers 76.6, world.setDynamicProperty 0.7).
+- **Soaks with events:** 2 / 10 / 20 players over 10 simulated minutes and 20 players over 20 minutes had 0 script errors and 0 violations. The 20-player run had 2 `join-input` recoveries, the same count V2.9.2 shows with the same seed.
+- **Resource pack:** 11 textures (512×288, about 46 KB on disk, at most about 7 MB of GPU memory while visible) and about 18 extra HUD controls that are hidden unless a flash plays.
+
 
 ## V2.9.2 (same harness; simulated engine, not Minecraft)
 
