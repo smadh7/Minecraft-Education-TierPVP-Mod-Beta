@@ -3,6 +3,7 @@
 // rules + the real modules against a SIMULATED engine - not an in-game test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { world, system, Player, GameMode } from "@minecraft/server";
 
 const handlers = {};
@@ -255,4 +256,54 @@ test("Water Clutch judge (V2.9.1): a started water landing is not undone by a dr
   assert.equal(judgeLanding({ ...base, fallHurt: true }, CC).verdict, "fail", "fall damage = fail");
   assert.equal(judgeLanding({ ...base, waterSince: undefined }, CC).verdict, "fail", "never in water = fail");
   assert.equal(judgeLanding({ ...base, outOfLane: true }, CC).verdict, "void");
+});
+
+// --- P4: KING OF VOWS shrine (lobby revision 5, patched in place) -------------
+test("2.9.1 KING OF VOWS shrine: dark/red build around the unchanged NPC spot; patched in place, rules board kept", async () => {
+  const LM = await import("../packs/TierPVP_BP/scripts/lobbymap.js");
+  const { Plan } = await import("../packs/TierPVP_BP/scripts/builder.js");
+  const { CONFIG } = await import("../packs/TierPVP_BP/scripts/config.js");
+  const C = { x: 0, y: 150, z: 0 };
+  const full = LM.buildLobbyV2(C);
+  const w = new Map();
+  for (const op of full.allOps()) {
+    const id = typeof op.block === "string" ? op.block : op.block.id;
+    for (let x = op.a.x; x <= op.b.x; x++) for (let y = op.a.y; y <= op.b.y; y++) for (let z = op.a.z; z <= op.b.z; z++) (id === "minecraft:air" ? w.delete(`${x},${y},${z}`) : w.set(`${x},${y},${z}`, id));
+  }
+  const at = (x, y, z) => w.get(`${C.x + x},${C.y + y},${C.z + z}`);
+  // the NPC (unchanged entry) stands in a clear cell on a solid floor, under the roof
+  const npc = LM.LOBBY2_NPCS.find((n) => n.id === "vows");
+  assert.deepEqual([npc.x, npc.y, npc.z, npc.action], [-31.5, 1, -35.5, "vows"]);
+  const n = LM.SHRINE_NPC_CELL;
+  assert.equal(at(n.x, n.y, n.z), undefined);
+  assert.equal(at(n.x, n.y + 1, n.z), undefined);
+  assert.ok(at(n.x, 0, n.z));
+  assert.ok(at(n.x, 6, n.z), "under the shrine roof");
+  // walkable mouth entrance + path from the gate
+  for (let z = -33; z >= -25; z--) assert.equal(at(-32, 1, z), undefined, `entrance path z ${z}`);
+  // palette: dark + red, pillars, platform, vow stones, bones
+  const ids = new Set();
+  const b = LM.SHRINE_BOX;
+  for (let x = b.a[0]; x <= b.b[0]; x++) for (let y = b.a[1]; y <= b.b[1]; y++) for (let z = b.a[2]; z <= b.b[2]; z++) if (at(x, y, z)) ids.add(at(x, y, z));
+  for (const id of ["minecraft:crimson_hyphae", "minecraft:red_nether_brick", "minecraft:blackstone", "minecraft:bone_block", "minecraft:crying_obsidian", "minecraft:dark_oak_planks"]) assert.ok(ids.has(id), id);
+  assert.ok(!ids.has("minecraft:bookshelf"), "the old reading-garden bookshelves are gone");
+  const vanilla = readFileSync(new URL("../node_modules/@minecraft/vanilla-data/lib/index.js", import.meta.url), "utf8");
+  for (const id of ids) assert.ok(vanilla.includes(`"${id}"`), `${id} is vanilla`);
+  // rules board untouched + a walkway in front of it
+  assert.equal(at(-30, 3, -43), "minecraft:black_concrete");
+  for (const z of [-42, -41]) assert.equal(at(-32, 1, z), undefined, `walkway in front of the rules board (z ${z})`);
+  // revision 5: patched in place from 2 / 3 / 4, only the shrine box added
+  assert.equal(CONFIG.world.lobbyVersion, 5);
+  assert.deepEqual(LM.lobbyPatchBoxes(4, 5), [LM.LOBBY_V5_PATCH_BOX]);
+  assert.equal(LM.lobbyPatchBoxes(3, 5).length, LM.lobbyPatchBoxes(3, 4).length + 1);
+  assert.equal(LM.lobbyPatchBoxes(2, 5).length, LM.lobbyPatchBoxes(2, 4).length + 1);
+  assert.equal(LM.lobbyPatchBoxes(1, 5), undefined, "a V1 lobby is rebuilt, as before");
+  const patch = LM.lobbyPatchPlan(C, 4, 5);
+  assert.ok(patch instanceof Plan && patch.ops.length > 50);
+  for (const op of patch.ops) {
+    assert.ok(op.a.x >= C.x + b.a[0] && op.b.x <= C.x + b.b[0] && op.a.z >= C.z + b.a[2] && op.b.z <= C.z + b.b[2], "patch stays in the shrine box");
+    assert.ok(op.a.y >= C.y && op.b.y <= C.y + b.b[1], "never below the floor (nobody falls)");
+  }
+  // vows / quests / kits untouched (no source changes in vows.js + vowlogic.js needed for the area)
+  assert.match(readFileSync(new URL("../packs/TierPVP_BP/scripts/vows.js", import.meta.url), "utf8"), /KING OF VOWS/);
 });

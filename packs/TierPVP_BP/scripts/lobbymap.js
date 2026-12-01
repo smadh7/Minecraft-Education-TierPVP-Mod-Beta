@@ -118,11 +118,101 @@ export const LOBBY2_NPCS = [
   },
   { id: "stats", name: "§6§lSTATS\n§r§7Your profile", action: "profile", x: -9.5, y: 1, z: -30.5, variant: 1, gear: { "slot.weapon.mainhand": "nether_star" } },
   { id: "guide", name: "§e§lGUIDE\n§r§7Help & settings", action: "help", x: 5.5, y: 1, z: 11.5, variant: 0, gear: { "slot.weapon.mainhand": "book" } },
-  // V2.8: an entity only (no lobby rebuild) in the NW reading garden.
+  // V2.8: an entity only (no lobby rebuild) in the NW corner; V2.9.1: it stands inside the KING OF VOWS shrine (same spot).
   { id: "vows", name: "§6§lKING OF VOWS\n§r§7Binding Vows", action: "vows", x: -31.5, y: 1, z: -35.5, variant: 3, gear: { "slot.armor.head": "golden_helmet", "slot.weapon.mainhand": "golden_sword", "slot.armor.chest": "golden_chestplate" } },
   // 2.9: Ice Boat Racing - an entity only (no lobby rebuild), mirrors the GUIDE across the spawn.
   { id: "iceboat", name: "§b§lICE BOAT RACING\n§r§7Click to race", action: "iceboat", x: -4.5, y: 1, z: 11.5, variant: 1, gear: { "slot.armor.head": "leather_helmet", "slot.weapon.mainhand": "oak_boat", "slot.armor.chest": "leather_chestplate" } },
 ];
+
+/**
+ * V2.9.1: the KING OF VOWS area (relative box, y relative to the floor):
+ * the lobby revision 4 -> 5 patch re-places exactly this box, nothing else.
+ */
+export const SHRINE_BOX = { a: [-39, 0, -41], b: [-24, 14, -24] };
+/** The NPC's cell (feet) - kept clear, the NPC itself is unchanged. */
+export const SHRINE_NPC_CELL = { x: -32, y: 1, z: -36 };
+
+/**
+ * V2.9.1 KING OF VOWS shrine. A dark, blood-red shrine in the look of a
+ * "malevolent shrine" (dark timber hall on a mound of bones, tiered black
+ * roof with up-turned eaves and bone horns, a fanged "mouth" entrance, a red
+ * gate and a Binding Vows circle in front). Original vanilla-block build: no
+ * copyrighted assets. Built around the existing NPC spot (-31.5, 1, -35.5),
+ * which stays open; the rules board behind keeps a 2-wide walkway in front.
+ * @param {(x1:number,y1:number,z1:number,x2:number,y2:number,z2:number,b:any)=>void} B
+ * @param {(x:number,y:number,z:number,b:any)=>void} S
+ */
+function kingOfVowsShrine(B, S) {
+  const RED = "minecraft:red_nether_brick";
+  const DARK = "minecraft:dark_oak_planks";
+  const BONE = "minecraft:bone_block";
+  // Court: black stone with a red border; a red path from the gate to the mouth.
+  B(-39, 0, -40, -24, 0, -24, "minecraft:polished_blackstone");
+  B(-39, 0, -40, -24, 0, -40, RED);
+  B(-39, 0, -40, -39, 0, -24, RED);
+  B(-33, 0, -32, -31, 0, -24, RED);
+  // The big platform under the hall (dark timber, black trim).
+  B(-37, 0, -40, -27, 0, -32, "minecraft:polished_blackstone_bricks");
+  B(-36, 0, -39, -28, 0, -33, DARK);
+  // Bone mounds on both flanks (the shrine sits on bones).
+  for (let z = -39; z <= -30; z++) {
+    const h = 1 + ((z * 7) & 1);
+    B(-38, 1, z, -38, h, z, z % 3 === 0 ? "minecraft:calcite" : BONE);
+    if (z <= -34) B(-26, 1, z, -26, 1 + ((z * 5) & 1), z, z % 3 === 0 ? "minecraft:calcite" : BONE);
+  }
+  B(-39, 1, -39, -39, 1, -31, BONE);
+  // Hall: red pillars, dark walls behind, low side walls (the NPC stays visible).
+  for (const x of [-36, -32, -28])
+    for (const z of [-39, -33]) if (!(x === -32 && z === -33)) B(x, 1, z, x, 5, z, "minecraft:crimson_hyphae");
+  for (const x of [-36, -28]) B(x, 1, -36, x, 5, -36, "minecraft:crimson_hyphae");
+  B(-35, 1, -39, -29, 5, -39, DARK);
+  B(-34, 2, -39, -30, 4, -39, "minecraft:red_stained_glass");
+  for (const x of [-36, -28]) {
+    B(x, 1, -38, x, 2, -37, DARK);
+    B(x, 1, -35, x, 2, -34, DARK);
+  }
+  // Fanged mouth: upper teeth hang from the front beam, two lower fangs at the sides.
+  for (const x of [-35, -33, -31, -29]) S(x, 5, -33, BONE);
+  S(-35, 1, -33, BONE);
+  S(-29, 1, -33, BONE);
+  // Beams + tiered black roof with up-turned red eaves and bone horns.
+  B(-37, 6, -40, -27, 6, -32, RED);
+  B(-36, 6, -39, -28, 6, -33, DARK);
+  for (const [x, z] of [[-35, -38], [-29, -38], [-35, -34], [-29, -34]]) S(x, 6, z, "minecraft:shroomlight");
+  B(-38, 7, -41, -26, 7, -31, "minecraft:blackstone");
+  for (const [x, z] of [[-38, -41], [-26, -41], [-38, -31], [-26, -31]]) S(x, 8, z, RED);
+  B(-37, 8, -40, -27, 8, -32, "minecraft:polished_blackstone_bricks");
+  B(-35, 9, -38, -29, 9, -34, "minecraft:blackstone");
+  for (const [x, z] of [[-35, -38], [-29, -38], [-35, -34], [-29, -34]]) S(x, 10, z, RED);
+  B(-34, 10, -36, -30, 10, -36, RED);
+  S(-32, 11, -36, "minecraft:chiseled_polished_blackstone");
+  for (const sx of [-1, 1]) {
+    S(-32 + sx * 3, 11, -36, BONE);
+    S(-32 + sx * 4, 12, -36, BONE);
+    S(-32 + sx * 4, 13, -36, BONE);
+  }
+  // The red gate at the court entrance (pillars, black top beam, red tie beam).
+  for (const x of [-35, -29]) B(x, 1, -26, x, 6, -26, "minecraft:red_concrete");
+  B(-37, 7, -26, -27, 7, -26, "minecraft:blackstone");
+  S(-37, 8, -26, RED);
+  S(-27, 8, -26, RED);
+  B(-34, 5, -26, -30, 5, -26, RED);
+  // Binding Vows circle in front of the shrine: a red ring, a black seal and four vow stones.
+  B(-35, 0, -31, -29, 0, -28, "minecraft:red_concrete");
+  B(-34, 0, -30, -30, 0, -29, "minecraft:black_concrete");
+  S(-32, 0, -30, "minecraft:crying_obsidian");
+  S(-32, 0, -29, "minecraft:crying_obsidian");
+  for (const [x, z] of [[-37, -31], [-27, -31], [-37, -28], [-27, -28]]) {
+    B(x, 1, z, x, 1, z, "minecraft:crying_obsidian");
+    S(x, 2, z, "minecraft:shroomlight");
+  }
+  // Dark lamp posts with a red glow.
+  for (const [x, z] of [[-38, -25], [-25, -25], [-25, -39]]) {
+    B(x, 1, z, x, 2, z, "minecraft:polished_blackstone_wall");
+    S(x, 3, z, "minecraft:shroomlight");
+    S(x, 4, z, "minecraft:red_stained_glass");
+  }
+}
 
 /** Where players appear (relative). Also used by tests. */
 export const LOBBY2_SPAWN = { x: 0.5, y: 1, z: 11.5 };
@@ -331,12 +421,13 @@ export function buildLobbyV2(c) {
   });
 
   // ---------------------------------------------------------------------------
-  //  NW: rules board + reading garden
+  //  NW: rules board + (V2.9.1, lobby revision 5) the KING OF VOWS shrine
+  //  (replaces the reading-garden bookshelves; the rules board is unchanged)
   // ---------------------------------------------------------------------------
   B(-44, 0, -44, -24, 0, -24, "minecraft:polished_tuff");
   B(-38, 1, -44, -25, 8, -44, "minecraft:tuff_bricks");
   B(-37, 2, -43, -26, 7, -43, "minecraft:black_concrete");
-  for (const x of [-38, -32, -26]) B(x, 1, -30, x, 1, -29, "minecraft:bookshelf");
+  kingOfVowsShrine(B, S);
 
   // ---------------------------------------------------------------------------
   //  SE / SW gardens with cherry trees
@@ -459,11 +550,22 @@ export function lobbyPatchV4Plan(c) {
  * @param {number} to   current revision
  */
 export function lobbyPatchBoxes(from, to) {
-  if (to !== 4) return undefined;
-  if (from === 3) return [...LOBBY_V4_PATCH_BOXES];
-  if (from === 2) return [...LOBBY_V3_PATCH_BOXES, ...LOBBY_V4_PATCH_BOXES];
+  if (to === 4) {
+    if (from === 3) return [...LOBBY_V4_PATCH_BOXES];
+    if (from === 2) return [...LOBBY_V3_PATCH_BOXES, ...LOBBY_V4_PATCH_BOXES];
+    return undefined;
+  }
+  if (to === 5) {
+    // V2.9.1: the KING OF VOWS shrine (NW corner) only.
+    if (from === 4) return [LOBBY_V5_PATCH_BOX];
+    const older = lobbyPatchBoxes(from, 4);
+    return older ? [...older, LOBBY_V5_PATCH_BOX] : undefined;
+  }
   return undefined;
 }
+
+/** V2.9.1: revision 4 -> 5 = the shrine box. */
+export const LOBBY_V5_PATCH_BOX = { a: SHRINE_BOX.a, b: SHRINE_BOX.b };
 
 /** Plan for lobbyPatchBoxes(from, to). */
 export function lobbyPatchPlan(c, from, to) {

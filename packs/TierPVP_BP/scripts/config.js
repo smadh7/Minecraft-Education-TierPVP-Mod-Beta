@@ -214,7 +214,7 @@ export const CONFIG = {
      * V2.5 = 4: two gates in the south wall to the new annex (patched in
      * place from 2 / 3: only the gate + corridor cells are re-placed).
      */
-    lobbyVersion: 4,
+    lobbyVersion: 5, // V2.9.1: 5 = the KING OF VOWS shrine (patched in place from 2 / 3 / 4)
     /** Practice wing: private training pits (one player + one AI opponent each). */
     practiceY: 140,
     practiceBaseX: 3000,

@@ -89,7 +89,7 @@ export async function setupWorld(force = false) {
     ensureObjectives();
     if (!force && !isLobbyBuilt() && lobbyPatchable()) {
       // V2.2: boards + podium only, in place (no full clear, nobody falls).
-      notifyAdmins("Updating the spawn lobby (leaderboard boards + podium)...");
+      notifyAdmins("Updating the spawn lobby in place (only the changed parts)...");
       const ok = await patchLobbyArea();
       if (!ok) {
         notifyAdmins("Lobby update could not run, rebuilding the lobby instead...");
