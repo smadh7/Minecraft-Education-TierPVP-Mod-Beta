@@ -471,3 +471,16 @@ test("server settings: an unreadable value is never cached or saved over", async
   assert.match(src, /not cached, read again, never saved over/);
   assert.match(src, /if \(s !== cache\)/);
 });
+
+test("V2.9.2: the world closes while players are still in it (no leave event) -> their last progress is written", () => {
+  const f = tmpWorld(FIX("v2.9.1"));
+  const before = readWorld(f);
+  // joined, played < 60 s (no autosave yet), world closed without leave events
+  play(f, [{ tick: 30 }, { join: HOST }, { join: GUEST }, { tick: 100 }, kill(HOST, GUEST), kill(HOST, GUEST), { mutate: { id: HOST[0], set: { "cos.title": "rookie" }, nosave: true } }, { tick: 100 }, { shutdown: 1 }]);
+  const w = readWorld(f);
+  assert.equal(prof(w, HOST[0]).kills, prof(before, HOST[0]).kills + 2);
+  assert.equal(prof(w, GUEST[0]).deaths, prof(before, GUEST[0]).deaths + 2);
+  assert.equal(prof(w, HOST[0]).cos.title, "rookie", "a change still waiting for the autosave is written at shutdown");
+  play(f, joinPlayLeave(HOST));
+  assert.equal(prof(readWorld(f), HOST[0]).kills, prof(before, HOST[0]).kills + 2);
+});

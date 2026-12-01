@@ -1,5 +1,35 @@
 # Changelog
 
+## v2.9.2 "Show preparation: save-data safety"
+
+A safety patch before the show. **It is not a feature update. There is no data migration** (`dataVersion` stays at 28, and no profile field is added). Every V2.9.1 feature and every stored value is kept. **This has not been tested in Minecraft Education.** All results below come from the simulated engine in `tests/harness`.
+
+### Save data (P0)
+The profile layer itself (V2.7.1+: no blank over a failed read, raw copies of unreadable values, refused outdated or empty saves, retried failed writes) was re-audited and is unchanged except for the two points marked *profiles*. The bugs were in the **stores next to the profiles**, which did not follow the same rules:
+- **DEV / BUILD roles could be erased (reproduced):** if `tpvp:roles` could not be read when an admin granted a role, the grant was applied to an empty list and saved, which wiped every stored DEV and BUILD entry. Now the change is refused ("nothing changed") until the list can be read. A damaged value is copied to `tpvp:bak:damaged:tpvp:roles` before anything replaces it.
+- **Ice Boat best times (all 3 boards):** a failed read became an empty board, and the next finished run wrote it over every record. Now an unreadable board is never cached or saved, and a damaged one is backed up first (`tpvp:bak:damaged:<key>`).
+- **OG NETHERITE totals** (`tpvp:evstats`) and the **admin edit log** (`tpvp:adminlog`): these are no longer rewritten over a value that could not be read. The admin log matters because backup recovery uses it to respect admin resets. If that log cannot be read, backup recovery waits for the next start.
+- **Build zones and server settings:** these are no longer written over a failed read.
+- **Player id changed** (world copied or re-hosted): the profile was already moved by name (only when the name is unambiguous). Now the player's Ice Boat best times on all 3 tracks and their OG NETHERITE totals move with it instead of being stranded under the old id.
+- *Profiles:* if a single profile key failed to read, that player stayed a never-saved stand-in for the **whole session**. It is now read again after the normal retry delay (40 ticks). It is still never saved while unreadable and never treated as a new player.
+- *Profiles:* when the world closes (`system.beforeEvents.shutdown`, stable API), the live profile of everyone seen this session, every failed save and the unsaved playtime are written once more. Before, a change still waiting for the 60 s autosave could be lost if no leave event ran.
+- New `safestore.js`: one safe-read helper for these shared JSON properties, with unit tests.
+
+### Tests
+- `tests/v292-data.test.mjs` (23 tests) covers the 15 lifecycle scenarios: new player, Elo and kills, leave, rejoin, restart, several new players, simultaneous progress, disconnect during an event, disconnect during a failing save, a save that keeps failing, a retried save, an unreadable profile, a corrupted or partial profile, and V2.8.0 / V2.9.0 / V2.9.1 worlds. It also covers backups and recovery, and each fix above.
+- New fixtures `tests/fixtures/world-v2.8.0.json`, `world-v2.9.0.json` and `world-v2.9.1.json` were written by the **real** older releases (with Binding Vows, the offhand slot, pets, Ice Boat boards and roles).
+- Against V2.9.1 code, the 15 baseline scenarios already pass. The 7 fix tests fail, which confirms each bug was real.
+
+### Audit (P1) and performance (P2)
+- P1: no new gameplay bug was found that needed a code change. The suspected CHAOS gap (kill regrant and effect ownership) was checked: both already go through every CHAOS child phase.
+- Performance: API calls per second at 20 players over 120 s of mixed play are identical to V2.9.1. There are no new timers; shutdown is an event, not a loop. The combat loop is unchanged. See PERF.md.
+
+### Still needs in-game testing
+- That `system.beforeEvents.shutdown` fires and saves when the host closes the world in Minecraft Education.
+- A real storage read failure. These can only be simulated; a real failure is rare and cannot be forced.
+- A world copied to another device (player id change), checking that Ice Boat times follow.
+- Everything on the V2.9.1 checklist.
+
 ## v2.9.1 "Emergency patches, map expansions & gameplay overhaul"
 
 Patches and content before a live playthrough. **Every V2.9.0 feature and every stored player value is kept. There is no data migration** (`dataVersion` stays at 28; the only new profile field is the optional welcome flag `seenV291`). Upgrade notes: [MIGRATION.md](MIGRATION.md), section "V2.9.1". **This has not been tested in Minecraft Education yet.** The in-game checklist is at the end of this entry.

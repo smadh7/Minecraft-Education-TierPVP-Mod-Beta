@@ -169,6 +169,14 @@ export function flushAll() {
 
 system.runInterval(tick, 20);
 system.runInterval(flushAll, 20 * CONFIG.playtime.saveEverySeconds);
+// V2.9.2: write unsaved playtime when the world closes.
+try {
+  system.beforeEvents.shutdown.subscribe(() => {
+    try {
+      flushAll();
+    } catch {}
+  });
+} catch {}
 
 world.afterEvents.playerLeave.subscribe((ev) => {
   // Credit the last partial second and save right away.

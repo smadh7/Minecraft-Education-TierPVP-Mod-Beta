@@ -708,7 +708,10 @@ export function getProfile(id, name = undefined) {
   return p;
 }
 
+/** V2.9.2: ids of players seen online this session (written once more when the world closes). */
+const sessionIds = new Set();
 export function profileOf(player) {
+  sessionIds.add(player.id);
   return getProfile(player.id, player.name);
 }
 
@@ -814,6 +817,17 @@ try {
     forgetScores(ev.playerId);
     try {
       flushProfiles([ev.playerId]);
+    } catch {}
+  });
+} catch {}
+// V2.9.2: the world is closing (e.g. the host quits) -> write the live profile
+// of everyone seen this session + every failed save once more. Before, up to
+// the last 60 s autosave of progress could be lost if no leave event ran.
+// (Stable API since 1.x; world.setDynamicProperty is allowed in this event.)
+try {
+  system.beforeEvents.shutdown.subscribe(() => {
+    try {
+      flushProfiles([...new Set([...sessionIds, ...health.pending, ...onlineIds()])]);
     } catch {}
   });
 } catch {}

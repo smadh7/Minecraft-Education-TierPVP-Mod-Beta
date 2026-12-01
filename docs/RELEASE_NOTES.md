@@ -1,21 +1,14 @@
-# Tier PvP v2.9.1 "Emergency patches, map expansions & gameplay overhaul"
+# Tier PvP v2.9.2 "Show preparation: save-data safety"
 
-**Install:** download **`TierPVP-v2.9.1.mcaddon`** and double-click it, then open your existing world.
-- Use both packs. The pack UUIDs are the same as before; remove older versions if the world still lists them.
-- **Nothing is reset, and there is no data migration.** Profiles, Elo, tiers, stats, unlocks, layouts, variants, cosmetics, quests, Water Clutch and Ice Boat records, roles and backups are untouched.
-- Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). No experiments.
-- **Before a show:** open the world once and let the background builds finish: THE SIFT, the bigger Ocean Island, the KING OF VOWS shrine and the EASY / HARD ice tracks. The admin gets a message as each one finishes.
+**Install:** download **`TierPVP-v2.9.2.mcaddon`** and double-click it, then open your existing world. The pack UUIDs are the same as before.
+- **There is no data migration and nothing is reset.** This is a safety patch, not a feature update. Everything from V2.9.1 is unchanged.
+- Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0).
 
-## Fixed
-- **Water Clutch:** the placed water no longer vanishes. The empty bucket used to scoop it back up, which gave false FAILs. Landings are judged reliably, and each result is awarded once.
-- **`/tpvp:effect`** (alias `/eff`) works with player names and selectors, even with TierPvP name tags (vanilla `/effect` matched the full "[LT4] Name" tag). Admin only.
+## Fixed (save data)
+- **DEV / BUILD roles:** granting a role while the saved list could not be read used to erase every stored DEV and BUILD entry. The change is now refused until the list can be read.
+- **Ice Boat best times, OG NETHERITE totals, admin log, build zones, server settings:** these are never written over a value that could not be read. Damaged values are copied to `tpvp:bak:damaged:<key>` first.
+- **Player id change** (world copied or re-hosted): Ice Boat times and OG NETHERITE totals now move with the player's profile.
+- **A profile that could not be read** is now read again a moment later, instead of staying unsaved for the whole session.
+- **World closing:** everyone's latest profile and playtime are written once more when the world shuts down.
 
-## New and changed
-- **THE SIFT:** a new, large map inspired by the look of the new Sift dimension: pink meadows, a blue-stone Carapace, glowing ichor ponds, an echo canyon and its own teal fog. The old copper map is now called **COPPER DIMENSION** (same map, same arenas).
-- **Ocean Island** is much bigger: an archipelago with beaches, cliffs, a lighthouse, bridges, a sea arch and a shipwreck.
-- **CHAOS** now runs **every event**, in 11 coordinated phases. Events that clash never run together. Inside CHAOS, ELO RAIN pays 5 Elo in total, and Floor is Lava rises only half way, holds 3 s and drains, with no lava damage.
-- **KING OF VOWS:** a dark red shrine around the unchanged NPC and vows.
-- **Ice Boat:** **EASY**, **MEDIUM** (the original track, with all old records) and **HARD**, each with its own route, checkpoints, personal bests and board.
-- **DEV role:** the **CREATIVE MIND** title and a DEV panel, with no admin powers. Admins manage it with `/dev add|remove|list`.
-
-**Not tested in Minecraft Education yet.** The checklist is in [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.9.1/docs/CHANGELOG.md).
+Simulation tests only (the V2.9.0 and V2.9.1 worlds were written by the real older releases). **Not tested in Minecraft Education yet.** See [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.9.2/docs/CHANGELOG.md).

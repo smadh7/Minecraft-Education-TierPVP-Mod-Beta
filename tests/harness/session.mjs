@@ -50,6 +50,8 @@ for (const step of scenario.steps) {
     E.fire("world.afterEvents.worldLoad", {});
   } else if (step.failReads !== undefined) {
     H.failReads = step.failReads;
+  } else if (step.shutdown) {
+    E.fire("system.beforeEvents.shutdown", {}); // the world closes (no leave events)
   } else if (step.arenasReady) {
     const A = await import(url("arenas.js")); // as tools/soak.mjs: skip the (simulated) arena builds
     for (const a of A.ALL_ARENAS) a.ready = true;
@@ -62,7 +64,7 @@ for (const step of scenario.steps) {
     const pl = online.get(step.mutate.id);
     const p = data.getProfile(step.mutate.id, pl?.name);
     for (const [k, v] of Object.entries(step.mutate.set)) setPath(p, k, v);
-    data.save(p);
+    if (!step.mutate.nosave) data.save(p); // nosave: a change that waits for the autosave
   } else if (step.call) {
     const mod = await import(url(step.call.module));
     const args = (step.call.args ?? []).map((a) => (typeof a === "string" && a.startsWith("@player:") ? online.get(a.slice(8)) : a));

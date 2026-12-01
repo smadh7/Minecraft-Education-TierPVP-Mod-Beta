@@ -1,4 +1,12 @@
-# Performance notes (V2.9.1 addendum, then V2.9.0)
+# Performance notes (V2.9.2 and V2.9.1 addenda, then V2.9.0)
+
+## V2.9.2 (same harness; simulated engine, not Minecraft)
+
+- **No change in API call volume.** At 20 players over 120 s of mixed play, V2.9.1 (`git archive v2.9.1`) and V2.9.2 make identical calls per second (getComponent 245.6, getAllPlayers 76.6, world.setDynamicProperty 0.7). Script ms per tick (0.35 vs 0.26) is within run-to-run noise.
+- **No new timers or loops.** The shutdown save is a one-time event. The read retry for an unreadable profile runs only on a lookup, at most once per 40 ticks for that player. The safe reads of roles, Ice Boat boards and OG totals replace existing reads one for one and are cached as before.
+- **Soaks with events, 20 simulated minutes each:** 1 / 2 / 5 / 10 / 15 / 20 players had 0 script errors and 0 invariant violations. The single 20-player `join-input` softlock recovery is the same pre-existing case as on V2.9.0 and V2.9.1.
+- **The expensive systems are unchanged:** the per-tick combat loop (`combat.js`, left untouched before the show), the softlock watchdog and the companion loop (both scale with players), CHAOS phases with particle-heavy events, and the one-time map builds.
+
 
 ## V2.9.1 (same harness and method as below; simulated engine, not Minecraft)
 
