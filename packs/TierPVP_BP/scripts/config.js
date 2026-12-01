@@ -386,7 +386,8 @@ export const CONFIG = {
     /** Two armies with a General each (Strength I + Resistance I). Kill the enemy General to win at once (+winReward each, +generalBonus for the slayer). */
     war: { seconds: 120, winReward: 4, generalBonus: 5 },
     /** A random modifier hits the whole arena every everyTicks. */
-    chaos: { seconds: 48, everyTicks: 160 },
+    // V2.9.1: CHAOS runs every event in phases (chaoslogic.CHAOS_PHASES); the phase table lives there.
+    chaos: { phases: true },
     /** Hot potato: hit someone to pass it on. Whoever holds it when the fuse ends is blown up (no Elo lost); the rest get +surviveReward. */
     huss: { seconds: 30, passCooldownTicks: 20, surviveReward: 2 },
     /** PvP off. Move during a red light = out (no Elo lost). Survivors get +surviveReward. Ranges in ticks. */

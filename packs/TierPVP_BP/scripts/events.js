@@ -37,6 +37,8 @@ import { liveTrapperCells } from "./kitrules.js";
 import * as L from "./eventlogic.js";
 import { protectSession } from "./spawnprot.js";
 import { makeV28Kinds } from "./events28.js";
+import { makeChaos } from "./chaos.js";
+import * as CL from "./chaoslogic.js";
 import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 
 const E = CONFIG.events;
@@ -116,6 +118,31 @@ const RED = { red: 0.8, green: 0.05, blue: 0.05 };
 const VIOLET = { red: 0.35, green: 0.05, blue: 0.6 };
 
 /** Players currently fighting in the event arena. */
+// V2.9.1 CHAOS: the orchestrator runs other kinds as CHILD events.
+/** The live events right now: the running event, or CHAOS's live children. */
+function evsNow() {
+  if (!cur) return [];
+  return cur.kind === "chaos" ? (cur.data.kids ?? []) : [cur];
+}
+/** The live event (or CHAOS child) of a kind. */
+function evOfKind(kind) {
+  return evsNow().find((e) => e.kind === kind);
+}
+/** Is this event (or CHAOS child) still running? (replaces `cur === ev` in deferred callbacks) */
+function live(ev) {
+  return !!ev && (cur === ev || (cur?.kind === "chaos" && (cur.data.kids ?? []).includes(ev)));
+}
+function isChaosChild(ev) {
+  return !!ev?.data?.chaosParent;
+}
+/** An event ends itself (special left, warden dead, ...): a CHAOS child ends only itself. */
+function finish(ev, reason) {
+  if (isChaosChild(ev)) {
+    if (live(ev)) KINDS.chaos.endChild(cur, ev, reason);
+    return;
+  }
+  if (cur === ev) endEvent(reason);
+}
 function arenaPlayers(ev = cur) {
   return ev ? ffaPlayers(ev.arenaId) : [];
 }
@@ -377,7 +404,7 @@ const BLURB = {
   red_blue: "§7Two teams, no friendly fire. Most kills wins.",
   american: "§7Fireworks, Jump Boost and Eagle Dashes.",
   war: "§7Two armies. Kill the enemy General.",
-  chaos: "§7A random modifier every few seconds.",
+  chaos: "§7EVERY event, one phase after another.",
   huss: "§7Hot potato - don't hold it at the end.",
   rlgl: "§7Move on red = out. PvP off.",
   zombies: "§7Survive the zombie waves.",
@@ -505,7 +532,17 @@ export function endEvent(reason = "time") {
 setKillRule((victim, killer) => {
   const ev = cur;
   if (!ev || session(victim).arenaId !== ev.arenaId) return undefined;
-  const r = L.resolveKill(ev, victim.id, killer?.id, E) ?? {};
+  // V2.9.1 CHAOS: every live child event is asked, exactly ONE rule rates the
+  // kill (chaoslogic.mergeKill) - scales never stack, nothing is paid twice.
+  const evs = evsNow();
+  let r;
+  let src = ev;
+  if (ev.kind === "chaos") {
+    const m = CL.mergeKill(evs.map((k) => ({ kind: k.kind, r: L.resolveKill(k, victim.id, killer?.id, E) })));
+    r = m.r ?? {};
+    src = evs.find((k) => k.kind === m.kind) ?? ev;
+  } else r = L.resolveKill(ev, victim.id, killer?.id, E) ?? {};
+  for (const k of evs) delete k.deathFlags[victim.id];
   delete ev.deathFlags[victim.id];
   // The kit refill after a kill clears the killer's inventory and effects:
   // remember their event items / powers and hand them back right after.
@@ -513,7 +550,7 @@ setKillRule((victim, killer) => {
   const regrant = () => {
     if (cur !== ev || !killer || !isValid(killer) || session(killer).arenaId !== ev.arenaId) return;
     if (killerHeld.length) giveBack(killer, killerHeld.filter((h) => !heldEventItems(killer).some((x) => x.item.nameTag === h.item.nameTag)));
-    KINDS[ev.kind].regrant?.(ev, killer);
+    for (const k of evsNow()) KINDS[k.kind].regrant?.(k, killer);
   };
   return {
     unrated: r.unrated,
@@ -524,11 +561,11 @@ setKillRule((victim, killer) => {
     noStats: r.noStats,
     after: () => {
       regrant();
-      KINDS[ev.kind].onKill?.(ev, victim, killer);
-      if (!r.cosmicKilled || cur !== ev || ev.rewarded.cosmicDeath) return;
-      ev.rewarded.cosmicDeath = true;
+      for (const k of evsNow()) KINDS[k.kind].onKill?.(k, victim, killer);
+      if (!r.cosmicKilled || !live(src) || src.rewarded.cosmicDeath) return;
+      src.rewarded.cosmicDeath = true;
       const killerName = killer?.name ?? "the arena";
-      for (const p of arenaPlayers(ev)) p.sendMessage(`§d§l* §r§d${ev.specialName} §7fell to §f${killerName}§7!`);
+      for (const p of arenaPlayers(ev)) p.sendMessage(`§d§l* §r§d${src.specialName} §7fell to §f${killerName}§7!`);
       if (r.slowKiller && isValid(killer)) {
         try {
           killer.addEffect("slowness", 200, { amplifier: 1, showParticles: true });
@@ -545,26 +582,28 @@ setKillRule((victim, killer) => {
 });
 
 setEventProtection((loc, arenaId) => {
-  const lay = cur?.data?.layout;
-  return !!lay && cur?.arenaId === arenaId && L.insideBox(loc, lay.box);
+  if (cur?.arenaId !== arenaId) return false;
+  return evsNow().some((k) => !!k.data?.layout && L.insideBox(loc, k.data.layout.box));
 });
 
-setLiquidHold((arenaId) => !!cur && cur.kind === "lava" && cur.arenaId === arenaId);
+setLiquidHold((arenaId) => !!cur && cur.arenaId === arenaId && !!evOfKind("lava"));
 
-// V2.8: OG NETHERITE arena = no normal stats, no rated combat logs.
-setNoStatsArena((arenaId) => !!cur && cur.kind === "og_netherite" && cur.arenaId === arenaId);
+// V2.8: OG NETHERITE arena = no normal stats, no rated combat logs (V2.9.1: also as a CHAOS phase).
+setNoStatsArena((arenaId) => !!cur && cur.arenaId === arenaId && !!evOfKind("og_netherite"));
 
 // V2.4: effects an event grants itself are left to the event on a kill
 // refill (it re-applies them for exactly the time the event has left).
-setEffectOwner((player, effectId) => {
-  const ev = cur;
-  if (ev && player && KINDS[ev.kind]?.ownsEffect) return !!KINDS[ev.kind].ownsEffect(ev, player, effectId); // V2.8 (WAR Generals)
-  if (!ev || !player || player.id !== ev.special) return false;
+setEffectOwner((player, effectId) => !!player && evsNow().some((ev) => ownsEffectIn(ev, player, effectId)));
+
+/** Does event `ev` (a plain event or a CHAOS child) own this effect of the player? */
+function ownsEffectIn(ev, player, effectId) {
+  if (KINDS[ev.kind]?.ownsEffect) return !!KINDS[ev.kind].ownsEffect(ev, player, effectId); // V2.8 (WAR Generals)
+  if (player.id !== ev.special) return false;
   if (ev.kind === "murderer") return effectId === "strength";
   if (ev.kind === "sniper") return effectId === "jump_boost";
   if (ev.kind === "cosmic") return COSMIC_EFFECTS.includes(effectId);
   return false;
-});
+}
 
 onArenaExit((e) => {
   const ev = cur;
@@ -611,7 +650,8 @@ function checkFrozen(p) {
   } catch {
     return;
   }
-  if (cur?.kind === "cosmic" && cur.special === p.id && cur.data.phase === "cutscene") return;
+  const ce = evOfKind("cosmic");
+  if (ce && ce.special === p.id && ce.data.phase === "cutscene") return;
   unfreeze(p);
   setFrozenRecord(undefined);
 }
@@ -658,7 +698,7 @@ world.beforeEvents.itemUse.subscribe((ev) => {
   const player = ev.source;
   const item = ev.itemStack;
   system.run(() => {
-    if (cur === e) KINDS[e.kind].itemUse?.(e, player, item);
+    if (cur === e) KINDS[e.kind].itemUse?.(e, player, item); // CHAOS fans this out to its children
   });
 });
 
@@ -893,7 +933,7 @@ const murderer = {
       const m = playerById(id);
       if (m) removeEffects(m, ["strength"]);
       shout(ev, "§7The murderer is gone.");
-      endEvent("special-left");
+      finish(ev, "special-left");
     }
   },
   end(ev) {
@@ -970,7 +1010,7 @@ const sniper = {
       const s = playerById(id);
       if (s) removeEffects(s, ["jump_boost"]);
       shout(ev, "§7The sniper is gone.");
-      endEvent("special-left");
+      finish(ev, "special-left");
     }
   },
   end(ev) {
@@ -1048,9 +1088,45 @@ function inLava(p) {
   return false;
 }
 
+/** V2.9.1 CHAOS lava: half height, 3 s hold, drains layer by layer, no damage. */
+function chaosLavaCfg(ev) {
+  return { peak: ev.data.peak, ...CL.CHAOS_LAVA };
+}
+function chaosLavaStart(ev, players) {
+  const c = E.lava;
+  ev.data.peak = CL.chaosLavaPeak(c.maxLayers);
+  ev.data.layers = 0;
+  ev.end = ev.start + CL.chaosLavaTicks(chaosLavaCfg(ev)) + 20;
+  persist({ lava: { ...lavaBox(ev, ev.data.peak), arenaId: ev.arenaId } });
+  for (const p of players) giveItem(p, eventItem("minecraft:wind_charge", c.windCharges, "§bEvent Wind Charge"));
+  for (const p of arenaPlayers(ev)) {
+    title(p, "§6§lFLOOR IS LAVA", `§fRises ${ev.data.peak} blocks, holds 3s, drains - no lava damage`, 0, 50, 10);
+    sound(p, "bucket.empty_lava", 1, 1);
+  }
+}
+function chaosLavaTick(ev, t) {
+  const s = CL.chaosLavaLevel(t - ev.start, chaosLavaCfg(ev));
+  while (ev.data.layers < s.level) {
+    ev.data.layers++;
+    placeLavaLayer(ev, ev.arena.floorY + ev.data.layers);
+    for (const p of arenaPlayers(ev)) actionbar(p, `§6Lava level §f${ev.data.layers}§7/${ev.data.peak}`);
+    playAt("bucket.fill_lava", ev.arena.center, 2, 0.6);
+  }
+  while (ev.data.layers > s.level) {
+    const y = ev.arena.floorY + ev.data.layers;
+    const b = ev.bounds;
+    // One layer at a time from the top; a layer that cannot be drained yet stays in the persisted box (end / restart cleanup).
+    drainLava({ min: { x: b.min.x, y, z: b.min.z }, max: { x: b.max.x, y, z: b.max.z }, arenaId: ev.arenaId });
+    ev.data.layers--;
+    if (ev.data.layers) for (const p of arenaPlayers(ev)) actionbar(p, `§aLava draining §f${ev.data.layers}§7/${ev.data.peak}`);
+  }
+  if (s.done) finish(ev, "time");
+}
+
 const lava = {
   start(ev, players) {
     const c = E.lava;
+    if (ev.data.chaosLava) return chaosLavaStart(ev, players);
     ev.end = ev.start + ticksOf(c.seconds);
     ev.data.layers = 0;
     persist({ lava: { ...lavaBox(ev, c.maxLayers), arenaId: ev.arenaId } });
@@ -1062,6 +1138,7 @@ const lava = {
     shout(ev, `§6§lFLOOR IS LAVA: §r§7lava rises ${c.maxLayers} blocks over ${Math.round((c.layerEveryTicks * c.maxLayers) / 20)}s. Lava deals 2 hearts per second.`);
   },
   tick(ev, t) {
+    if (ev.data.chaosLava) return chaosLavaTick(ev, t); // no damage tick inside CHAOS
     const c = E.lava;
     const want = L.lavaLayers(t - ev.start, c.layerEveryTicks, c.maxLayers);
     while (ev.data.layers < want) {
@@ -1153,7 +1230,7 @@ const warden = {
       shout(ev, `§4BOBBY §7was slain by §f${killer.name}§7! ${r.placed ? `§a+${r.applied} Elo` : "§8(placement: no Elo yet)"}`);
     } else shout(ev, "§4BOBBY §7died. No reward.");
     ev.data.warden = undefined;
-    endEvent("warden-dead");
+    finish(ev, "warden-dead");
   },
   end(ev) {
     if (ev.data.warden) {
@@ -1166,7 +1243,7 @@ const warden = {
       } catch {}
       shout(ev, "§4BOBBY §7dug back underground.");
     }
-    removeEventEntities();
+    if (!isChaosChild(ev)) removeEventEntities(); // V2.9.1: inside CHAOS the zombie horde may still be running
   },
 };
 
@@ -1219,10 +1296,10 @@ const bounty = {
     if (id !== ev.special) return;
     // Died / left with it and nobody took it with the killing hit: bounty lost.
     system.runTimeout(() => {
-      if (cur === ev && ev.special === id) {
+      if (live(ev) && ev.special === id) {
         shout(ev, `§7The bounty holder §f${ev.specialName} §7is gone - no reward.`);
         ev.rewarded.bounty = true;
-        endEvent("special-left");
+        finish(ev, "special-left");
       }
     }, 2);
   },
@@ -1349,7 +1426,8 @@ function applyCosmicHearts(p, ticks) {
     p.addEffect("health_boost", ticks, { amplifier: amp, showParticles: false });
   } catch {}
   const fill = () => {
-    if (!isValid(p) || !cur || cur.special !== p.id || !cur.cosmicPowered) return;
+    const ce = evOfKind("cosmic");
+    if (!isValid(p) || !ce || ce.special !== p.id || !ce.cosmicPowered) return;
     try {
       p.getComponent("minecraft:health")?.resetToMaxValue();
     } catch {}
@@ -1414,7 +1492,7 @@ function cutscene(ev, p) {
   let blocked = false;
   for (let t = 0; t < total; t += 2) {
     system.runTimeout(() => {
-      if (cur !== ev || ev.data.phase !== "cutscene") return;
+      if (!live(ev) || ev.data.phase !== "cutscene") return;
       const k = t / total;
       const stage = L.cosmicStage(t, total);
       const h = blocked ? undefined : L.cosmicRiseHeight(t, total);
@@ -1450,16 +1528,16 @@ function cutscene(ev, p) {
     }, t);
   }
   system.runTimeout(() => {
-    if (cur !== ev) return;
+    if (!live(ev)) return;
     playAt("beacon.activate", base, 3, 0.6);
     playAt("mob.evocation_illager.prepare_summon", base, 3, 0.8);
   }, 5);
   system.runTimeout(() => {
-    if (cur !== ev) return;
+    if (!live(ev)) return;
     playAt("mob.warden.sonic_charge", base, 3, 1.2);
   }, Math.round(total * L.COSMIC_STAGES.gather));
   system.runTimeout(() => {
-    if (cur !== ev) return;
+    if (!live(ev)) return;
     playAt("ambient.weather.thunder", base, 4, 1.2);
     flash(arenaPlayers(ev).filter((q) => Math.hypot(q.location.x - base.x, q.location.z - base.z) < 24), VIOLET, 0.25);
   }, total - 12);
@@ -1467,7 +1545,7 @@ function cutscene(ev, p) {
 
 function startCosmicPower(ev) {
   const p = cosmicPlayer(ev);
-  if (!p || session(p).arenaId !== ev.arenaId) return endEvent("special-left");
+  if (!p || session(p).arenaId !== ev.arenaId) return finish(ev, "special-left");
   unfreeze(p);
   setFrozenRecord(undefined);
   ev.data.phase = "power";
@@ -1601,7 +1679,7 @@ function ghostBlackHole(ev, loc) {
   playAt("mob.enderdragon.growl", center, 3, 0.6);
   for (let t = 0; t <= total; t += 2)
     system.runTimeout(() => {
-      if (cur !== ev) return;
+      if (!live(ev)) return;
       drawBlackHole(center, t, total);
     }, t);
 }
@@ -1855,15 +1933,15 @@ function dropCosmic(ev, p, reason) {
     } catch {}
   }
   if (reason !== "death") shout(ev, "§7The Cosmic player left.");
-  if (!ev.data.hole && cur === ev) endEvent("special-left");
+  if (!ev.data.hole && live(ev)) finish(ev, "special-left");
 }
 
 // V2.8: any inventory reset of the transformed player (kit switch, /spawn,
 // lobby) ends the transformation first - before the new kit goes on, so the
 // 30 hearts / Cosmic effects never leak into it and are never stripped from it.
 onBeforeInventoryReset((player) => {
-  const ev = cur;
-  if (!ev || ev.kind !== "cosmic" || !player || player.id !== ev.special) return;
+  const ev = evOfKind("cosmic"); // V2.9.1: also the Cosmic phase of CHAOS
+  if (!ev || !player || player.id !== ev.special) return;
   if (!(ev.cosmicPowered || ev.data.phase === "cutscene")) return;
   dropCosmic(ev, player, "reset");
 });
@@ -1896,13 +1974,13 @@ function orbitalStrike(ev, owner, target) {
   sound(target, "note.bell", 1, 0.6);
   for (let t = 0; t <= fall; t += 2)
     system.runTimeout(() => {
-      if (cur !== ev) return;
+      if (!live(ev)) return;
       const y = L.orbitalBladeY(t, fall);
       for (let k = 0; k < 4; k++) particle("minecraft:endrod", { x: locked.x, y: locked.y + y + k * 0.6, z: locked.z });
       for (const q of L.ring(locked, radius, 12, 0.1, t / 3)) cparticle("minecraft:colored_flame_particle", q, C_PURPLE);
     }, t);
   system.runTimeout(() => {
-    if (cur !== ev) return;
+    if (!live(ev)) return;
     particle("minecraft:sonic_explosion", { x: locked.x, y: locked.y + 1, z: locked.z });
     for (let y = 0; y < 6; y += 0.75) particle("minecraft:endrod", { x: locked.x, y: locked.y + y, z: locked.z });
     playAt("item.trident.thunder", locked, 3, 1.2);
@@ -2089,7 +2167,7 @@ const V28_KINDS = makeV28Kinds({
   persist,
   eliminate,
   shout,
-  endEvent,
+  endEvent: (reason, ev) => (ev ? finish(ev, reason) : endEvent(reason)),
   title,
   sound,
   actionbar,
@@ -2111,12 +2189,39 @@ const V28_KINDS = makeV28Kinds({
   isEventItem,
   pickSpecial,
 });
+/** @type {Record<string, any>} */
 const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic, og_netherite: ogNetherite, ...V28_KINDS };
+// V2.9.1: CHAOS = the orchestrator that runs every kind above as child events.
+KINDS.chaos = makeChaos({
+  KINDS,
+  E,
+  ticksOf,
+  name,
+  seq: () => ++seq,
+  arenaPlayers,
+  mapOfArena,
+  shout,
+  title,
+  sound,
+  actionbar,
+  playerById,
+  stripEventItems,
+  setTagLine,
+  updateNameTag,
+  readPersisted,
+  removeEventEntities,
+});
 
 /** For the admin panel. */
+/** V2.9.1: what CHAOS is doing right now (admin menu, DEV panel, tests). */
+function chaosStatus(ev) {
+  const d = ev.data;
+  return { phase: (d.phaseIdx ?? -1) + 1, phases: d.plan?.length ?? 0, mode: d.mode, kids: (d.kids ?? []).map((k) => ({ kind: k.kind, pool: k.data.pool, layers: k.data.layers, peak: k.data.peak })), done: [...(d.done ?? [])], skipped: [...(d.skipped ?? [])] };
+}
+
 export function eventStatus() {
   const t = now();
-  if (cur) return { state: "running", kind: cur.kind, arenaId: cur.arenaId, left: Math.max(0, Math.ceil((cur.end - t) / 20)) };
+  if (cur) return { state: "running", kind: cur.kind, arenaId: cur.arenaId, left: Math.max(0, Math.ceil((cur.end - t) / 20)), chaos: cur.kind === "chaos" ? chaosStatus(cur) : undefined };
   if (warn) return { state: "warning", kind: warn.kind, arenaId: warn.arenaId, left: Math.max(0, Math.ceil((warn.at - t) / 20)) };
   return { state: settings().eventsEnabled ? "waiting" : "off", next: nextAt ? Math.max(0, Math.ceil((nextAt - t) / 20)) : undefined, pendingCleanup };
 }

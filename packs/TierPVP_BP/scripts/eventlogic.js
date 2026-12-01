@@ -581,19 +581,8 @@ export function rlglMoved(from, to, tolerance) {
   return Math.hypot(to.x - from.x, to.z - from.z) > tolerance;
 }
 
-/** CHAOS modifiers (one hits the whole arena every few seconds). */
-export const CHAOS_MODS = ["lowgrav", "speed", "launch", "shuffle", "darkness", "blast", "heal", "slowmo", "nausea"];
-/** Every effect CHAOS may give (all removed at the end). */
-export const CHAOS_EFFECTS = ["slow_falling", "jump_boost", "speed", "levitation", "darkness", "regeneration", "slowness", "nausea"];
-/** A sequence of `n` modifiers, never the same one twice in a row. */
-export function chaosSequence(rand, n) {
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const pool = CHAOS_MODS.filter((m) => m !== out[i - 1]);
-    out.push(pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))]);
-  }
-  return out;
-}
+// V2.9.1: the old CHAOS random modifiers (CHAOS_MODS / chaosSequence) are gone -
+// CHAOS now runs every event (chaoslogic.js + chaos.js).
 /** Shuffle partners: pairs of distinct ids (odd one out stays). */
 export function shufflePairs(ids, rand) {
   const a = [...ids];

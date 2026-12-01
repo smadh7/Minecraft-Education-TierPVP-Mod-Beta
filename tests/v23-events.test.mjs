@@ -356,7 +356,7 @@ test("rewards are guarded so they can only be paid once", () => {
   assert.match(kindBlock("warden"), /rewarded\.warden/);
   assert.match(kindBlock("bounty"), /rewarded\.bounty/);
   assert.match(SRC, /function finishCosmic[\s\S]*?!ev\.rewarded\.cosmicDone/);
-  assert.match(SRC, /ev\.rewarded\.cosmicDeath = true/);
+  assert.match(SRC, /src\.rewarded\.cosmicDeath = true/); // V2.9.1: `src` = the event (or CHAOS child) whose rule rated the kill
 });
 
 test("restart safety: world changes are persisted and undone after a reload", () => {

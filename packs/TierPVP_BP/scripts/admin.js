@@ -680,7 +680,7 @@ export async function eventsMenu(player) {
   const E = CONFIG.events;
   const line =
     st.state === "running"
-      ? `§aRunning: §f${EVENT_NAMES[st.kind]} §7in ${st.arenaId} (${st.left}s left)`
+      ? `§aRunning: §f${EVENT_NAMES[st.kind]} §7in ${st.arenaId} (${st.left}s left)${st.chaos ? `\n§5CHAOS phase ${st.chaos.phase}/${st.chaos.phases}: §f${st.chaos.kids.map((k) => EVENT_NAMES[k.kind]).join(" + ") || "between phases"}` : ""}`
       : st.state === "warning"
         ? `§eStarting: §f${EVENT_NAMES[st.kind]} §7in ${st.arenaId} (${st.left}s)`
         : st.state === "off"

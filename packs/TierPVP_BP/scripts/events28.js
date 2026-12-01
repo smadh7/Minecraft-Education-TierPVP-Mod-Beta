@@ -138,7 +138,7 @@ export function makeV28Kinds(api) {
         const b = teamPresent(ev, "blue").length;
         if (!r || !b) {
           ev.data.winner = r ? "red" : b ? "blue" : undefined;
-          endEvent("team-empty");
+          endEvent("team-empty", ev);
         }
       }
     },
@@ -218,7 +218,7 @@ export function makeV28Kinds(api) {
       }
       removeEffects(victim, GENERAL_EFFECTS);
       shout(ev, `§4§lWAR: §r§fthe ${side === "red" ? "§cRED" : "§9BLUE"} General §ffell${killer && killer.id !== victim.id ? ` to §e${killer.name}` : ""}!`);
-      endEvent("general");
+      endEvent("general", ev);
     },
     exit(ev, id) {
       const side = ev.data.generals.red === id ? "red" : ev.data.generals.blue === id ? "blue" : undefined;
@@ -229,7 +229,7 @@ export function makeV28Kinds(api) {
       if (crown(ev, side)) shout(ev, `§6A new ${side === "red" ? "§cRED" : "§9BLUE"} §6General takes command.`);
       else {
         ev.data.winner = side === "red" ? "blue" : "red";
-        endEvent("army-empty");
+        endEvent("army-empty", ev);
       }
     },
     end(ev, reason) {
@@ -319,101 +319,6 @@ export function makeV28Kinds(api) {
   };
 
   // ---------------------------------------------------------------------------
-  //  CHAOS
-  // ---------------------------------------------------------------------------
-  const CHAOS_TEXT = {
-    lowgrav: ["§bLOW GRAVITY", "§7Slow Falling + Jump Boost"],
-    speed: ["§eHYPERSPEED", "§7Speed III"],
-    launch: ["§dLIFT OFF", "§7Everyone floats up"],
-    shuffle: ["§5SHUFFLE", "§7Positions swapped"],
-    darkness: ["§8LIGHTS OUT", "§7Darkness"],
-    blast: ["§cSHOCKWAVE", "§7Blown away from the centre"],
-    heal: ["§aBREATHER", "§7Regeneration II"],
-    slowmo: ["§9SLOW MOTION", "§7Slowness III"],
-    nausea: ["§2SEASICK", "§7Nausea"],
-  };
-  function applyChaos(ev, mod) {
-    const players = arenaPlayers(ev);
-    const T = Math.min(E.chaos.everyTicks - 10, 120);
-    for (const p of players) {
-      const [main, sub] = CHAOS_TEXT[mod];
-      title(p, `§l${main}`, sub, 0, 30, 8);
-      sound(p, "note.pling", 0.6);
-    }
-    if (mod === "shuffle") {
-      const pairs = L.shufflePairs(
-        players.map((p) => p.id),
-        rand,
-      );
-      for (const [a, b] of pairs) {
-        const pa = playerById(a);
-        const pb = playerById(b);
-        if (!pa || !pb) continue;
-        const la = { ...pa.location };
-        const lb = { ...pb.location };
-        teleport(pa, lb);
-        teleport(pb, la);
-        particle("minecraft:end_chest", la);
-        particle("minecraft:end_chest", lb);
-      }
-      return;
-    }
-    if (mod === "blast") {
-      const c = ev.arena.center;
-      particle("minecraft:wind_explosion_emitter", { x: c.x, y: ev.arena.floorY + 1.5, z: c.z });
-      playAt("random.explode", c, 2, 1.2);
-      for (const p of players) {
-        const d = L.flatDir(c, p.location);
-        try {
-          p.applyKnockback({ x: d.x * 2.4, z: d.z * 2.4 }, 0.6);
-        } catch {}
-      }
-      return;
-    }
-    for (const p of players) {
-      if (mod === "lowgrav") {
-        effect(p, "slow_falling", T);
-        effect(p, "jump_boost", T, 2);
-      } else if (mod === "speed") effect(p, "speed", T, 2);
-      else if (mod === "launch") effect(p, "levitation", 25, 3);
-      else if (mod === "darkness") effect(p, "darkness", T);
-      else if (mod === "heal") effect(p, "regeneration", 80, 1);
-      else if (mod === "slowmo") effect(p, "slowness", T, 2);
-      else if (mod === "nausea") effect(p, "nausea", T);
-    }
-  }
-  const chaos = {
-    start(ev, players) {
-      ev.end = ev.start + ticksOf(E.chaos.seconds);
-      ev.data.seq = L.chaosSequence(rand, Math.ceil(ticksOf(E.chaos.seconds) / E.chaos.everyTicks));
-      for (const p of players) {
-        title(p, "§5§lCHAOS", `§7A new modifier every ${Math.round(E.chaos.everyTicks / 20)}s`, 0, 40, 10);
-        sound(p, "mob.wither.spawn", 1.4, 0.6);
-      }
-      shout(ev, `§5§lCHAOS: §r§7for ${E.chaos.seconds}s a random modifier hits the whole arena every ${Math.round(E.chaos.everyTicks / 20)}s.`);
-    },
-    tick(ev, t) {
-      // Timestamp-based (not "% everyTicks === 0") so it can't be skipped by the loop period.
-      if (t < (ev.data.nextMod ?? ev.start + 40)) return;
-      ev.data.nextMod = t + E.chaos.everyTicks;
-      const i = (ev.data.modIndex = (ev.data.modIndex ?? -1) + 1);
-      const mod = ev.data.seq[i];
-      if (mod) applyChaos(ev, mod);
-    },
-    exit(ev, id) {
-      const p = playerById(id);
-      if (p) removeEffects(p, L.CHAOS_EFFECTS);
-    },
-    end(ev) {
-      for (const id of ev.participants) {
-        const p = playerById(id);
-        if (p) removeEffects(p, L.CHAOS_EFFECTS);
-      }
-      for (const p of arenaPlayers(ev)) removeEffects(p, L.CHAOS_EFFECTS);
-    },
-  };
-
-  // ---------------------------------------------------------------------------
   //  HUSS EM (hot potato)
   // ---------------------------------------------------------------------------
   function hussTag(ev, p, on) {
@@ -475,7 +380,7 @@ export function makeV28Kinds(api) {
       if (next) {
         shout(ev, `§6The holder left - §f${next.name} §6has it now!`);
         hussPass(ev, next);
-      } else endEvent("special-left");
+      } else endEvent("special-left", ev);
     },
     end(ev, reason) {
       const h = playerById(ev.special ?? "");
@@ -685,7 +590,8 @@ export function makeV28Kinds(api) {
     start(ev, players) {
       const c = E.elo_rain;
       ev.end = ev.start + ticksOf(c.seconds);
-      ev.data.pool = L.clampPool(ev.data.opts?.pool ?? c.pool, c);
+      // V2.9.1: inside CHAOS the rain pays CHAOS_RAIN_POOL (5) Elo in total, below the admin minimum on purpose.
+      ev.data.pool = ev.data.opts?.chaosPool !== undefined ? Math.max(0, Math.floor(ev.data.opts.chaosPool)) : L.clampPool(ev.data.opts?.pool ?? c.pool, c);
       ev.data.queue = L.rainDrops(ev.data.pool, c.drops);
       ev.data.active = [];
       ev.data.paid = 0;
@@ -760,5 +666,6 @@ export function makeV28Kinds(api) {
     },
   };
 
-  return { red_blue: redBlue, american, war, chaos, huss, rlgl, zombies, elo_rain: eloRain };
+  // V2.9.1: CHAOS is the orchestrator in chaos.js (it runs every kind above as a child event).
+  return { red_blue: redBlue, american, war, huss, rlgl, zombies, elo_rain: eloRain };
 }

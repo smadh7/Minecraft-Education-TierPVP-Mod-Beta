@@ -169,7 +169,7 @@ test("rules: balanced snake-draft teams, friendly fire check, late joiners to th
   assert.equal(L.teamWinner({ red: 1, blue: 3 }), "blue");
 });
 
-test("rules: RLGL phases alternate inside the ranges, movement tolerance; CHAOS never repeats; HUSS passes; ELO RAIN never exceeds the pool", () => {
+test("rules: RLGL phases alternate inside the ranges, movement tolerance; HUSS passes; ELO RAIN never exceeds the pool", () => {
   let s = 1;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const ph = L.rlglPhases(r, 900, E.rlgl);
@@ -183,9 +183,6 @@ test("rules: RLGL phases alternate inside the ranges, movement tolerance; CHAOS 
   assert.equal(L.lightAt(ph, 0).light, "green");
   assert.ok(!L.rlglMoved({ x: 0, y: 0, z: 0 }, { x: 0.2, y: 3, z: 0.2 }, 0.4), "jumping / tiny drift is fine");
   assert.ok(L.rlglMoved({ x: 0, y: 0, z: 0 }, { x: 0.5, y: 0, z: 0 }, 0.4));
-  const seq = L.chaosSequence(r, 200);
-  for (let i = 1; i < seq.length; i++) assert.notEqual(seq[i], seq[i - 1]);
-  assert.ok(new Set(seq).size === L.CHAOS_MODS.length, "every modifier shows up");
   assert.ok(L.hussPasses("h", "v", "h", 0, 100, 20));
   assert.ok(!L.hussPasses("h", "v", "x", 0, 100, 20), "only the holder passes it");
   assert.ok(!L.hussPasses("h", "v", "h", 90, 100, 20), "cooldown");
@@ -309,13 +306,9 @@ test("simulated ZOMBIE APOCALYPSE: waves (capped), tagged + removed at the end, 
   assert.equal(elo(ps[1]), before.Z2);
 });
 
-test("simulated CHAOS + AMERICAN SHENANIGANS: modifiers hit everyone, event items + effects are gone afterwards (kit effects kept)", async () => {
+test("simulated AMERICAN SHENANIGANS: event items + effects are gone afterwards (kit effects kept)", async () => {
   const ps = ["C1", "C2"].map((n) => fakePlayer(n));
   players = ps;
-  start("chaos");
-  run(E.chaos.seconds * 20 + 10);
-  assert.notEqual(EV.eventStatus().state, "running");
-  for (const p of ps) for (const fx of L.CHAOS_EFFECTS) assert.ok(p.removed.includes(fx), `${p.name}: ${fx} removed`);
   start("american");
   for (const p of ps) {
     assert.ok(p.effects.jump_boost && p.effects.speed);
@@ -423,7 +416,7 @@ test("regression: every event kind back to back (admin stop AND natural end): on
       if (mode === "admin") {
         assert.equal(EV.stopEvent(), true, `${kind}: admin stop`);
         assert.deepEqual(ps.map(elo), elo0, `${kind}: an admin stop pays nobody`);
-      } else run(20 * 200);
+      } else run(20 * (kind === "chaos" ? 600 : 200)); // V2.9.1: CHAOS runs every event (minutes)
       assert.notEqual(EV.eventStatus().state, "running", `${kind} (${mode}) ended`);
       for (const p of ps) {
         assert.equal(tagLineOf(p.id), undefined, `${kind} (${mode}): ${p.name} tag line cleared`);
@@ -496,4 +489,170 @@ test("regression: all kits (25 from V2.7.1 + V2.8 additions) still apply in ever
       assert.ok(!p.items.some((it) => it?.getLore?.().includes(EV.EVENT_LORE)), `${id}: no event item`);
     }
   }
+});
+
+// -----------------------------------------------------------------------------
+//  V2.9.1 CHAOS = every event, coordinated (chaoslogic.js + chaos.js).
+// -----------------------------------------------------------------------------
+const CL = await import("../packs/TierPVP_BP/scripts/chaoslogic.js");
+
+test("V2.9.1 CHAOS rules: every other kind exactly once, no recursion, no clashing pair, fits the watchdog; lava half height + 3 s hold; one kill rule", () => {
+  const kinds = CL.chaosKinds();
+  assert.deepEqual([...kinds].sort(), L.EVENT_KINDS.filter((k) => k !== "chaos").sort(), "every registry event except CHAOS, once");
+  assert.ok(!kinds.includes("chaos"), "no recursive CHAOS");
+  assert.deepEqual(CL.planProblems(CL.CHAOS_PHASES, L.EVENT_KINDS), []);
+  assert.ok(CL.planProblems([{ id: "x", kinds: ["lava", "nuke"] }], ["lava", "nuke"]).length, "the checker catches a clash");
+  assert.ok(CL.planProblems([{ id: "x", kinds: ["bounty", "huss"] }], ["bounty", "huss"]).some((p) => /name-tag/.test(p)));
+  assert.ok(CL.planTicks(CL.chaosPlan([])) < E.maxEventSeconds * 20, "the whole run fits under the event watchdog");
+  const plan = CL.chaosPlan(["lava"]);
+  assert.ok(plan.find((p) => p.id === "inferno").skipped.includes("lava"), "a map opt-out is reported, not silently dropped");
+  assert.equal(CL.CHAOS_RAIN_POOL, 5);
+  // Lava: rises to half the normal height, holds 3 s, drains to 0.
+  const peak = CL.chaosLavaPeak(E.lava.maxLayers);
+  assert.equal(peak, Math.ceil(E.lava.maxLayers / 2));
+  const c = { peak, ...CL.CHAOS_LAVA };
+  let max = 0;
+  let holdTicks = 0;
+  let last;
+  for (let t = 0; t <= CL.chaosLavaTicks(c) + 40; t += 2) {
+    last = CL.chaosLavaLevel(t, c);
+    max = Math.max(max, last.level);
+    if (last.phase === "hold") holdTicks += 2;
+  }
+  assert.equal(max, peak);
+  assert.equal(holdTicks, 60, "3 second hold");
+  assert.ok(last.done && last.level === 0, "fully drained");
+  // Kills: one rule only, scales never multiply; stats / refill switches are kept.
+  const m = CL.mergeKill([
+    { kind: "american", r: { winnerScale: 1.25 } },
+    { kind: "murderer", r: { winnerScale: 0.4, note: "MURDERER" } },
+    { kind: "elo_rain", r: undefined },
+  ]);
+  assert.equal(m.kind, "murderer");
+  assert.equal(m.r.winnerScale, 0.4);
+  const n = CL.mergeKill([
+    { kind: "bounty", r: {} },
+    { kind: "huss", r: { unrated: true, note: "HUSSED" } },
+  ]);
+  assert.ok(n.r.unrated);
+  assert.ok(CL.mergeKill([{ kind: "og_netherite", r: { unrated: true, noStats: true } }]).r.noStats);
+  assert.equal(CL.mergeKill([]).r, undefined);
+});
+
+test("V2.9.1 simulated CHAOS run: all 16 events start as phases, clashing events never overlap, ELO RAIN pool 5, lava half height then drained, everything cleaned up", async () => {
+  const { tagLineOf } = await import("../packs/TierPVP_BP/scripts/eventhooks.js");
+  ents = [];
+  const ps = ["X1", "X2", "X3", "X4"].map((n) => fakePlayer(n));
+  players = ps;
+  for (const p of ps) {
+    session(p).mode = "ffa";
+    session(p).arenaId = arena.id;
+  }
+  const realDim = world.getDimension;
+  const fills = [];
+  world.getDimension = () => ({ ...realDim(), fillBlocks: (vol, type) => fills.push({ y: vol.a?.y, y2: vol.b?.y, type }) });
+  try {
+    start("chaos");
+    const seen = new Set();
+    let pool;
+    let maxLayers = 0;
+    let ticks = 0;
+    const tagKinds = new Set(CL.TAG_LINE_KINDS);
+    while (EV.eventStatus().state === "running" && ticks < 20 * 700) {
+      tick += 2;
+      ticks += 2;
+      loop();
+      const st = EV.eventStatus();
+      if (st.state !== "running") break;
+      const kids = st.chaos.kids.map((k) => k.kind);
+      for (const k of kids) seen.add(k);
+      assert.ok(kids.filter((k) => tagKinds.has(k)).length <= 1, `one name-tag event at a time (${kids})`);
+      for (const [a, b] of CL.CONFLICTS) if (kids.includes(a)) assert.ok(b === "*" ? kids.length === 1 : !kids.includes(b), `${a} never with ${b}`);
+      const rain = st.chaos.kids.find((k) => k.kind === "elo_rain");
+      if (rain) pool = rain.pool;
+      const lv = st.chaos.kids.find((k) => k.kind === "lava");
+      if (lv) maxLayers = Math.max(maxLayers, lv.layers ?? 0);
+    }
+    assert.notEqual(EV.eventStatus().state, "running", "CHAOS ended by itself");
+    assert.ok(ticks < E.maxEventSeconds * 20, `ended before the watchdog (${ticks / 20}s)`);
+    assert.deepEqual([...seen].sort(), CL.chaosKinds().sort(), "every event ran");
+    assert.equal(pool, CL.CHAOS_RAIN_POOL, "ELO RAIN pays 5 in total");
+    assert.equal(maxLayers, CL.chaosLavaPeak(E.lava.maxLayers), "lava stopped at half height");
+    const lavaFills = fills.filter((f) => f.type === "minecraft:lava");
+    assert.equal(lavaFills.length, CL.chaosLavaPeak(E.lava.maxLayers), "one fill per layer");
+    assert.ok(Math.max(...lavaFills.map((f) => f.y)) <= arena.floorY + CL.chaosLavaPeak(E.lava.maxLayers));
+    assert.ok(fills.filter((f) => f.type === "minecraft:air").length >= CL.chaosLavaPeak(E.lava.maxLayers), "drained layer by layer");
+    for (const p of ps) {
+      assert.equal(tagLineOf(p.id), undefined);
+      assert.equal(session(p).eventKitId, undefined, "OG kit returned");
+      assert.ok(!p.items.some((it) => it?.nameTag && /Event|Bounty|HUSS|Eagle/.test(it.nameTag)), `${p.name}: no event items`);
+    }
+    assert.equal(ents.filter((e) => e.hasTag("tpvp_event")).length, 0, "no abandoned mobs");
+    const st = world.getDynamicProperty("tpvp:event");
+    assert.ok(st === undefined || !/"bunker"|"lava"|"mobs":true/.test(String(st)), `no pending cleanup (${st})`);
+  } finally {
+    world.getDimension = realDim;
+  }
+});
+
+test("V2.9.1 simulated CHAOS: an admin stop in ANY phase ends every child, pays nobody, leaves nothing behind", async () => {
+  const { tagLineOf } = await import("../packs/TierPVP_BP/scripts/eventhooks.js");
+  ents = [];
+  const ps = ["Y1", "Y2", "Y3"].map((n) => fakePlayer(n));
+  players = ps;
+  const phases = CL.chaosPlan([]).length; // the test arena (Colosseum) opts out of nothing
+  for (let i = 1; i <= phases; i++) {
+    for (const p of ps) {
+      session(p).mode = "ffa";
+      session(p).arenaId = arena.id;
+    }
+    start("chaos");
+    let guard = 0;
+    while (guard++ < 20000) {
+      tick += 2;
+      loop();
+      const st = EV.eventStatus();
+      if (st.state !== "running" || (st.chaos.phase === i && st.chaos.mode === "phase")) break;
+    }
+    const st = EV.eventStatus();
+    assert.equal(st.chaos?.phase, i, `reached phase ${i}`);
+    const elo0 = ps.map(elo);
+    assert.equal(EV.stopEvent(), true);
+    assert.deepEqual(ps.map(elo), elo0, `phase ${i}: an admin stop pays nobody`);
+    assert.equal(EV.eventStatus().state === "running", false);
+    for (const p of ps) {
+      assert.equal(tagLineOf(p.id), undefined, `phase ${i}: tag line`);
+      assert.equal(session(p).eventKitId, undefined, `phase ${i}: loan kit`);
+    }
+    assert.equal(ents.filter((e) => e.hasTag("tpvp_event")).length, 0, `phase ${i}: mobs`);
+    const ps2 = world.getDynamicProperty("tpvp:event");
+    assert.ok(ps2 === undefined || !/"bunker"|"lava"|"mobs":true/.test(String(ps2)), `phase ${i}: pending cleanup (${ps2})`);
+  }
+});
+
+test("V2.9.1 simulated CHAOS kill: the kill rule goes through the live children once (AMERICAN 1.25x, not stacked with the Murderer)", async () => {
+  const ps = ["K1", "K2", "K3"].map((n) => fakePlayer(n));
+  players = ps;
+  for (const p of ps) {
+    session(p).mode = "ffa";
+    session(p).arenaId = arena.id;
+  }
+  start("chaos");
+  while (EV.eventStatus().chaos?.mode !== "phase") {
+    tick += 2;
+    loop();
+  }
+  assert.deepEqual(EV.eventStatus().chaos.kids.map((k) => k.kind).sort(), ["american", "elo_rain", "murderer"]);
+  const hooks = await import("../packs/TierPVP_BP/scripts/eventhooks.js");
+  // Whoever is not the murderer kills another non-murderer: AMERICAN's 1.25x only.
+  const tagged = ps.find((p) => /MURDERER/.test(hooks.tagLineOf(p.id) ?? ""));
+  const [a, b] = ps.filter((p) => p !== tagged);
+  const r = hooks.eventKillRule(b, a);
+  assert.equal(r.winnerScale, E.american.killScale);
+  assert.ok(!r.unrated);
+  if (tagged) {
+    const m = hooks.eventKillRule(a, tagged);
+    assert.equal(m.winnerScale, E.murderer.killScale, "the murderer's own scale, not x1.25 on top");
+  }
+  EV.stopEvent();
 });

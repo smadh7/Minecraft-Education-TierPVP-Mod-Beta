@@ -602,7 +602,7 @@ test("Cosmic: gather -> rise -> charge -> burst, the player visibly rises then h
 
 test("Cosmic: control is always restored; rise uses tryTeleport (a ceiling stops it); rules untouched", () => {
   const ev = src("events.js");
-  assert.match(ev, /function startCosmicPower\(ev\) \{\n  const p = cosmicPlayer\(ev\);\n  if \(!p \|\| session\(p\)\.arenaId !== ev\.arenaId\) return endEvent\("special-left"\);\n  unfreeze\(p\);/, "power start unfreezes first");
+  assert.match(ev, /function startCosmicPower\(ev\) \{\n  const p = cosmicPlayer\(ev\);\n  if \(!p \|\| session\(p\)\.arenaId !== ev\.arenaId\) return finish\(ev, "special-left"\);\n  unfreeze\(p\);/, "power start unfreezes first");
   assert.match(ev, /tryTeleport\(\{ x: base\.x, y: base\.y \+ h, z: base\.z \}/);
   assert.match(ev, /ev\.data\.phase !== "cutscene"\) return;/, "rise steps stop once power starts");
   assert.deepEqual(CONFIG.events.cosmic.supernova, { flightTicks: 60, holeTicks: 80, radius: 10, pull: 0.7, coreDamage: 2 }, "Blackhole balance unchanged");
