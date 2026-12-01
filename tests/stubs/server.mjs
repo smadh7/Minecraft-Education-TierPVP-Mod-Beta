@@ -17,6 +17,7 @@ export const EquipmentSlot = { Head: "Head", Chest: "Chest", Legs: "Legs", Feet:
 export const ItemLockMode = { inventory: "inventory", none: "none", slot: "slot" };
 export class ItemStack { constructor(typeId, amount = 1) { this.typeId = typeId; this.amount = amount; } setLore(l) { this.lore = l; } getLore() { return this.lore ?? []; } }
 export const EnchantmentTypes = { get: () => undefined };
+export const EffectTypes = { get: (id) => (/^[a-z_]+$/.test(String(id).replace(/^minecraft:/, "")) && !/^(nope|bogus)/.test(String(id)) ? { id, getName: () => id } : undefined), getAll: () => [] };
 export const WeatherType = { Clear: "Clear" };
 export const EasingType = new Proxy({}, { get: (_t, p) => String(p) });
 export const InputButton = { Jump: "Jump", Sneak: "Sneak" };

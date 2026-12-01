@@ -35,6 +35,8 @@ export const TITLES = {
   admin: { id: "admin", name: "ADMIN", color: "§c§l", how: "Server administrators only", cat: "role", role: "admin" },
   // V2.8: exclusive DEV title - only while the player has the DEV role.
   dev: { id: "dev", name: "DEV", color: "§b§l", how: "Developers only (given by an admin)", cat: "role", role: "dev" },
+  // V2.9.1: the developer role's exclusive title (same DEV role - existing developers keep everything).
+  creative_mind: { id: "creative_mind", name: "CREATIVE MIND", color: "§d§l", how: "Developers only (DEV role, given by an admin)", cat: "role", role: "dev" },
   rookie: { id: "rookie", name: "Rookie", color: "§a", how: "Quest: First Blood", cat: "quest" },
   duelist: { id: "duelist", name: "Duelist", color: "§b", how: "Quest: Duelist", cat: "quest" },
   sparring: { id: "sparring", name: "Sparring Partner", color: "§d", how: "Quest: Sparring Partner", cat: "quest" },

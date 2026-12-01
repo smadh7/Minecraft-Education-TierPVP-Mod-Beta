@@ -33,8 +33,10 @@ import { questMenu, layoutsMenu, toggleQuestHud } from "./v24ui.js";
 import { finishInventoryEdit } from "./layout.js";
 import { dataCheck } from "./datadiag.js";
 import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
-import { buildPanel, devCommand, exitBuild } from "./roles.js";
+import { buildPanel, exitBuild } from "./roles.js";
+import { devCommand } from "./devpanel.js";
 import { leaveIceBoat, iceBoatMenu } from "./iceboat.js";
+import { effectCommand } from "./effectcmd.js";
 
 const OK = { status: CustomCommandStatus.Success };
 const CHAT_COOLDOWN_TICKS = 20;
@@ -353,9 +355,21 @@ export function registerCommands(reg) {
   );
   reg.registerEnum("tpvp:devaction", ["add", "remove", "list"]);
   reg.registerCommand(
-    def("dev", "DEV panel. Admins: /dev add|remove|list <player> manages developers.", { opt: [P("tpvp:devaction", CustomCommandParamType.Enum), P("player", CustomCommandParamType.String)] }),
+    def("dev", "DEV panel (developers, title CREATIVE MIND). Admins: /dev add|remove <player>, /dev list.", { opt: [P("tpvp:devaction", CustomCommandParamType.Enum), P("player", CustomCommandParamType.String)] }),
     playerCmd((player, action, name) => devCommand(player, action, name))
   );
+
+  // ---- V2.9.1: admin effect command that finds players by their real name --
+  // (vanilla /effect can't: it matches the TierPvP tier name tag). The short
+  // name /effect stays vanilla, so this one is /tpvp:effect or /eff.
+  const effectDef = (name) =>
+    def(name, "[Admin] Give an effect: /eff <player|@a|@p|@r|@s> <effect|clear> [seconds] [amplifier] [hideParticles]. Names with spaces in quotes.", {
+      req: [P("target", CustomCommandParamType.String, false), P("effect", CustomCommandParamType.String, false)],
+      opt: [P("seconds", CustomCommandParamType.Integer), P("amplifier", CustomCommandParamType.Integer), P("hideParticles", CustomCommandParamType.Boolean)],
+    });
+  const effectCb = playerCmd((player, target, effect, seconds, amplifier, hide) => effectCommand(player, target, effect, seconds, amplifier, hide));
+  reg.registerCommand(effectDef("effect"), effectCb);
+  reg.registerCommand(effectDef("eff"), effectCb);
 
   reg.registerCommand(
     def("admin", "Open the admin panel (admins only; checked server-side).", {}),

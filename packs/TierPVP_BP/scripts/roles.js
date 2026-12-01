@@ -82,9 +82,9 @@ export function isDev(player) {
 export function isBuilder(player) {
   return !!player && R.holdsRole(roleState(), CONFIG, "build", player.name);
 }
-/** Build Panel + build mode: builders and admins. */
+/** Build Panel + build mode: builders, developers (V2.9.1 approved build tools) and admins. */
 export function canBuild(player) {
-  return isBuilder(player) || isAdminPlayer(player);
+  return isBuilder(player) || isDev(player) || isAdminPlayer(player);
 }
 
 /**
@@ -110,10 +110,10 @@ export function changeRole(actor, op, role, name) {
     try {
       updateNameTag(target);
     } catch {}
-    if (op === "add") msg(target, role === "dev" ? "§bYou are now a §lDEV§r§b. §7Equip the DEV title in Cosmetics > Titles. §8(/dev opens the Dev panel)" : "§aYou can now build. §7Use §f/build §7to open the Build Panel.");
+    if (op === "add") msg(target, role === "dev" ? "§bYou are now a §lDEV§r§b (developer). §7Equip §d§lCREATIVE MIND§r§7 or DEV in Cosmetics > Titles. §8/dev opens the DEV panel, /build the build tools." : "§aYou can now build. §7Use §f/build §7to open the Build Panel.");
     else {
       msg(target, `§7Your ${role.toUpperCase()} role was removed. §8Your stats and progress are unchanged.`);
-      if (role === "build" && session(target).mode === "build" && !canBuild(target)) exitBuild(target, "role removed");
+      if (session(target).mode === "build" && !canBuild(target)) exitBuild(target, "role removed");
     }
   }
   return { ok: true, text: r.msg };
@@ -337,7 +337,7 @@ async function zoneInfo(player) {
   await showForm(player, new ActionFormData().title("§lConstruction zones").body(lines.join("\n") || "§7None.").button("§0OK"));
 }
 
-/** /dev (no arguments) for a DEV: read-only status. Admins also see it. */
+/** V2.8 read-only status (V2.9.1: the "Roles & status" page of the DEV panel in devpanel.js). */
 export async function devPanel(player) {
   if (!isDev(player) && !isAdminPlayer(player)) return msg(player, "§cDEV only.");
   const st = roleState();
@@ -374,8 +374,8 @@ export async function rolesMenu(admin, guard = () => true) {
   const builders = R.roleList(st, CONFIG, "build");
   const form = new ActionFormData()
     .title("§lRoles & construction")
-    .body("§7ADMIN is set in config.js only (never in game).\n§bDEV§7: exclusive title. §aBUILD§7: build in construction zones + Build Panel.\n§8Changes apply at once and are saved in the world.")
-    .button(`§0Developers §8(${devs.length})\n§8Add / remove DEV`, "textures/items/diamond")
+    .body("§7ADMIN is set in config.js only (never in game).\n§bDEV§7 (developer): titles §d§lCREATIVE MIND§r§7 + DEV, DEV panel, build tools - no admin rights. §aBUILD§7: build in construction zones + Build Panel.\n§8Changes apply at once and are saved in the world.")
+    .button(`§0Developers §8(${devs.length})\n§8CREATIVE MIND - add / remove`, "textures/items/diamond")
     .button(`§0Builders §8(${builders.length})\n§8Add / remove BUILD`, "textures/items/brick")
     .button(`§0Construction zones §8(${zones().length})\n§8Add here / remove`, "textures/items/map_filled")
     .button("§0Back");

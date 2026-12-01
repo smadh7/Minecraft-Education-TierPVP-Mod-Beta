@@ -6,7 +6,10 @@
 //   * ADMIN  - CONFIG.admin.names only. There is NO code path that adds an
 //              admin at runtime: nobody (DEV, BUILD, an admin) can grant it
 //              in game. Changing it needs an edit of config.js.
-//   * DEV    - the exclusive DEV title (+ a read-only Dev panel). Managed by
+//   * DEV    - the developer role (V2.9.1): the exclusive titles DEV and
+//              CREATIVE MIND, the DEV panel (diagnostics, dev utilities that
+//              only touch the developer themself) and the approved build tools
+//              (build mode inside construction zones, like BUILD). Managed by
 //              admins with /dev add|remove|list or Admin Panel > Roles.
 //              Stored by name in one world property; a profile is never
 //              written, so removing DEV can't touch anybody's progress.
@@ -23,6 +26,32 @@ export const ZONES_KEY = "tpvp:buildzones";
 export const GRANTABLE = Object.freeze(["dev", "build"]);
 export const MAX_ROLE_ENTRIES = 50;
 export const MAX_ZONES = 8;
+
+/**
+ * V2.9.1: what a DEV (developer, title CREATIVE MIND) may do. Every
+ * admin-only capability is false; tests check the runtime matches.
+ */
+export const DEV_PERMS = Object.freeze({
+  devPanel: true,
+  diagnostics: true,
+  selfUtilities: true,
+  buildInZones: true,
+  buildPanel: true,
+  exclusiveTitles: true,
+  adminPanel: false,
+  editElo: false,
+  managePlayerData: false,
+  bans: false,
+  backups: false,
+  manageRoles: false,
+  addAdmins: false,
+  selfPromote: false,
+  manageZones: false,
+  setupRebuild: false,
+  resetStats: false,
+  events: false,
+  softlockTools: false,
+});
 
 /**
  * What a BUILD player may do (documentation + tests: every admin-only

@@ -184,7 +184,7 @@ test("DEV: /dev add|remove|list are admin-only, apply at once, persist across a 
   assert.equal(RT.changeRole(dev, "add", "admin", "DevDan").ok, false);
   assert.equal(RT.changeRole(admin, "add", "admin", "DevDan").ok, false, "not even an admin can grant ADMIN in game");
   assert.equal(canAdmin(dev), false);
-  assert.equal(RT.canBuild(dev), false);
+  assert.equal(RT.canBuild(dev), true, "V2.9.1: developers get the approved build tools (construction zones only)");
 
   // Title: exclusive, equippable only while DEV.
   const pr = data.profileOf(dev);
