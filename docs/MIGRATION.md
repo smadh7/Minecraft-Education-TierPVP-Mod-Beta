@@ -1,3 +1,28 @@
+# Upgrading to V2.9.1
+
+**Short version:** install `TierPVP-v2.9.1.mcaddon` over V2.9.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is reset and nothing is migrated:** `dataVersion` stays at 28. The only new profile field is the optional `seenV291` (the one-time welcome note), which export and import carry over. No new backup is written; the older backups stay as they are. (From V2.8.0 or older, the steps below still run once.)
+
+## What happens on the first start
+1. **Lobby revision 5:** only the NW corner box (the KING OF VOWS shrine) is rebuilt in place. The NPC keeps its spot, and its quests, vows and unlocks are untouched. From lobby revision 2 or 3 the older patch boxes run first; only a revision-1 lobby is rebuilt completely.
+2. **Maps:**
+   - **THE SIFT** (`thesift`) is new: its FFA arena (1000, 1200) and duel row (z 800) are built once in batches.
+   - **Ocean Island** has map revision 2, so its arenas are rebuilt once at the larger size.
+   - The copper map keeps the id `sift`, so it is **not** rebuilt; only its display name changed to COPPER DIMENSION. Saved map choices, leaderboards and teleports still work.
+3. **Ice Boat:** MEDIUM is the original track, with the same `tpvp:iceboat` / `tpvp:iceboatpb` properties, so every record stays. EASY and HARD are built one after another in the background and keep their own state and boards (`tpvp:iceboat_easy`, `tpvp:iceboatpb_easy`, `..._hard`).
+4. **Roles:** the stored roles keep their format (`{v:1, dev:[], build:[]}`). No developer is added automatically; an admin uses `/dev add <player>`.
+
+## Settings (`config.js`)
+- `world.mapRadius`: per-map radius overrides (Ocean 56 / 30, THE SIFT 48 / 28).
+- `world.duelRows.thesift` = 800, `world.ffaOrigins.thesift` = (1000, 1200).
+- `lobby.lobbyVersion` = 5.
+- `events.chaos`: the phase table lives in `chaoslogic.js` (`CHAOS_PHASES`). To keep CHAOS out of the random rotation, set its weight to 0.
+
+## Rolling back
+Install V2.9.0 again. Player data is identical in both versions; V2.9.0 ignores `seenV291` and the EASY / HARD properties. THE SIFT's blocks stay at their far-away coordinates but are not listed. Ocean Island stays at its larger size until it is rebuilt, and the shrine stays until the lobby is rebuilt.
+
+## In-game checklist
+See the end of the V2.9.1 entry in [CHANGELOG.md](CHANGELOG.md).
+
 # Upgrading to V2.9.0
 
 **Short version:** install `TierPVP-v2.9.0.mcaddon` over V2.8.0 or any older version. The pack UUIDs are the same; remove older packs if the world still lists them. Then open the same world. **Nothing is reset and nothing is migrated**: `dataVersion` stays at 28, and no profile field is added or changed. That is why no new backup is written; the `pre_v2_8` and older backups stay as they are. (From V2.7.1 or older, the V2.8.0 steps below still run once.)

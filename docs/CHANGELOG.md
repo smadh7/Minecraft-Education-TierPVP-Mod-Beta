@@ -1,5 +1,118 @@
 # Changelog
 
+## v2.9.1 "Emergency patches, map expansions & gameplay overhaul"
+
+Patches and content before a live playthrough. **Every V2.9.0 feature and every stored player value is kept. There is no data migration** (`dataVersion` stays at 28; the only new profile field is the optional welcome flag `seenV291`). Upgrade notes: [MIGRATION.md](MIGRATION.md), section "V2.9.1". **This has not been tested in Minecraft Education yet.** The in-game checklist is at the end of this entry.
+
+### Water Clutch (bug fix)
+- **The water vanished after it was placed, and good landings were rated FAIL.**
+  - *Root cause:* after the water was placed, slot 0 held an empty bucket that nothing guarded. Holding use, a double tap or the pickup reflex scooped the water back up, so the player landed on a dry pad. The judge also failed a landing on a single dry tick.
+  - *Fix:* using an empty bucket in a clutch lane is cancelled in `itemUse` (clutch.js) and in `playerInteractWithBlock` (protection.js). The water stays until the match or lane cleanup. `judgeLanding` keeps a landing that has started.
+  - A result is still awarded once, failures still count, cleanup only runs after the result and never touches another lane, and training stays independent.
+  - *Proof:* 21 Water Clutch tests; 4 of them fail on V2.9.0.
+
+### Maps
+- **COPPER DIMENSION:** the copper map called "The Sift" since V2.8 is renamed. It is the same map, with the same id (`sift`), arenas and duel row, and it is not rebuilt. Saved map choices, leaderboards and teleports keep working.
+- **THE SIFT (new):** a large, original map inspired by the *look* of the Sift dimension (no Minecraft Dungeons assets, gameplay, dialogue or music). It is built only from vanilla blocks:
+  - a central plaza with cross and ring paths;
+  - the **Meadow** (NW): pink grass, white trees with weeping foliage and pink and blue glowing plants;
+  - the **Carapace** (NE): blue-stone walls topped with sand;
+  - the **Ichor Ponds** (SW): multicoloured glowing pools in calcite and bone;
+  - the **Echo Den** canyon (SE), with sculk traces;
+  - rim cliffs, a rift gate, and its own teal fog (`tpvp:map_sift`).
+  - Few entities or particles. FFA arena at (1000, 1200), radius 48; duel row z 800, radius 28. It is built in batches through the normal build queue.
+- **Ocean Island (much bigger, map revision 2):** radius 32 → 56 (duel copies 21 → 30), with a 6-deep sea.
+  - A big main island with beaches and cliffs, plus lighthouse, fishing-hut and watchtower isles joined by bridges.
+  - A sandbar, a sea arch and the shipwreck; the island keeps its palms and lagoon.
+  - The arena boundaries and barrier box grew with it, so nobody can escape, and FFA origins (200 apart) and duel copies (100 apart) never overlap.
+  - The liquid sweep never goes below the arena floor, so the sea and the map blocks are never deleted. The rebuild runs once, in batches.
+
+### CHAOS (rebuilt)
+- **CHAOS now runs every other event in the registry** instead of random modifiers. A dedicated orchestrator (`chaos.js`, rules in `chaoslogic.js`) runs the real event implementations as child events, in 11 phases:
+  1. OPENING BARRAGE: Murderer + American Shenanigans + ELO RAIN
+  2. TEAM CLASH: Red vs Blue + Warden Bobby
+  3. MANHUNT: Bounty + Zombie Apocalypse
+  4. WARZONE: War
+  5. INFERNO: Floor is Lava + Huss Em
+  6. SHARPSHOOTER: Sniper
+  7. FALLOUT: Nuke
+  8. FREEZE: Red Light Green Light
+  9. THROWBACK: OG Netherite
+  10. ASCENSION: Cosmic Player
+  11. FINALE: Elo Nuke
+- **Coordinated equivalents for conflicts** (nothing is dropped silently; `planProblems` checks the table):
+  - one name-tag line per player, so the team, Murderer, Sniper, Bounty, Huss and Cosmic events never share a phase;
+  - the inventory owners (OG Netherite's loan kit, Cosmic's kit swap) each run alone, so inventory snapshots never nest;
+  - Red Light Green Light turns PvP off, so it runs alone;
+  - lava never meets a bunker (Nuke, Elo Nuke) or the mobs (Bobby, zombies);
+  - the two bunkers are separate phases, and a bunker never starts while the last one is still waiting to be restored;
+  - a map that opts out of an event (Ocean Island: no lava) skips it with a message.
+- **Rules inside CHAOS:**
+  - **ELO RAIN pays 5 Elo in total.**
+  - **Floor is Lava rises to half height** (4 of 7 layers), holds 3 s, then drains layer by layer. There is no lava damage, and the box is persisted for crash cleanup. The normal event is unchanged.
+- **Safety:**
+  - Exactly one event rule rates each kill (`mergeKill`), so scales never stack. Each child pays its own reward once.
+  - An event that ends itself (Bobby slain, a special player gone, an army empty) ends only its phase, not CHAOS.
+  - Every phase has a hard end, and the whole run is at most 513 s, under the 600 s watchdog.
+  - Between phases, event items, name-tag lines and event mobs are removed. An admin stop or the watchdog ends every child with its normal cleanup.
+  - CHAOS never contains CHAOS, and it uses no new timers (it runs in the event loop).
+- The admin event menu shows the current CHAOS phase and its events. The old `CHAOS_MODS` / `chaosSequence` are removed.
+
+### KING OF VOWS shrine (lobby revision 5)
+- The NW lobby corner is now a **dark red shrine** inspired by the general look of a "malevolent shrine" (original build, no copyrighted assets):
+  - a blackstone court with a red nether-brick border;
+  - crimson pillars, dark oak walls with red glass, and a tiered roof with red eaves, shroomlight and bone horns;
+  - a bone "mouth" entrance and a red gate;
+  - the **Binding Vows** circle (a crying-obsidian seal and 4 vow stones), with lamp posts.
+- The NPC stands exactly where it was. Its quests, vows, categories, kit choices, buffs and nerfs, and unlocks are unchanged. The rules board is kept; the bookshelves are gone.
+- It is patched in place: only the shrine box is rebuilt from lobby revisions 2, 3 and 4.
+
+### Ice Boat difficulties
+- **EASY**, **MEDIUM** and **HARD** are three separate routes, each on its own island, with its own timing, checkpoints, personal bests and board.
+  - **MEDIUM** is the original track and keeps the original world properties, so every existing record stays exactly where it was. There is no migration.
+  - **EASY** is at (−1500, 140, −320); **HARD** is at (−1500, 140, 320) with 33 checkpoints. Both are 2 laps.
+- The entrance opens a difficulty menu. A racer is bound to one track per run, so a time can never be submitted to another difficulty.
+- The new tracks are built automatically, one after another.
+
+### Developer role
+- **DEV** now has the **CREATIVE MIND** title, a DEV panel (diagnostics, self utilities) and the Build Panel tools inside construction zones. It has **no admin powers**.
+- Only admins can use `/dev add|remove|list`. No username was assumed: the role starts empty, so an admin has to add the developer.
+
+### `/tpvp:effect` (fix)
+- *Root cause:* vanilla `/effect` matches the full name tag, and TierPvP name tags are "[LT4] Name" plus a title, so player names failed.
+- *Fix:* **`/tpvp:effect`** (alias `/eff`): `<player|@a|@p|@r|@s> <effect|clear> [seconds=30] [amplifier=0] [hideParticles]`.
+  - Names match exactly first, then by a unique start of a name. Ambiguous names list the matches, and offline names are reported.
+  - Unknown effects, durations and amplifiers get clear errors. `@e` is refused, and the command is admin-only.
+
+### Performance
+- The V2.9.0 optimisations are kept. Engine API call volume at 20 players (60–120 s mixed play, simulated engine) is identical to V2.9.0.
+- The new systems:
+  - CHAOS adds no timer;
+  - map generation runs in batches through the build queue;
+  - the ocean sweep skips everything below the floor;
+  - THE SIFT uses few particles and entities.
+- See [PERF.md](PERF.md).
+
+### Tests
+- **545 automated tests, all passing**, plus `tsc` and `npm run validate`.
+- New tests cover CHAOS (rules, a full simulated run, an admin stop in every phase, the kill rule), Water Clutch, Ice Boat difficulties, the maps, the shrine, roles and `/tpvp:effect`.
+- Soaks at 1 / 2 / 5 / 10 / 15 / 20 players with events (30 simulated minutes each) had 0 script errors and 0 invariant violations. **These are simulations, not Minecraft Education tests.**
+
+### Needs in-game testing (Minecraft Education)
+- **Water Clutch:** place the water, hold use and double tap; the water must stay, a landing gives +5, a miss −20, and training still works.
+- **Maps:** THE SIFT and the new Ocean Island build fully (FFA and Duels), look right, and nobody can escape. Copper Dimension still works under its new name, and the fog changes in THE SIFT.
+- **CHAOS:** a full run with 2+ players:
+  - every phase starts;
+  - the lava rises 4 layers, holds and drains;
+  - the bunkers are restored;
+  - the OG kit and the Cosmic kit come back;
+  - ELO RAIN pays 5 Elo;
+  - an admin stop mid-phase cleans up.
+- **Shrine:** it looks right, the NPC is clickable, and the vows work.
+- **Ice Boat:** all three tracks build, the times stay separate, and the MEDIUM records are still there.
+- **Roles and commands:** `/dev add`, the CREATIVE MIND title, the DEV panel, and `/tpvp:effect` with "[LT4] Name" players.
+- **Performance:** the server TPS with 10+ players during CHAOS.
+
 ## v2.9.0 "Stability & Ice Boat"
 
 A stability and performance update before a live show, plus one isolated attraction: **Ice Boat Racing**. There are no combat, kit, Elo or progression changes. **Every V2.8.0 feature and every stored player value is kept, with no data migration** (`dataVersion` is unchanged, so no new backup is needed). Upgrade notes: [MIGRATION.md](MIGRATION.md), section "V2.9.0". **This has not been tested in Minecraft Education yet.** The in-game checklist is at the end of this entry.

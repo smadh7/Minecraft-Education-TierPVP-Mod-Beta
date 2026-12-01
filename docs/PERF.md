@@ -1,4 +1,19 @@
-# Performance notes (V2.9.0)
+# Performance notes (V2.9.1 addendum, then V2.9.0)
+
+## V2.9.1 (same harness and method as below; simulated engine, not Minecraft)
+
+- **No regression in API call volume.** At 20 players over 120 s of mixed play, V2.9.0 (`git archive v2.9.0`) and V2.9.1 make the same calls per second: getComponent 245.6, getEquipment 214, getItem 100.5, hasTag 72.8, spawnParticle 10. getAllPlayers is 75.8 → 76.6. Script ms per tick is within run-to-run noise (V2.9.0 0.076–0.124, V2.9.1 0.09–0.157 across runs).
+- **CHAOS** adds no timer: the orchestrator runs inside the existing 2-tick event loop. Because it now runs real events, it costs what the events in the current phase cost.
+  - The heaviest phase is the one with ELO RAIN (10 players, first 120 s): spawnParticle 19.1/s and getDimension 27.4/s, against 17.4/s and 25.5/s for ELO RAIN alone. Averaged over the whole run, spawnParticle is 6.9/s.
+  - Clashing events never overlap, so no two particle-heavy events share a phase.
+- **CHAOS lava** places at most 4 layer fills, then drains one layer per second (4 fills). The normal event places 7 fills and drains once.
+- **Maps:** THE SIFT (about 8,600 FFA and 3,800 duel operations) and the larger Ocean Island (about 1,400 FFA operations) are built once in batches through the build queue. The ocean liquid sweep never iterates below the arena floor, so the sea is never scanned or deleted.
+- **Ice Boat:** EASY and HARD are built one after another (one ticking area at a time). Racing costs are unchanged.
+- **Shrine:** a one-time in-place patch of one corner box, with no entities and no particle emitters.
+- **Soaks with events, 30 simulated minutes each:** 1 / 2 / 5 / 10 / 15 / 20 players had 0 script errors and 0 invariant violations. The one softlock recovery at 20 players (`join-input`, after a rejoin while frozen) happens identically on V2.9.0 with the same seed.
+
+
+## V2.9.0
 
 **How this was measured.** The complete add-on (`main.js` and every module) runs in Node against a simulated engine (`tests/harness/engine.mjs` with entity simulation), driven by scripted players:
 

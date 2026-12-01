@@ -154,6 +154,11 @@ function onJoin(player, reload = false) {
       msg(player, `§6TierPvP V2.8: §7the tier ladder is now §fLT5 < LT4 < LT3 < LT2 < LT1 < HT5 < ... < HT1 < GT2 < GT1§7 (two new Grand tiers on top). Nobody moved up or down.${yours}`);
       msg(player, "§6TierPvP V2.8: §7new maps §fThe Sift§7, §fOcean Island§7, §fThe End§7; the §cCART PVP§7 kit (§fExtra Kits§7); 8 new FFA events; §6KING OF VOWS§7 and two new lobby corners; new pets and the §fTRAIN CHOKE§7 flash. Spawn protection is now §f5s§7 everywhere.");
     }
+    if (!p.seenV291) {
+      p.seenV291 = true;
+      save(p);
+      msg(player, "§6TierPvP V2.9.1: §7the new §bTHE SIFT§7 map (the copper map is now §6COPPER DIMENSION§7), a much bigger §3Ocean Island§7, §5CHAOS§7 now runs §fevery event§7 in phases, the §4KING OF VOWS§7 shrine, Ice Boat §aEASY§7 / §eMEDIUM§7 / §cHARD§7, and Water Clutch water no longer vanishes.");
+    }
     msg(player, "§7Use the §bsword§7 for Duels, the §aaxe§7 for FFA, the §dnetherite sword§7 for Practice, or click an NPC.");
     msg(player, "§7Chat with your tier shown: §e/c <message>");
     if (!isLobbyBuilt()) msg(player, "§eThe server is building its maps for the first time. This takes about a minute...");

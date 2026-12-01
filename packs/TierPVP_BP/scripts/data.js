@@ -49,6 +49,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {boolean} [seenV25]    saw the V2.5 welcome note
  * @property {boolean} [seenV27]    saw the V2.7 welcome note
  * @property {boolean} [seenV28]    saw the V2.8 welcome note (tier ladder relabel)
+ * @property {boolean} [seenV291]   saw the V2.9.1 welcome note
  * @property {Record<string, any>} [feats] V2.7 killstreak / feat records (streaklogic.js)
  * @property {{active:string, prog:number, kept:string[], cd:number}} [vows] V2.8 Binding Vows (vowlogic.js)
  * @property {Record<string, any>} [fx]    V2.7 trails + celebrations (cosmetics.js)

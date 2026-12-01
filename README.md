@@ -5,7 +5,7 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - Elo-based tiers from **LT5 up to HT1**, and since V2.8 **GT2 / GT1** on top, plus **Unranked**. Your tier is shown above your head and in chat.
 - A live **leaderboard at spawn** that updates on every kill.
 - **FFA** and **Duels**. Duels use private arenas with random matchmaking, or you can challenge someone with `/duel <player>`.
-- **26 kits** (20 popular Java/practice kits, 5 V2.7 kits with passive perks and the V2.8 **CART PVP** kit), in a **Main Kits / Extra Kits** menu. **6 maps** (plus a sumo platform), and a Java-faithful **attribute swapping** emulation.
+- **26 kits** (20 popular Java/practice kits, 5 V2.7 kits with passive perks and the V2.8 **CART PVP** kit), in a **Main Kits / Extra Kits** menu. **7 maps** (plus a sumo platform), and a Java-faithful **attribute swapping** emulation.
 - **V2:**
   - a network-style **hub lobby** with separate FFA, Duels and Practice wings, clickable NPCs, a leaderboard hall and info boards;
   - **Practice vs AI**, including a Netherite Boss with totems (never affects Elo);
@@ -18,6 +18,13 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
 - **V2.5:** the **Annex**, a new park behind two gates in the lobby's south wall: **WATER CLUTCH** (one water bucket, one drop, its own rating: **+5** clean landing / **−20** miss), a never-rated **training tower** with 5 heights, **3 parkour routes** (Easy / Medium / Hard) with records, spectator **stands** and an elevated **Sky Deck**, a **cosmetic showcase**, a Hall of Fame and three secrets.
 - **V2.6 (polish):** Victory Flashes with real **limb animations** (strikes land on the victim's reaction, a finale per flash) and a cleaner camera hand-back; the **Animal kit** fully fixed (adoption, the cap, targeting, cleanup, own witch, refill eggs); **crystal and anchor kills** now credit the player who set them off; a full [kit audit](docs/KIT_AUDIT_V2.6.md).
+- **V2.9.1 ("Emergency patches, map expansions & gameplay overhaul"):**
+  - **Water Clutch:** the water no longer vanishes after you place it (the empty bucket could scoop it back up), landings are judged reliably, and the result is given exactly once.
+  - **Maps:** the copper map is now called **COPPER DIMENSION** (same map, same arenas); a new **THE SIFT** inspired by the look of the new Sift dimension (pink meadows, a blue-stone Carapace, glowing ichor ponds, an echo canyon); **Ocean Island** is much bigger (an archipelago with a lighthouse, bridges, a sea arch and a shipwreck).
+  - **CHAOS** now runs **every event**, one coordinated phase after another (see [Minigame events](#minigame-events-v23)).
+  - **Lobby:** the KING OF VOWS area is now a dark red **shrine** (pillars, tiered roof, bone gate, Binding Vows circle). The NPC and the vows are unchanged.
+  - **Ice Boat:** **EASY**, **MEDIUM** (the original track; old records are kept there) and **HARD**, each with its own route, checkpoints, personal bests and board.
+  - **Roles and commands:** the **DEV** role with the **CREATIVE MIND** title (`/dev add|remove|list`, admins only, no admin powers) and a working **`/tpvp:effect`** for players with tier name tags.
 - **V2.9 ("Stability & Ice Boat"):**
   - **Fixes:** a duel `/spawn` during "preparing arena..." no longer creates an untracked duel; practice refuses build mode up front. Water Clutch, offhand, spawn protection, tiers, Cosmic, OG NETHERITE and softlocks were audited, with new tests.
   - **Performance:** about 9× fewer scoreboard writes, 4× fewer lobby inventory scans, no idle NPC property writes, half the ELO RAIN particles. See [docs/PERF.md](docs/PERF.md).
@@ -124,7 +131,8 @@ All commands also work with the `tpvp:` prefix, for example `/tpvp:duel`.
 | `/parkour [quit\|times]` | **V2.5.** Stop the current parkour run, or show your best times. With no argument: the parkour menu |
 | `/unstuck [player]` *(admin)* | **V2.8.** Softlock check: diagnose and recover a stuck player (input locks, camera, game mode, session). Never changes Elo |
 | `/build` *(BUILD role)* | **V2.8.** Build Panel: switch build mode on / off (Creative, but only inside construction zones set by the admin) |
-| `/dev [add\|remove\|list] [player]` | **V2.8.** DEV panel. Only admins can add, remove or list developers |
+| `/dev [add\|remove\|list] [player]` | **V2.8.** DEV panel. Only admins can add, remove or list developers. **V2.9.1:** developers get the **CREATIVE MIND** title, diagnostics, self utilities and the Build Panel, but no admin powers |
+| `/tpvp:effect <player\|@a\|@p\|@r\|@s> <effect\|clear> [seconds] [amplifier] [hideParticles]` *(admin)* | **V2.9.1.** Alias `/eff`. Works with TierPvP name tags (vanilla `/effect` matches the full name tag, so `[LT4] Steve` failed). Exact name, then a unique start of a name; clear errors for unknown effects, offline or ambiguous names |
 
 Names with spaces need quotes: `/setelo "Some Name" 1200`. A partial name works; if several players match, a list opens.
 
@@ -334,7 +342,7 @@ Every **5–10 minutes** (random) one event starts in the **busiest FFA arena**,
 | **RED VS BLUE** | 90 s, two teams balanced by Elo, no friendly fire, most team kills wins. Late joiners join the smaller team | Winning team **+3** each |
 | **WAR** | 120 s, two armies, each with a General (Strength I + Resistance I). Kill the enemy General to win at once | Winners **+4**, General slayer **+5** |
 | **AMERICAN SHENANIGANS** | 45 s, fireworks, Jump Boost II + Speed, an Eagle Dash feather (4 s cooldown) | Kills **1.25×** |
-| **CHAOS** | 48 s, a random modifier every 8 s (low gravity, speed, launch, position shuffle, darkness, blast, heal, slow-mo, nausea) | normal |
+| **CHAOS** | **V2.9.1:** every other event, in 11 phases (about 6 min, never more than 8.6): OPENING BARRAGE (Murderer + American + ELO RAIN), TEAM CLASH (Red vs Blue + Bobby), MANHUNT (Bounty + Zombies), WARZONE (War), INFERNO (Floor is Lava + Huss Em), SHARPSHOOTER (Sniper), FALLOUT (Nuke), FREEZE (Red Light Green Light), THROWBACK (OG Netherite), ASCENSION (Cosmic), FINALE (Elo Nuke). Events that clash never share a phase. Inside CHAOS the lava rises only half way, holds 3 s and drains, with no lava damage | Each event's own rewards, paid once. ELO RAIN pays **5 Elo in total**. One event rule rates each kill (scales never stack) |
 | **HUSS EM** | 30 s hot potato: hit someone to pass it. The holder is blown up at the end | No Elo lost; survivors **+2** |
 | **RED LIGHT GREEN LIGHT** | 45 s, PvP off; moving during a red light (after a short grace period) knocks you out | No Elo lost; survivors **+3** |
 | **ZOMBIE APOCALYPSE** | 60 s of zombie waves (4 every 8 s, at most 16) | Zombie deaths cost nothing; top slayer **+5** |
@@ -428,6 +436,8 @@ Walk through either of the **two new gates** in the lobby's south wall (between 
 
 ## Ice Boat Racing (V2.9)
 
+**V2.9.1:** three difficulties, picked in the menu: **EASY** (a wide, gentle island track), **MEDIUM** (the original track below; every record set before V2.9.1 stays here) and **HARD** (tight, technical, 2 laps). Each difficulty has its own island, route, checkpoints, personal bests and board. A time only counts for the track it was driven on.
+
 An attraction that is separate from PvP. Click the **ICE BOAT RACING** racer next to the lobby spawn, or type `/iceboat`.
 
 - **The track:** a frozen circuit (about 750 blocks per lap) on a floating winter island at x −1500, far from every arena. It has:
@@ -502,15 +512,16 @@ The full explanation is in [`docs/ATTRIBUTE_SWAPPING.md`](docs/ATTRIBUTE_SWAPPIN
 - **East:** the **FFA wing**, with a board per map showing live player counts.
 - **West:** the **Duels wing**, with live duel and queue counts and the kit boards.
 - **South:** the **Practice wing**, with the AI info board, difficulty list and Boss Slayers board.
-- **Corners:** tier-ladder pillars (NE), a rules board (NW), and cherry gardens (SE/SW).
+- **Corners:** tier-ladder pillars (NE), the **KING OF VOWS shrine** with the rules board (NW, V2.9.1: a dark red shrine with crimson pillars, a tiered roof, a bone gate and the Binding Vows circle), and cherry gardens (SE/SW).
 
 The edge has battlement walls and corner towers. There are also lamp posts and ambient particles. Clickable **NPCs** at each wing open the matching menu: tap or interact with them, or punch them. Effects only run while someone is in the lobby, and the boards are refreshed on a throttle, so it stays light on performance.
 
 - **Colosseum**: an open sandstone arena with pillars for cover.
 - **Forest Ruins**: hills, trees and crumbling ruins.
 - **Nether Citadel**: a blackstone courtyard around a nether-brick keep, with obsidian for crystal PvP.
-- **The Sift (V2.8)**: three stacked sieve floors. Drop through the holes, climb the scaffolding towers.
-- **Ocean Island (V2.8)**: a palm island in a lagoon with islets and a sunken shipwreck. The sea is part of the map and is never swept; FLOOR IS LAVA doesn't run here.
+- **Copper Dimension (V2.8, renamed in V2.9.1; it was called "The Sift")**: three stacked copper sieve floors. Drop through the holes, climb the scaffolding towers. Same map id and arenas, so saved choices still work.
+- **THE SIFT (V2.9.1)**: a large original map inspired by the *look* of the Sift dimension (no Dungeons assets or gameplay). It has a central plaza with cross and ring paths, a pink **Meadow** with white weeping trees (NW), a blue-stone **Carapace** with sand-topped walls (NE), glowing **Ichor Ponds** (SW), an **Echo Den** canyon with sculk (SE), rim cliffs and a rift gate. It has its own teal fog.
+- **Ocean Island (V2.8, enlarged in V2.9.1)**: a big palm island with beaches and cliffs, plus lighthouse, fishing-hut and watchtower isles joined by bridges, a sandbar, a sea arch and a sunken shipwreck, in a deeper sea. The sea is part of the map and is never swept; FLOOR IS LAVA doesn't run here.
 - **The End Dimension (V2.8)**: a floating end-stone island over the void with obsidian spikes and an End fog (built in the overworld).
 - **Sumo Platform**: a small round platform over the void (duels only).
 
