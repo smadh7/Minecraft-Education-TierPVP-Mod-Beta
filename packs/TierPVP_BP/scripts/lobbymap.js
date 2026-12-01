@@ -58,6 +58,8 @@ export const LOBBY2_HOLOS = {
   ffaMap_sift: { x: 38.5, y: 4.9, z: -8.5, lines: 2 },
   ffaMap_ocean: { x: 38.5, y: 4.9, z: 0.5, lines: 2 },
   ffaMap_end: { x: 38.5, y: 4.9, z: 9.5, lines: 2 },
+  // V2.9.1: the new THE SIFT gets a third row, centred above the others
+  ffaMap_thesift: { x: 38.5, y: 6.2, z: 0.5, lines: 2 },
   // Duels wing (west)
   duelInfo: { x: -38.5, y: 3.8, z: 0.5, lines: 4 },
   kitsA: { x: -41.5, y: 2.6, z: -8.5, lines: 13 },

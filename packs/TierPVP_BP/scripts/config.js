@@ -188,15 +188,23 @@ export const CONFIG = {
       sift: { x: 1000, z: 600 },
       ocean: { x: 1000, z: 800 },
       end: { x: 1000, z: 1000 },
+      // V2.9.1: the new THE SIFT (the copper map keeps id "sift" + z 600)
+      thesift: { x: 1000, z: 1200 },
     },
     ffaRadius: 32,
+    /**
+     * V2.9.1: per-map radius overrides (bigger maps). FFA origins are 200
+     * apart and duel copies 100 apart, so these never overlap a neighbour
+     * (tests/maps.test.mjs). Ocean Island grew from 32 / 21.
+     */
+    mapRadius: { ffa: { ocean: 56, thesift: 48 }, duel: { ocean: 30, thesift: 28 } },
     duelY: 140,
     duelBaseX: 2000,
     duelSpacing: 100,
     duelRadius: 21,
     sumoZ: 400,
     /** V2.8: duel rows (z) of the new maps - row 4 (z 400) is the sumo row, so they continue at 500+. */
-    duelRows: { sift: 500, ocean: 600, end: 700 },
+    duelRows: { sift: 500, ocean: 600, end: 700, thesift: 800 },
     sumoSpacing: 60,
     /** Bump to force every arena to rebuild after an update. */
     buildVersion: 2,

@@ -63,12 +63,12 @@ function makeArena(id, kind, map, center, radius) {
 
 for (const id of MAP_IDS) {
   const o = W.ffaOrigins[id];
-  FFA_ARENAS.push(makeArena(`ffa_${id}`, "ffa", MAPS[id], { x: o.x, y: W.ffaY, z: o.z }, W.ffaRadius));
+  FFA_ARENAS.push(makeArena(`ffa_${id}`, "ffa", MAPS[id], { x: o.x, y: W.ffaY, z: o.z }, W.mapRadius?.ffa?.[id] ?? W.ffaRadius));
 }
 MAP_IDS.forEach((id, i) => {
   for (let s = 0; s < CONFIG.duels.slotsPerMap; s++) {
     const c = { x: W.duelBaseX + s * W.duelSpacing, y: W.duelY, z: W.duelRows?.[id] ?? i * W.duelSpacing };
-    DUEL_ARENAS.push(makeArena(`duel_${id}_${s}`, "duel", MAPS[id], c, W.duelRadius));
+    DUEL_ARENAS.push(makeArena(`duel_${id}_${s}`, "duel", MAPS[id], c, W.mapRadius?.duel?.[id] ?? W.duelRadius));
   }
 });
 for (let s = 0; s < CONFIG.duels.sumoSlots; s++) {
@@ -114,7 +114,7 @@ function loadState() {
 
 function saveState() {
   const ready = {};
-  for (const a of ALL_ARENAS) if (a.ready) ready[a.id] = true;
+  for (const a of ALL_ARENAS) if (a.ready) ready[a.id] = readyMark(a);
   // A lobby that is waiting for its in-place patch keeps its OLD revision
   // number until the patch ran (so a restart in between patches again).
   const lv = lobbyBuilt ? W.lobbyVersion : lobbyPatchFrom || W.lobbyVersion;
@@ -138,7 +138,23 @@ export function initArenaState() {
   annexBuilt = (st.xv ?? 0) === W.annexVersion;
   AFK_ARENA.ready = (st.av ?? 0) === W.afkVersion;
   if (st.v !== W.buildVersion) return;
-  for (const a of ALL_ARENAS) a.ready = !!st.ready[a.id];
+  for (const a of ALL_ARENAS) a.ready = isReadyMark(a, st.ready[a.id]);
+}
+
+/**
+ * V2.9.1: what the saved state stores for a built arena. Maps without a
+ * design revision keep the old `true` (their saved state stays valid); a
+ * map with `rev` stores the revision, so an arena built from an older
+ * design (Ocean Island before the archipelago) is rebuilt on its next use
+ * while every other arena stays as it is. No global buildVersion bump.
+ */
+export function readyMark(a) {
+  const rev = mapOf(a)?.rev;
+  return rev ? rev : true;
+}
+export function isReadyMark(a, saved) {
+  const rev = mapOf(a)?.rev;
+  return rev ? saved === rev : !!saved;
 }
 
 export function isLobbyBuilt() {

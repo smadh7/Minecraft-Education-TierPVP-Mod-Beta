@@ -165,7 +165,7 @@ test("arenas never overlap each other or the lobby", () => {
       const overlap = A.min.x <= B.max.x && A.max.x >= B.min.x && A.min.z <= B.max.z && A.max.z >= B.min.z;
       assert.ok(!overlap, `${A.id} overlaps ${B.id}`);
     }
-  assert.equal(DUEL_ARENAS.length, 6 * CONFIG.duels.slotsPerMap + CONFIG.duels.sumoSlots, "V2.8: 6 maps");
+  assert.equal(DUEL_ARENAS.length, 7 * CONFIG.duels.slotsPerMap + CONFIG.duels.sumoSlots, "V2.9.1: 7 maps");
 });
 
 test("lobby builds and the spawn point is standable", () => {

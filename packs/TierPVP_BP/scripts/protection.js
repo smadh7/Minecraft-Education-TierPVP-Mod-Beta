@@ -295,8 +295,33 @@ export function seaKeeps(arena, loc, block) {
  * (floor level and the 3 water layers below it) goes back to sea water, not air.
  */
 export function seaRefill(arena, loc) {
-  if (!MAPS[arena?.mapId]?.sea) return false;
-  return loc.y <= arena.floorY && loc.y >= arena.floorY - 3;
+  const m = MAPS[arena?.mapId];
+  if (!m?.sea) return false;
+  return loc.y <= arena.floorY && loc.y >= arena.floorY - ((m.seaDepth ?? 4) - 1);
+}
+
+/** Liquids / hazards the sweeper looks for BELOW the sea level of a sea map (its own water is never a candidate). */
+const SWEEP_UNDER_SEA = SWEEP_TYPES.filter((t) => t !== "minecraft:water" && t !== "minecraft:flowing_water");
+
+/**
+ * V2.9.1 perf: the sweep volumes of an FFA arena. A sea map's water at or
+ * below the floor is part of the map (seaKeeps), so asking the engine for
+ * every water block of the whole sea each sweep only to skip them all cost
+ * one JS iteration per sea block (~19k on the old lagoon, ~120k on the
+ * bigger archipelago). Sea maps are split: above the floor every sweep type,
+ * at/below the floor everything except water. Same result, a few blocks
+ * iterated instead of the whole sea.
+ * @returns {{min:{x:number,y:number,z:number}, max:{x:number,y:number,z:number}, types:string[]}[]}
+ */
+export function sweepVolumes(arena, b, ib) {
+  const lo = { x: b.min.x, y: ib.min.y, z: b.min.z };
+  const hi = { x: b.max.x, y: ib.max.y, z: b.max.z };
+  if (!MAPS[arena?.mapId]?.sea) return [{ min: lo, max: hi, types: SWEEP_TYPES }];
+  const f = arena.floorY;
+  return [
+    { min: { ...lo, y: f + 1 }, max: hi, types: SWEEP_TYPES },
+    { min: lo, max: { ...hi, y: f }, types: SWEEP_UNDER_SEA },
+  ];
 }
 
 /**
@@ -349,9 +374,9 @@ system.runInterval(() => {
     const b = arenaBounds(arena);
     try {
       const ib = innerBounds(arena);
-      const vol = new BlockVolume({ x: b.min.x, y: ib.min.y, z: b.min.z }, { x: b.max.x, y: ib.max.y, z: b.max.z });
-      const found = d.getBlocks(vol, { includeTypes: SWEEP_TYPES }, false);
-      for (const loc of found.getBlockLocationIterator()) {
+      const locs = [];
+      for (const v of sweepVolumes(arena, b, ib)) for (const loc of d.getBlocks(new BlockVolume(v.min, v.max), { includeTypes: v.types }, false).getBlockLocationIterator()) locs.push(loc);
+      for (const loc of locs) {
         const k = key(loc.x, loc.y, loc.z);
         if (trapperKeeps(k)) continue;
         const info = placed.get(k);

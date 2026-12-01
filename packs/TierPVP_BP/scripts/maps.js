@@ -7,9 +7,10 @@
 //    1. Colosseum      — sandstone arena, pillars, central dais
 //    2. Forest Ruins   — rolling grass hills, trees, crumbling walls, tower
 //    3. Nether Citadel — blackstone courtyard, nether-brick keep, obsidian
-//    4. The Sift       — V2.8: three stacked sieve floors (drop holes, scaffolding)
-//    5. Ocean Island   — V2.8: palm island, spawn islets, real lagoon water
+//    4. Copper Dimension — V2.8 (was "The Sift"): three stacked copper sieve floors
+//    5. Ocean Island   — V2.8, V2.9.1 archipelago: islands, cliffs, lighthouse, bridges
 //    6. The End        — V2.8: floating end island over the void, End fog
+//    7. The Sift       — V2.9.1: Dungeons II Sift-inspired soul realm (look only)
 //    +  Sumo Platform  — tiny ring floating in the void (Sumo kit only)
 //    +  Training Pit   — private practice ring
 //    +  AFK Garden     — small protected island for /afk (V2.1)
@@ -41,6 +42,8 @@ const leaves = (type) => ({ id: `minecraft:${type}_leaves`, states: { persistent
  * @property {boolean} [sea]        V2.8: map water at/below the floor level belongs to the map (never swept)
  * @property {string[]} [noEvents]  V2.8: FFA events never run on this map
  * @property {string} [fog]         V2.8: fog players inside the arena see (RP fogs/)
+ * @property {number} [rev]         V2.9.1: design revision - a built arena of an older revision is rebuilt
+ * @property {number} [seaDepth]    V2.9.1: water layers of a sea map (floor level included; default 4)
  */
 
 /** Depth of the sealed basin below the floor surface (kill plane sits above it). */
@@ -517,7 +520,10 @@ const afkGarden = {
 
 
 // =============================================================================
-//  V2.8  4. THE SIFT
+//  V2.8  4. COPPER DIMENSION (V2.8 - V2.9.0 name: "The Sift"; id stays "sift")
+//  V2.9.1: renamed - "The Sift" is now the new soul-realm map below (id
+//  "thesift"). The map, its id, arenas, duel row and every saved reference
+//  are unchanged; only the shown name / description changed.
 //  Three stacked sieve floors: a solid deepslate ground floor and two grated
 //  copper decks above it with a seeded pattern of 3x3 drop holes. Fight on a
 //  deck, drop through a hole onto your enemy, climb back up the scaffolding
@@ -540,9 +546,9 @@ export function siftHole(x, z, c, R, d) {
 /** @type {MapDef} */
 const sift = {
   id: "sift",
-  name: "The Sift",
+  name: "Copper Dimension",
   icon: "textures/blocks/copper_grate",
-  desc: "Three stacked sieve floors. Drop through the holes, climb the scaffolding.",
+  desc: "Three stacked copper sieve floors. Drop through the holes, climb the scaffolding.",
   pad: 2,
   height: 34,
   layout(c, R) {
@@ -585,23 +591,50 @@ const sift = {
 };
 
 // =============================================================================
-//  V2.8  5. OCEAN ISLAND
-//  A palm island in a shallow lagoon, with a ring of sand islets (the spawns)
-//  and a sunken shipwreck. The lagoon is real water: swim, clutch, fight in
-//  it. Its water is part of the map (protection.js never sweeps sea-level
-//  water on this map; water a player places above it still decays). The FLOOR
-//  IS LAVA event is not run here (lava + sea water would turn into stone).
+//  V2.8  5. OCEAN ISLAND  (V2.9.1: the ARCHIPELAGO - rev 2)
+//  A palm island in a lagoon, ringed by sand islets (the spawns), with a
+//  sunken shipwreck - now in a much bigger sea: a main island with beaches
+//  and a northern cliff, a lighthouse isle, a fishing-hut isle with a pier,
+//  a ruined-watchtower isle (all three joined to the main island by plank
+//  bridges), a sandbar fighting ring, a sea-stack arch and scattered rocks.
+//  The sea is real water, 6 deep: swim, clutch, fight in it. Its water is
+//  part of the map (protection.js never sweeps water at/below the floor
+//  level on this map; water a player places above it still decays). FLOOR
+//  IS LAVA is not run here (lava + sea water would turn into stone).
 // =============================================================================
-/** @type {MapDef & {sea:boolean, noEvents:string[]}} */
+/** Water layers of the V2.9.1 ocean: floor level and the 5 below it. */
+export const OCEAN_DEPTH = 6;
+/** Pure: the archipelago's fixed features for an arena of radius R (also used by the tests). */
+export function oceanFeatures(c, R) {
+  const at = (deg, d) => ({ x: Math.round(c.x + Math.cos((deg * Math.PI) / 180) * d), z: Math.round(c.z + Math.sin((deg * Math.PI) / 180) * d) });
+  const ri = Math.floor(R * 0.34);
+  const isle = Math.max(3, Math.floor(R * 0.13));
+  const d = Math.floor(R * 0.58);
+  return {
+    ri,
+    rr: Math.floor(R * 0.78),
+    isle,
+    // islands sit between the spawn islets (spawns are at multiples of 45 degrees)
+    lighthouse: { ...at(22.5, d), deg: 22.5 },
+    hut: { ...at(157.5, d), deg: 157.5 },
+    tower: { ...at(247.5, d), deg: 247.5 },
+    sandbar: at(202.5, Math.floor(R * 0.56)),
+    arch: at(112.5, Math.floor(R * 0.55)),
+    wreck: at(-22.5, Math.floor(R * 0.6)),
+  };
+}
+/** @type {MapDef & {sea:boolean, noEvents:string[], rev:number, seaDepth:number}} */
 const ocean = {
   id: "ocean",
   name: "Ocean Island",
   icon: "textures/blocks/sand",
-  desc: "Palm island in a lagoon: islets, a shipwreck and open water.",
+  desc: "A wide archipelago: palm island, cliffs, lighthouse, bridges and open sea.",
   pad: 2,
   height: 34,
   sea: true,
   noEvents: ["lava"],
+  rev: 2,
+  seaDepth: OCEAN_DEPTH,
   layout(c, R) {
     const y = c.y + 2;
     const rr = Math.floor(R * 0.78);
@@ -612,60 +645,193 @@ const ocean = {
     shell(p, c, R, this.pad, this.height);
     const y = c.y;
     const H = R + this.pad;
-    // Sea bed + 4-deep lagoon up to the floor level.
-    p.box(c.x - H, y - 6, c.z - H, c.x + H, y - 5, c.z + H, "minecraft:sandstone");
-    p.box(c.x - H, y - 4, c.z - H, c.x + H, y - 4, c.z + H, "minecraft:sand");
-    p.box(c.x - H, y - 3, c.z - H, c.x + H, y, c.z + H, "minecraft:water");
-    // Coral patches on the sea bed.
-    const corals = ["minecraft:tube_coral_block", "minecraft:brain_coral_block", "minecraft:fire_coral_block", "minecraft:horn_coral_block"];
-    for (let i = 0; i < (variant === "ffa" ? 40 : 18); i++) {
+    const F = oceanFeatures(c, R);
+    const big = variant === "ffa";
+    const bed = y - OCEAN_DEPTH;
+    // Sea bed + a 6-deep sea up to the floor level.
+    p.box(c.x - H, bed - 2, c.z - H, c.x + H, bed - 1, c.z + H, "minecraft:sandstone");
+    p.box(c.x - H, bed, c.z - H, c.x + H, bed, c.z + H, "minecraft:sand");
+    p.box(c.x - H, bed + 1, c.z - H, c.x + H, y, c.z + H, "minecraft:water");
+    // Coral, rock and seagrass on the sea bed.
+    const corals = ["minecraft:tube_coral_block", "minecraft:brain_coral_block", "minecraft:fire_coral_block", "minecraft:horn_coral_block", "minecraft:bubble_coral_block"];
+    for (let i = 0; i < Math.round((H * H) / 40); i++) {
       const x = Math.round(c.x + (r() * 2 - 1) * (H - 1));
       const z = Math.round(c.z + (r() * 2 - 1) * (H - 1));
-      p.set(x, y - 3, z, corals[Math.floor(r() * corals.length)]);
+      const v = r();
+      p.set(x, bed + 1, z, v < 0.7 ? corals[Math.floor(r() * corals.length)] : v < 0.85 ? "minecraft:mossy_cobblestone" : "minecraft:seagrass");
     }
-    // Main island: sand cone with a grassy top and palms.
-    const ri = Math.floor(R * 0.38);
-    p.disc(c.x, c.z, y - 3, y, ri + 2, "minecraft:sand");
-    p.disc(c.x, c.z, y + 1, y + 1, ri, "minecraft:sand");
-    p.disc(c.x, c.z, y + 1, y + 1, ri - 2, "minecraft:grass_block");
-    p.disc(c.x, c.z, y + 2, y + 2, Math.max(2, ri - 5), "minecraft:grass_block");
-    const palms = variant === "ffa" ? 5 : 3;
-    for (let i = 0; i < palms; i++) {
-      const a = (i / palms) * Math.PI * 2 + 0.4;
-      const px = Math.round(c.x + Math.cos(a) * (ri - 3));
-      const pz = Math.round(c.z + Math.sin(a) * (ri - 3));
-      const base = y + 2;
-      const h = 4 + (i % 2);
+    // --- Main island: an underwater shelf, a beach ring, grass and a hill ---
+    const ri = F.ri;
+    p.disc(c.x, c.z, bed + 1, y - 3, ri + 5, "minecraft:sand");
+    p.disc(c.x, c.z, y - 2, y, ri + 3, "minecraft:sand");
+    p.disc(c.x, c.z, y + 1, y + 1, ri + 1, "minecraft:sand");
+    p.disc(c.x, c.z, y + 1, y + 1, ri - 1, "minecraft:grass_block");
+    p.disc(c.x, c.z, y + 2, y + 2, Math.max(2, ri - 4), "minecraft:grass_block");
+    if (ri >= 12) p.disc(c.x, c.z, y + 3, y + 3, ri - 9, "minecraft:grass_block");
+    // Northern cliff: the ground climbs towards the north edge and drops into the sea.
+    for (let dz = -ri; dz <= -Math.ceil(ri * 0.35); dz++)
+      for (let dx = -ri; dx <= ri; dx++) {
+        const dd = Math.sqrt(dx * dx + dz * dz);
+        if (dd > ri - 0.5) continue;
+        const h = Math.min(big ? 7 : 4, Math.round(((-dz - ri * 0.35) / (ri * 0.65)) * (big ? 7 : 4)) + 1);
+        if (h < 2) continue;
+        const v = (dx * 7 + dz * 3) & 3;
+        p.box(c.x + dx, y + 1, c.z + dz, c.x + dx, y + h - 1, c.z + dz, v === 0 ? "minecraft:andesite" : "minecraft:stone");
+        p.set(c.x + dx, y + h, c.z + dz, dd > ri - 2 ? "minecraft:stone" : "minecraft:grass_block");
+      }
+    // Palms (the island's signature).
+    const palm = (px, pz, base, h) => {
       p.box(px, base, pz, px, base + h, pz, "minecraft:jungle_log");
-      const lv = { id: "minecraft:jungle_leaves", states: { persistent_bit: true } };
+      const lv = leaves("jungle");
       p.box(px - 2, base + h + 1, pz, px + 2, base + h + 1, pz, lv);
       p.box(px, base + h + 1, pz - 2, px, base + h + 1, pz + 2, lv);
       p.set(px, base + h + 2, pz, lv);
+    };
+    const palms = big ? 7 : 3;
+    for (let i = 0; i < palms; i++) {
+      const a = (i / palms) * Math.PI * 2 + 0.4;
+      if (Math.sin(a) < -0.45) continue; // not on the cliff
+      palm(Math.round(c.x + Math.cos(a) * (ri - 3)), Math.round(c.z + Math.sin(a) * (ri - 3)), y + 2, 4 + (i % 2));
     }
     // Lookout hut in the middle (cover).
     p.box(c.x - 1, y + 3, c.z - 1, c.x + 1, y + 3, c.z + 1, "minecraft:oak_planks");
-    p.box(c.x - 1, y + 3, c.z, c.x + 1, y + 4, c.z, "minecraft:air");
-    p.box(c.x, y + 3, c.z - 1, c.x, y + 4, c.z + 1, "minecraft:air");
+    p.box(c.x - 1, y + 3, c.z, c.x + 1, y + 4, c.z, AIR);
+    p.box(c.x, y + 3, c.z - 1, c.x, y + 4, c.z + 1, AIR);
     p.set(c.x, y + 2, c.z, "minecraft:sea_lantern");
+    // --- Islands between the spawn islets ---
+    const island = (o, rad) => {
+      p.disc(o.x, o.z, bed + 1, y - 2, rad + 2, "minecraft:sand");
+      p.disc(o.x, o.z, y - 1, y + 1, rad, "minecraft:sand");
+      if (rad > 3) p.disc(o.x, o.z, y + 1, y + 1, rad - 2, "minecraft:grass_block");
+    };
+    const isle = F.isle;
+    for (const o of [F.lighthouse, F.hut, F.tower]) island(o, isle);
+    // Plank bridges from the main island to every island (posts down to the sea bed, rope rails).
+    for (const o of [F.lighthouse, F.hut, F.tower]) {
+      const ang = (o.deg * Math.PI) / 180;
+      const ux = Math.cos(ang);
+      const uz = Math.sin(ang);
+      const dist = Math.hypot(o.x - c.x, o.z - c.z);
+      const w = big ? 1 : 0; // half-width: 3 wide in FFA, 1 wide in duels
+      for (let d = ri; d <= dist - isle + 1; d += 0.5) {
+        for (let s = -w; s <= w; s++) {
+          const bx = Math.round(c.x + ux * d - uz * s);
+          const bz = Math.round(c.z + uz * d + ux * s);
+          p.set(bx, y + 1, bz, "minecraft:spruce_planks");
+        }
+        const di = Math.round(d * 2);
+        if (di % 8 === 0) {
+          for (const s of [-w - 1, w + 1]) {
+            const bx = Math.round(c.x + ux * d - uz * s);
+            const bz = Math.round(c.z + uz * d + ux * s);
+            p.box(bx, bed + 1, bz, bx, y + 2, bz, "minecraft:stripped_spruce_log");
+            if (di % 16 === 0) p.set(bx, y + 3, bz, { id: "minecraft:lantern", states: { hanging: false } });
+          }
+        }
+      }
+    }
+    // Lighthouse: red and white bands, glass lamp room, sea lantern beacon.
+    {
+      const o = F.lighthouse;
+      const top = y + (big ? 15 : 9);
+      for (let yy = y + 2; yy <= top; yy++) p.box(o.x - 1, yy, o.z - 1, o.x + 1, yy, o.z + 1, Math.floor((yy - y) / 3) % 2 === 0 ? "minecraft:white_concrete" : "minecraft:red_concrete");
+      p.box(o.x - 2, top + 1, o.z - 2, o.x + 2, top + 1, o.z + 2, "minecraft:dark_oak_planks");
+      p.walls(o.x - 1, top + 2, o.z - 1, o.x + 1, top + 3, o.z + 1, "minecraft:glass");
+      p.box(o.x, top + 2, o.z, o.x, top + 3, o.z, "minecraft:sea_lantern");
+      p.box(o.x - 1, top + 4, o.z - 1, o.x + 1, top + 4, o.z + 1, "minecraft:red_concrete");
+    }
+    // Fishing hut + a pier out over the sea.
+    {
+      const o = F.hut;
+      const s = big ? 2 : 1;
+      p.box(o.x - s, y + 2, o.z - s, o.x + s, y + 2, o.z + s, "minecraft:spruce_planks");
+      p.walls(o.x - s, y + 3, o.z - s, o.x + s, y + 4, o.z + s, "minecraft:spruce_planks");
+      p.box(o.x - s - 1, y + 5, o.z - s - 1, o.x + s + 1, y + 5, o.z + s + 1, "minecraft:dark_oak_planks");
+      p.box(o.x - s, y + 3, o.z, o.x + s, y + 4, o.z, AIR); // doorways on two sides
+      p.set(o.x, y + 4, o.z, { id: "minecraft:lantern", states: { hanging: false } });
+      const len = big ? 8 : 4;
+      for (let k = isle - 1; k <= isle + len; k++) {
+        p.box(o.x - 1, y + 1, o.z - k, o.x, y + 1, o.z - k, "minecraft:oak_planks");
+        if (k % 3 === 0) p.box(o.x + 1, bed + 1, o.z - k, o.x + 1, y + 1, o.z - k, "minecraft:oak_log");
+      }
+    }
+    // Ruined watchtower: broken stone-brick walls (cover), open top.
+    {
+      const o = F.tower;
+      const s = big ? 2 : 1;
+      const tr = rng(4242 + R);
+      for (let dx = -s; dx <= s; dx++)
+        for (let dz = -s; dz <= s; dz++) {
+          if (Math.abs(dx) !== s && Math.abs(dz) !== s) continue;
+          if ((dx === 0 && dz === s) || (dx === 0 && dz === -s)) continue; // two gaps to walk through
+          const h = (big ? 5 : 3) - Math.floor(tr() * 3);
+          const v = tr();
+          p.box(o.x + dx, y + 2, o.z + dz, o.x + dx, y + 1 + Math.max(1, h), o.z + dz, v < 0.4 ? "minecraft:mossy_stone_bricks" : v < 0.7 ? "minecraft:cracked_stone_bricks" : "minecraft:stone_bricks");
+        }
+    }
+    // Sandbar fighting ring: a flat bar with four low sandstone walls for cover.
+    {
+      const o = F.sandbar;
+      const rad = big ? 6 : 3;
+      p.disc(o.x, o.z, bed + 1, y, rad + 1, "minecraft:sand");
+      p.disc(o.x, o.z, y + 1, y + 1, rad, "minecraft:smooth_sandstone");
+      if (big)
+        for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const wx = o.x + sx * 3;
+          const wz = o.z + sz * 3;
+          p.box(wx - Math.abs(sz), y + 2, wz - Math.abs(sx), wx + Math.abs(sz), y + 3, wz + Math.abs(sx), "minecraft:cut_sandstone");
+        }
+    }
+    // Sea-stack arch (landmark).
+    {
+      const o = F.arch;
+      const half = big ? 3 : 2;
+      const top = y + (big ? 7 : 5);
+      for (const s of [-half, half]) p.box(o.x + s, bed + 1, o.z - 1, o.x + s + (s > 0 ? 1 : -1), top, o.z + 1, "minecraft:stone");
+      p.box(o.x - half - 1, top, o.z - 1, o.x + half + 1, top + 1, o.z + 1, "minecraft:stone");
+      p.box(o.x - half, top + 2, o.z, o.x + half, top + 2, o.z, "minecraft:grass_block");
+    }
     // Spawn islets (one per spawn point).
-    const rr = Math.floor(R * 0.78);
-    for (const s of ringSpawns(c, rr, 8, y + 2)) {
+    const rr = F.rr;
+    const spawns = ringSpawns(c, rr, 8, y + 2);
+    for (const s of spawns) {
       const x = Math.floor(s.pos.x);
       const z = Math.floor(s.pos.z);
-      p.disc(x, z, y - 3, y + 1, 2, "minecraft:sand");
+      p.disc(x, z, bed + 1, y - 1, 3, "minecraft:sand");
+      p.disc(x, z, y, y + 1, 2, "minecraft:sand");
       p.set(x, y + 1, z, "minecraft:sandstone");
     }
+    // Scattered rocks / tiny islets (never near a spawn, an island or a bridge line).
+    const keepOut = [F.lighthouse, F.hut, F.tower, F.sandbar, F.arch, F.wreck];
+    const rocks = big ? 22 : 6;
+    for (let i = 0, tries = 0; i < rocks && tries < 200; tries++) {
+      const a = r() * Math.PI * 2;
+      const d = ri + 8 + r() * (H - ri - 12);
+      const x = Math.round(c.x + Math.cos(a) * d);
+      const z = Math.round(c.z + Math.sin(a) * d);
+      if (spawns.some((s) => Math.hypot(s.pos.x - x, s.pos.z - z) < 7)) continue;
+      if (keepOut.some((o) => Math.hypot(o.x - x, o.z - z) < isle + 6)) continue;
+      const deg = ((Math.atan2(z - c.z, x - c.x) * 180) / Math.PI + 360) % 360;
+      if ([22.5, 157.5, 247.5].some((b) => Math.abs(((deg - b + 540) % 360) - 180) < 12)) continue;
+      const h = 1 + Math.floor(r() * 3);
+      p.box(x, bed + 1, z, x + 1, y - 1 + h, z + 1, r() < 0.5 ? "minecraft:stone" : "minecraft:andesite");
+      p.set(x, y + h, z, r() < 0.5 ? "minecraft:mossy_cobblestone" : "minecraft:sand");
+      i++;
+    }
     // Sunken shipwreck between two islets (spruce hull, partly under water).
-    const wx = c.x + Math.round(Math.cos(-Math.PI / 8) * R * 0.6);
-    const wz = c.z + Math.round(Math.sin(-Math.PI / 8) * R * 0.6);
-    p.box(wx - 4, y - 3, wz - 1, wx + 4, y - 3, wz + 1, "minecraft:spruce_planks");
-    p.walls(wx - 4, y - 2, wz - 1, wx + 4, y, wz + 1, "minecraft:spruce_planks");
-    p.box(wx - 3, y - 2, wz, wx + 3, y, wz, "minecraft:water");
-    p.box(wx, y - 2, wz, wx, y + 4, wz, "minecraft:stripped_spruce_log");
+    {
+      const { x: wx, z: wz } = F.wreck;
+      p.box(wx - 4, y - 3, wz - 1, wx + 4, y - 3, wz + 1, "minecraft:spruce_planks");
+      p.box(wx - 4, bed + 1, wz, wx + 4, y - 4, wz, "minecraft:sand");
+      p.walls(wx - 4, y - 2, wz - 1, wx + 4, y, wz + 1, "minecraft:spruce_planks");
+      p.box(wx - 3, y - 2, wz, wx + 3, y, wz, "minecraft:water");
+      p.box(wx, y - 2, wz, wx, y + 4, wz, "minecraft:stripped_spruce_log");
+    }
     // Sea lanterns on the sea bed for light.
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      p.set(Math.round(c.x + Math.cos(a) * (R * 0.6)), y - 4, Math.round(c.z + Math.sin(a) * (R * 0.6)), "minecraft:sea_lantern");
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + Math.PI / 16;
+      const rad = R * (i % 2 ? 0.45 : 0.9);
+      p.set(Math.round(c.x + Math.cos(a) * rad), bed, Math.round(c.z + Math.sin(a) * rad), "minecraft:sea_lantern");
     }
   },
 };
@@ -744,8 +910,253 @@ const end = {
   },
 };
 
-/** V2.8: + The Sift, Ocean Island, The End Dimension (appended: existing arena ids unchanged). */
-export const MAPS = { colosseum, forest, citadel, sift, ocean, end };
+// =============================================================================
+//  V2.9.1  7. THE SIFT
+//  Inspired by the LOOK of the Sift dimension revealed for Minecraft Dungeons
+//  II (2026): a vibrant, soul-filled realm of red and orange stone, teal-
+//  tinted rock, pink meadows with white weeping trees, fluorescent plants,
+//  sand-capped blue-stone walls (the Carapace), rainbow "ichor" pools and
+//  sculk, under a turquoise sky. Built from vanilla blocks only - no Dungeons
+//  assets, mobs, liquids or mechanics (the "ichor" is walkable stained glass
+//  over froglights and does nothing). Four regions around a central rift
+//  gate, joined by a cross of calcite paths and a ring road:
+//     NW  Singer's Meadow-style meadow   NE  the Carapace (walls + husk ribs)
+//     SW  Ichor Ponds (teal rock)        SE  Red Canyon + Echo Den (sculk cave)
+//  No entities, no particles; light comes from blocks only.
+// =============================================================================
+/** Pure 2D hash -> [0,1) (deterministic: every copy of the map is identical). */
+function hash2(x, z, s) {
+  let n = (Math.imul(x, 374761393) + Math.imul(z, 668265263) + Math.imul(s, 1442695041)) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+/** Region of a relative cell: "path" | "plaza" | "rim" | "meadow" | "carapace" | "ponds" | "canyon". */
+export function siftRegion(dx, dz, R) {
+  const d = Math.sqrt(dx * dx + dz * dz);
+  const plaza = Math.max(5, Math.floor(R * 0.16));
+  if (d <= plaza) return "plaza";
+  if (Math.abs(dx) > R || Math.abs(dz) > R) return "rim";
+  if (Math.abs(dx) <= 1 || Math.abs(dz) <= 1) return "path";
+  if (Math.abs(d - R * 0.62) <= 1.2) return "path";
+  if (dz < 0) return dx < 0 ? "meadow" : "carapace";
+  return dx < 0 ? "ponds" : "canyon";
+}
+/** @type {MapDef & {fog:string}} */
+const thesift = {
+  id: "thesift",
+  name: "The Sift",
+  icon: "textures/blocks/amethyst_block",
+  desc: "A vibrant soul realm: meadow, carapace, ichor ponds, red canyon, rift gate.",
+  pad: 3,
+  height: 36,
+  fog: "tpvp:map_sift",
+  layout(c, R) {
+    const y = c.y + 1;
+    return { ffa: ringSpawns(c, Math.floor(R * 0.78), 8, y), duel: duelPair(c, Math.floor(R * 0.7), y), floorY: c.y };
+  },
+  build(p, c, R, variant) {
+    shell(p, c, R, this.pad, this.height);
+    const y = c.y;
+    const H = R + this.pad;
+    const big = variant === "ffa";
+    const lay = this.layout(c, R, variant);
+    const spawns = [...ringSpawns(c, Math.floor(R * 0.78), 8, y), ...lay.duel];
+    /** Is (x,z) within `d` of any spawn (FFA ring or duel pair)? Decoration stays out. */
+    const nearSpawn = (x, z, d) => spawns.some((s) => Math.abs(s.pos.x - 0.5 - x) <= d && Math.abs(s.pos.z - 0.5 - z) <= d);
+    const lantern = { id: "minecraft:soul_lantern", states: { hanging: false } };
+    // --- Ground: solid to the barrier (no void anywhere), region-coloured surface ---
+    p.box(c.x - H, y - 3, c.z - H, c.x + H, y - 2, c.z + H, "minecraft:hardened_clay");
+    p.box(c.x - H, y - 1, c.z - H, c.x + H, y - 1, c.z + H, "minecraft:red_terracotta");
+    const surface = (x, z) => {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const g = siftRegion(dx, dz, R);
+      // low-frequency noise (4x4 blocks) so the fill runs stay long
+      const n = hash2(Math.floor(dx / 4), Math.floor(dz / 4), 7);
+      const f = hash2(dx, dz, 3);
+      switch (g) {
+        case "plaza":
+          return Math.max(Math.abs(dx), Math.abs(dz)) % 3 === 0 ? "minecraft:deepslate_tiles" : "minecraft:polished_deepslate";
+        case "path":
+          return "minecraft:calcite";
+        case "meadow":
+          return n < 0.55 ? "minecraft:pink_terracotta" : n < 0.85 ? "minecraft:pink_concrete" : "minecraft:magenta_terracotta";
+        case "carapace":
+          return n < 0.6 ? "minecraft:smooth_sandstone" : n < 0.9 ? "minecraft:sandstone" : "minecraft:light_blue_terracotta";
+        case "ponds":
+          return n < 0.5 ? "minecraft:dark_prismarine" : n < 0.85 ? "minecraft:prismarine" : "minecraft:cyan_terracotta";
+        case "canyon":
+          return f < 0.04 ? "minecraft:sculk" : n < 0.45 ? "minecraft:red_terracotta" : n < 0.8 ? "minecraft:orange_terracotta" : "minecraft:red_sandstone";
+        default:
+          return "minecraft:red_terracotta";
+      }
+    };
+    p.grid(c.x - H, c.z - H, c.x + H, c.z + H, y, y, surface);
+    // --- Rim: red and orange cliffs on the outer band (look of an enclosed valley) ---
+    for (let x = c.x - H; x <= c.x + H; x++)
+      for (let z = c.z - H; z <= c.z + H; z++) {
+        const e = Math.max(Math.abs(x - c.x), Math.abs(z - c.z));
+        if (e <= R) continue;
+        const h = 3 + Math.floor(hash2(Math.floor((x - c.x) / 3), Math.floor((z - c.z) / 3), 11) * (big ? 9 : 5)) + (e - R);
+        const band = (yy) => ["minecraft:red_terracotta", "minecraft:orange_terracotta", "minecraft:hardened_clay", "minecraft:white_terracotta", "minecraft:red_terracotta", "minecraft:yellow_terracotta"][(yy - y) % 6];
+        for (let yy = y + 1; yy <= y + h; yy += 2) p.box(x, yy, z, x, Math.min(yy + 1, y + h), z, band(yy));
+      }
+    // --- Paths: soul lanterns along the cross and the ring road ---
+    const ringR = R * 0.62;
+    for (let k = 6; k < R; k += 6)
+      for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = c.x + sx * k + (sz !== 0 ? 2 : 0);
+        const z = c.z + sz * k + (sx !== 0 ? 2 : 0);
+        if (!nearSpawn(x, z, 1) && siftRegion(x - c.x, z - c.z, R) !== "plaza") p.set(x, y + 1, z, lantern);
+      }
+    for (let i = 0; i < (big ? 24 : 12); i++) {
+      const a = ((i + 0.5) / (big ? 24 : 12)) * Math.PI * 2;
+      const x = Math.round(c.x + Math.cos(a) * (ringR + 2));
+      const z = Math.round(c.z + Math.sin(a) * (ringR + 2));
+      if (!nearSpawn(x, z, 1) && siftRegion(x - c.x, z - c.z, R) !== "path") p.set(x, y + 1, z, lantern);
+    }
+    // --- Centre: the rift gate (crying obsidian + amethyst frame, note-block pylons) ---
+    const pr = Math.max(5, Math.floor(R * 0.16));
+    p.ring(c.x, c.z, y, y, pr, pr + 1, "minecraft:sculk");
+    const gw = big ? 3 : 2;
+    const gh = big ? 8 : 6;
+    for (const s of [-gw, gw]) {
+      p.box(c.x + s, y + 1, c.z, c.x + s, y + gh - 1, c.z, "minecraft:crying_obsidian");
+      p.box(c.x + s, y + 1, c.z - 1, c.x + s, y + 2, c.z + 1, "minecraft:reinforced_deepslate");
+    }
+    p.box(c.x - gw, y + gh, c.z, c.x + gw, y + gh, c.z, "minecraft:crying_obsidian");
+    p.box(c.x - gw + 1, y + gh - 1, c.z, c.x + gw - 1, y + gh - 1, c.z, "minecraft:amethyst_block");
+    p.set(c.x, y + gh + 1, c.z, "minecraft:pearlescent_froglight");
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const x = c.x + sx * (pr - 2);
+      const z = c.z + sz * (pr - 2);
+      p.box(x, y + 1, z, x, y + 2, z, "minecraft:deepslate_bricks");
+      p.set(x, y + 3, z, "minecraft:noteblock");
+      p.set(x, y + 4, z, lantern);
+    }
+    // Fixed landmarks (registered first so seeded decoration keeps clear of them).
+    const rib = { x: c.x + Math.round(R * 0.3), z: c.z - Math.round(R * 0.6), r: big ? 7 : 4 };
+    const den = { x: c.x + Math.round(R * 0.42), z: c.z + Math.round(R * 0.22), len: big ? 6 : 3 };
+    // Seeded spots inside a region (away from spawns / paths / other features).
+    const taken = [
+      { x: rib.x - c.x, z: rib.z - c.z, r: rib.r + 4 },
+      { x: den.x - c.x, z: den.z - c.z, r: den.len + 3 },
+    ];
+    const spots = (region, count, clear, seed) => {
+      const out = [];
+      for (let t = 0; t < 400 && out.length < count; t++) {
+        const dx = Math.round((hash2(t, seed, 21) * 2 - 1) * (R - clear - 1));
+        const dz = Math.round((hash2(seed, t, 22) * 2 - 1) * (R - clear - 1));
+        let ok = true;
+        for (let i = -clear; i <= clear && ok; i += clear) for (let j = -clear; j <= clear && ok; j += clear) if (siftRegion(dx + i, dz + j, R) !== region) ok = false;
+        if (!ok || nearSpawn(c.x + dx, c.z + dz, clear + 2)) continue;
+        if (taken.some((q) => Math.abs(q.x - dx) <= q.r + clear + 1 && Math.abs(q.z - dz) <= q.r + clear + 1)) continue;
+        taken.push({ x: dx, z: dz, r: clear });
+        out.push({ x: c.x + dx, z: c.z + dz });
+      }
+      return out;
+    };
+    // --- NW: the meadow - white weeping trees, glow stalks, teal tufts ---
+    for (const t of spots("meadow", big ? 7 : 3, 3, 1)) {
+      const h = 5 + Math.floor(hash2(t.x, t.z, 5) * 3);
+      p.box(t.x, y + 1, t.z, t.x, y + h, t.z, "minecraft:stripped_birch_log");
+      p.box(t.x - 2, y + h, t.z - 2, t.x + 2, y + h, t.z + 2, leaves("cherry"));
+      p.box(t.x - 1, y + h + 1, t.z - 1, t.x + 1, y + h + 1, t.z + 1, leaves("cherry"));
+      p.set(t.x, y + h, t.z, "minecraft:stripped_birch_log");
+      // weeping strands hanging from the canopy edge
+      for (const [sx, sz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2], [-2, -2]]) {
+        const len = 1 + Math.floor(hash2(t.x + sx, t.z + sz, 6) * 3);
+        p.box(t.x + sx, y + h - len, t.z + sz, t.x + sx, y + h - 1, t.z + sz, leaves("cherry"));
+      }
+    }
+    for (const t of spots("meadow", big ? 10 : 4, 1, 2)) {
+      const h = 2 + Math.floor(hash2(t.x, t.z, 8) * 2);
+      p.box(t.x, y + 1, t.z, t.x, y + h, t.z, "minecraft:warped_stem");
+      p.set(t.x, y + h + 1, t.z, hash2(t.x, t.z, 9) < 0.5 ? "minecraft:shroomlight" : "minecraft:pearlescent_froglight");
+    }
+    for (const t of spots("meadow", big ? 10 : 4, 1, 3)) p.set(t.x, y + 1, t.z, hash2(t.x, t.z, 4) < 0.6 ? "minecraft:warped_wart_block" : leaves("cherry"));
+    // --- NE: the Carapace - sand-capped blue-stone walls (cover) and giant husk ribs ---
+    for (const t of spots("carapace", big ? 8 : 3, 4, 4)) {
+      const alongX = hash2(t.x, t.z, 12) < 0.5;
+      const len = big ? 4 : 3;
+      const h = 2 + Math.floor(hash2(t.x, t.z, 13) * (big ? 3 : 2));
+      const x2 = alongX ? t.x + len : t.x;
+      const z2 = alongX ? t.z : t.z + len;
+      const x1 = alongX ? t.x - len : t.x;
+      const z1 = alongX ? t.z : t.z - len;
+      p.box(x1, y + 1, z1, x2, y + h, z2, "minecraft:blue_terracotta");
+      p.box(x1, y + 2, z1, x2, y + 2, z2, "minecraft:light_blue_terracotta");
+      p.box(x1, y + h + 1, z1, x2, y + h + 1, z2, "minecraft:sandstone");
+      p.box(x1, y + h + 2, z1, x2, y + h + 2, z2, "minecraft:sand");
+    }
+    {
+      // ribcage: arches over the carapace, spanning north-south
+      const cx = rib.x;
+      const cz = rib.z;
+      const rad = rib.r;
+      if (!nearSpawn(cx, cz, rad + 1))
+        for (let k = -1; k <= 1; k++) {
+          const ax = cx + k * (big ? 5 : 3);
+          for (let a = 0; a <= 180; a += 6) {
+            const t = (a * Math.PI) / 180;
+            p.set(ax, y + 1 + Math.round(Math.sin(t) * rad), cz + Math.round(Math.cos(t) * rad), "minecraft:bone_block");
+          }
+        }
+    }
+    // --- SW: Ichor Ponds - rainbow "ichor" (walkable stained glass over froglights) ---
+    const ichor = ["minecraft:pink_stained_glass", "minecraft:magenta_stained_glass", "minecraft:light_blue_stained_glass", "minecraft:cyan_stained_glass", "minecraft:lime_stained_glass"];
+    for (const t of spots("ponds", big ? 6 : 2, big ? 4 : 3, 5)) {
+      const rad = big ? 3 + Math.floor(hash2(t.x, t.z, 14) * 2) : 2;
+      p.disc(t.x, t.z, y, y, rad + 1, "minecraft:amethyst_block");
+      p.disc(t.x, t.z, y - 1, y - 1, rad, "minecraft:pearlescent_froglight");
+      for (let dz = -rad; dz <= rad; dz++) {
+        const w = Math.floor(Math.sqrt(rad * rad - dz * dz));
+        for (let dx = -w; dx <= w; dx++) p.set(t.x + dx, y, t.z + dz, ichor[(dx + dz + 2 * rad + 100) % ichor.length]);
+      }
+    }
+    for (const t of spots("ponds", big ? 7 : 3, 1, 6)) {
+      const h = 2 + Math.floor(hash2(t.x, t.z, 15) * (big ? 5 : 3));
+      p.box(t.x, y + 1, t.z, t.x, y + h, t.z, "minecraft:amethyst_block");
+      p.set(t.x, y + h + 1, t.z, "minecraft:crying_obsidian");
+    }
+    // --- SE: Red Canyon mesas (climbable steps) and the Echo Den (sculk cave arch) ---
+    for (const t of spots("canyon", big ? 5 : 2, big ? 4 : 3, 7)) {
+      const s = big ? 3 : 2;
+      const h = (big ? 4 : 3) + Math.floor(hash2(t.x, t.z, 16) * 3);
+      for (let yy = y + 1; yy <= y + h; yy++) {
+        const shrink = yy - y > h - 2 ? 1 : 0;
+        p.box(t.x - s + shrink, yy, t.z - s + shrink, t.x + s - shrink, yy, t.z + s - shrink, ["minecraft:red_terracotta", "minecraft:orange_terracotta", "minecraft:hardened_clay", "minecraft:white_terracotta"][(yy - y) % 4]);
+      }
+      // a staircase up the west face
+      for (let k = 1; k <= h; k++) {
+        const sx = t.x - s - 1 - (h - k);
+        if (nearSpawn(sx, t.z, 2) || siftRegion(sx - c.x, t.z - c.z, R) !== "canyon") continue;
+        p.box(sx, y + 1, t.z, sx, y + k, t.z, "minecraft:red_sandstone");
+      }
+      p.set(t.x, y + h + 1, t.z, "minecraft:ochre_froglight");
+    }
+    {
+      // Echo Den: a deepslate arch tunnel with sculk walls, open at both ends
+      const ex = den.x;
+      const ez = den.z;
+      const len = den.len;
+      if (!nearSpawn(ex, ez, len + 2) && siftRegion(ex - c.x, ez - c.z, R) === "canyon") {
+        for (const s of [-3, 3]) p.box(ex - len, y + 1, ez + s, ex + len, y + 4, ez + s, s < 0 ? "minecraft:sculk" : "minecraft:deepslate_bricks");
+        p.box(ex - len, y + 5, ez - 3, ex + len, y + 5, ez + 3, "minecraft:cobbled_deepslate");
+        p.box(ex - len, y + 6, ez - 2, ex + len, y + 6, ez + 2, "minecraft:sculk");
+        p.box(ex - len, y, ez - 2, ex + len, y, ez + 2, "minecraft:sculk");
+        for (let k = -len; k <= len; k += 3) p.set(ex + k, y + 4, ez - 2, lantern);
+      }
+    }
+  },
+};
+
+/**
+ * V2.8: + The Sift (now COPPER DIMENSION), Ocean Island, The End Dimension.
+ * V2.9.1: + the new THE SIFT ("thesift"). Appended: existing arena ids, duel
+ * rows and saved map references ("sift" = the copper map) are unchanged.
+ */
+export const MAPS = { colosseum, forest, citadel, sift, ocean, end, thesift };
 export const AFK_MAP = afkGarden;
 export const SUMO_MAP = sumo;
 export const PRACTICE_MAP = practice;
