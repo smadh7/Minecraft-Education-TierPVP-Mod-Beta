@@ -42,7 +42,7 @@ for (const k of ["log", "warn", "error"]) {
 const MAX_STRING = 32767;
 const dyn = {
   getDynamicProperty(k) {
-    if (H.failReads) throw new Error("simulated read failure");
+    if (H.failReads || H.failKeys?.some((p) => k.startsWith(p))) throw new Error("simulated read failure");
     return H.store.get(k);
   },
   setDynamicProperty(k, v) {

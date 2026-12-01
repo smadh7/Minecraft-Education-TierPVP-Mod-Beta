@@ -19,6 +19,7 @@ const scenario = JSON.parse(readFileSync(scenarioFile, "utf8"));
 const E = await import("./engine.mjs");
 const H = E.harness;
 if (scenario.failReadsAtStart) H.failReads = true;
+if (scenario.failKeysAtStart) H.failKeys = scenario.failKeysAtStart;
 const url = (f) => pathToFileURL(path.join(scriptsDir, f)).href;
 await import(url("main.js"));
 
@@ -49,6 +50,11 @@ for (const step of scenario.steps) {
     E.fire("world.afterEvents.worldLoad", {});
   } else if (step.failReads !== undefined) {
     H.failReads = step.failReads;
+  } else if (step.arenasReady) {
+    const A = await import(url("arenas.js")); // as tools/soak.mjs: skip the (simulated) arena builds
+    for (const a of A.ALL_ARENAS) a.ready = true;
+  } else if (step.failKeys !== undefined) {
+    H.failKeys = step.failKeys; // V2.9.2: only these key prefixes fail to read
   } else if (step.failWrites !== undefined) {
     H.failWrites = step.failWrites;
   } else if (step.mutate) {

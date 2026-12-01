@@ -126,6 +126,8 @@ const health = {
 /** Profiles handed out while the data could not be read (never saved). */
 const standIns = new WeakSet();
 const tmp = new Map();
+/** V2.9.2: ids blocked only because their key could not be READ (tick of the failure) -> read again later. */
+const readBlockedAt = new Map();
 /** Objects that may replace a stored profile with progress (admin reset / restore / import). */
 const allowEmpty = new WeakSet();
 
@@ -281,6 +283,7 @@ function loadAll() {
     const r = readKey(k);
     if (!r.ok) {
       health.blocked.add(id);
+      readBlockedAt.set(id, t);
       health.unreadable.push({ id, why: r.error, kept: false });
       alertAdmin(`the saved profile ${id} could not be read (${r.error}); it is left untouched.`);
       continue;
@@ -390,7 +393,8 @@ function loadAll() {
 function adminTouchedIds() {
   const out = new Set();
   const r = readKey(`${CONFIG.ns}:adminlog`);
-  if (!r.ok || typeof r.raw !== "string") return out;
+  if (!r.ok) return undefined; // V2.9.2: unknown -> no backup recovery this time (tried again at the next start)
+  if (typeof r.raw !== "string") return out;
   try {
     for (const e of JSON.parse(r.raw)) if (e && typeof e.id === "string" && (e.op === "reset" || e.op === "set" || e.op === "sub")) out.add(e.id);
   } catch {}
@@ -408,6 +412,7 @@ function recoverEmptyFromBackups() {
   const empty = [...cache.values()].filter((p) => !hasProgress(p, start) && !p.resetAt && !p.recovered);
   if (!empty.length) return;
   const skip = adminTouchedIds();
+  if (!skip) return;
   const todo = new Map(empty.filter((p) => !skip.has(p.id)).map((p) => [p.id, p]));
   if (!todo.size) return;
   /** @type {{label:string, time:number}[]} */
@@ -657,13 +662,27 @@ export function getProfile(id, name = undefined) {
   if (!loadAll()) return standIn(id, name);
   let p = cache.get(id);
   if (!p) {
-    if (health.blocked.has(id)) return standIn(id, name);
+    if (health.blocked.has(id)) {
+      // V2.9.2: a profile that only failed to READ is read again after the
+      // retry delay (before, it stayed a never-saved stand-in for the whole
+      // session, so a short storage hiccup cost that player a session of
+      // progress). A damaged value that could not be backed up stays blocked.
+      const at = readBlockedAt.get(id);
+      if (at === undefined || Math.abs(nowTick() - at) < (D().retryTicks ?? 40)) return standIn(id, name);
+      health.blocked.delete(id);
+      readBlockedAt.delete(id);
+    }
     // V2.7.1: look at storage before creating anything (a profile written
     // after the load, or one the cache missed, is adopted - never replaced).
     const r = readKey(KEY_PREFIX + id);
     if (!r.ok) {
+      const again = readBlockedAt.has(id) || health.unreadable.some((u) => u.id === id && !u.kept);
       health.blocked.add(id);
-      alertAdmin(`${name ?? id}'s saved profile could not be read (${r.error}); it is left untouched and their progress is not saved this session.`);
+      readBlockedAt.set(id, nowTick());
+      if (!again) {
+        health.unreadable.push({ id, why: r.error, kept: false });
+        alertAdmin(`${name ?? id}'s saved profile could not be read (${r.error}); it is left untouched and their progress is not saved until it can be read (retried).`);
+      }
       return standIn(id, name);
     }
     if (r.raw !== undefined && !health.replaceable.has(id)) {

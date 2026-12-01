@@ -471,6 +471,27 @@ export function recordLap(board, id, name, lapTicks, at = 0) {
   return lap;
 }
 
+/**
+ * V2.9.2: move a player's entry to their new player id. If both exist, the
+ * better times and the run count are combined. Mutates `board`.
+ * @param {Board} board
+ * @returns {boolean} changed
+ */
+export function moveBoardEntry(board, oldId, newId) {
+  const a = board[oldId];
+  if (!a || oldId === newId) return false;
+  const b = board[newId];
+  if (!b) board[newId] = a;
+  else {
+    b.runs = (b.runs ?? 0) + (a.runs ?? 0);
+    if (a.run !== undefined && (b.run === undefined || a.run < b.run)) b.run = a.run;
+    if (a.lap !== undefined && (b.lap === undefined || a.lap < b.lap)) b.lap = a.lap;
+    b.at = Math.max(b.at ?? 0, a.at ?? 0);
+  }
+  delete board[oldId];
+  return true;
+}
+
 function trimBoard(board) {
   const ids = Object.keys(board);
   if (ids.length <= BOARD_MAX) return;

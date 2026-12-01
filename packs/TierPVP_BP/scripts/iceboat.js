@@ -45,6 +45,8 @@ import { queueBuild, buildsPending } from "./builder.js";
 import { isLobbyBuilt } from "./arenas.js";
 import { setupRunning } from "./setup.js";
 import * as L from "./iceboatlogic.js";
+import { readJsonProp, keepDamaged } from "./safestore.js";
+import { onProfileLinked } from "./data.js";
 import { buildIceTrack, iceTrackSections, standsSpot, inIceArea } from "./iceboatmap.js";
 
 const IB = () => CONFIG.iceboat;
@@ -99,22 +101,48 @@ function saveState(id) {
 
 /** @type {Record<string, import("./iceboatlogic.js").Board>} */
 const boards = {};
+const boardWarned = new Set();
+/**
+ * The best times of a track. V2.9.2 save safety: a board that cannot be read
+ * right now (or is damaged and could not be backed up) is handed out as a
+ * scratch copy that is NEVER cached or saved - before, a failed read became
+ * an empty board and the next finished run wrote it over every record.
+ */
 function boardOf(id = L.ORIGINAL_TRACK) {
-  if (!boards[id]) {
-    try {
-      boards[id] = L.parseBoard(world.getDynamicProperty(boardKey(id)));
-    } catch {
-      boards[id] = {};
-    }
+  if (boards[id]) return boards[id];
+  const key = boardKey(id);
+  const r = readJsonProp(key);
+  if (!r.ok) {
+    if (!boardWarned.has(id)) console.warn(`[TierPvP] DATA: the Ice Boat best times (${id}) could not be read; they are left untouched and retried.`);
+    boardWarned.add(id);
+    return {};
   }
-  return boards[id];
+  const b = L.parseBoard(r.obj ? r.raw : undefined);
+  // Entries the parser had to drop: keep the original text first.
+  if (r.obj && Object.keys(b).length !== Object.keys(r.obj).length && !keepDamaged(key, r.raw)) return b;
+  boards[id] = b;
+  return b;
 }
 function saveBoard(id) {
+  const b = boards[id];
+  if (!b) return; // never read successfully: never written
   try {
-    world.setDynamicProperty(boardKey(id), JSON.stringify(boardOf(id)));
+    world.setDynamicProperty(boardKey(id), JSON.stringify(b));
   } catch (e) {
     console.warn(`[TierPvP] ice boat: could not save the best times (${id}): ${e}`);
   }
+}
+
+// V2.9.2: a profile moved to a new player id (world copied / re-hosted,
+// data.js recoverByName / an import link): the Ice Boat times follow it.
+onProfileLinked((oldId, newId) => {
+  for (const t of L.TRACK_IDS) if (L.moveBoardEntry(boardOf(t), oldId, newId)) saveBoard(t);
+});
+
+/** Test hook: forget the cached boards (simulates a restart). */
+export function _reloadBoardsForTest() {
+  for (const k of Object.keys(boards)) delete boards[k];
+  boardWarned.clear();
 }
 
 /** Track being built right now (one at a time), or undefined. */

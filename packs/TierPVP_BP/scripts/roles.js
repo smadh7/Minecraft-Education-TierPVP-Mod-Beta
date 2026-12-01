@@ -22,6 +22,7 @@ import { world, system, GameMode } from "@minecraft/server";
 import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 import { CONFIG, ADDON_VERSION } from "./config.js";
 import * as R from "./roleslogic.js";
+import { readJsonProp } from "./safestore.js";
 import { session } from "./state.js";
 import { msg, actionbar, sound, isValid, teleport, showForm, dim } from "./util.js";
 import { isAdminName } from "./titles.js";
@@ -40,13 +41,12 @@ let loaded = false;
 
 function ensureLoaded() {
   if (loaded) return;
-  try {
-    const raw = world.getDynamicProperty(R.ROLES_KEY);
-    R.setLiveRoles(R.parseRoles(typeof raw === "string" ? raw : ""));
-    loaded = true;
-  } catch {
-    // world not ready yet: config roles still work (liveRoles = empty list)
-  }
+  // V2.9.2 save safety: unreadable right now -> not loaded (and never written,
+  // see persistRoles); damaged -> the raw text is backed up first.
+  const r = readJsonProp(R.ROLES_KEY);
+  if (!r.ok) return; // world not ready yet: config roles still work (liveRoles = empty list)
+  R.setLiveRoles(R.parseRoles(r.obj ? r.raw : ""));
+  loaded = true;
 }
 
 /** Test hook: forget the cache (simulates a restart). */
@@ -62,6 +62,10 @@ export function roleState() {
 }
 
 function persistRoles(st) {
+  // Never write a list built on top of a failed read (it would erase every stored DEV / BUILD entry).
+  // `st` was computed from roleState(): if that read had failed, `loaded` is still false here
+  // (no fresh read in between - a read that succeeds only now would be overwritten by `st`).
+  if (!loaded) throw new Error("the stored roles could not be read yet");
   world.setDynamicProperty(R.ROLES_KEY, R.serializeRoles(st));
   R.setLiveRoles(st);
 }
@@ -94,6 +98,8 @@ export function canBuild(player) {
  */
 export function changeRole(actor, op, role, name) {
   const st = roleState();
+  // V2.9.2: the stored list could not be read -> change nothing (st would be an empty list).
+  if (!loaded) return { ok: false, text: "Could not read the saved roles yet (world storage error) - nothing changed. Try again in a moment." };
   const admin = isAdminPlayer(actor);
   const r = op === "add" ? R.grantRole(st, CONFIG, role, name, actor?.name, admin, Date.now()) : R.revokeRole(st, CONFIG, role, name, admin);
   if (!r.ok) return { ok: false, text: r.why };
@@ -153,6 +159,7 @@ export function zones() {
 export function addZone(actor, name, at, half) {
   if (!isAdminPlayer(actor)) return "Only admins can manage construction zones.";
   const list = zones();
+  if (!zoneCache) return "Could not read the saved zones (world storage error) - nothing changed."; // V2.9.2: never write over a failed read
   if (list.length >= R.MAX_ZONES) return `At most ${R.MAX_ZONES} zones.`;
   const id = `z${Date.now().toString(36)}`;
   const z = R.zoneAround(id, name || `Zone ${list.length + 1}`, at, half);
@@ -173,6 +180,7 @@ export function addZone(actor, name, at, half) {
 export function removeZone(actor, id) {
   if (!isAdminPlayer(actor)) return "Only admins can manage construction zones.";
   const list = zones();
+  if (!zoneCache) return "Could not read the saved zones (world storage error) - nothing changed."; // V2.9.2: never write over a failed read
   const z = list.find((x) => x.id === id);
   if (!z) return "No such zone.";
   if (z.fixed) return "This zone comes from config.js and can't be removed in game.";

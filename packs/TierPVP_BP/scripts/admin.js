@@ -35,6 +35,7 @@ import { EVENT_KINDS, EVENT_NAMES, ADMIN_ONLY_EVENTS, clampPool } from "./eventl
 import { softlockMenu, issuesOf } from "./softlock.js";
 import { rolesMenu } from "./roles.js";
 import { iceBoatAdminMenu, iceRacerCount, iceTrackReady, leaveIceBoat } from "./iceboat.js";
+import { readJsonProp } from "./safestore.js";
 
 const startedMs = Date.now();
 
@@ -267,8 +268,11 @@ export function recentEdits() {
 }
 
 function logEdit(entry) {
+  // V2.9.2: never replace a log that could not be read (backup recovery uses it to respect admin resets).
+  const r = readJsonProp(EDIT_LOG_KEY, Array.isArray);
+  if (!r.ok) return console.warn("[TierPvP] DATA: the admin edit log could not be read; this entry is not logged (the stored log is untouched).");
   try {
-    const list = [entry, ...recentEdits()].slice(0, EDIT_LOG_MAX);
+    const list = [entry, ...(r.obj ?? [])].slice(0, EDIT_LOG_MAX);
     world.setDynamicProperty(EDIT_LOG_KEY, JSON.stringify(list));
   } catch {}
 }

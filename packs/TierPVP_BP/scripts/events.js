@@ -26,7 +26,7 @@ import { ffaPlayers } from "./ffa.js";
 import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
 import { makeItem, applyKit, heal, onBeforeInventoryReset } from "./kitapply.js";
 import { OG_NETHERITE_KIT_ID, fightKit } from "./kits.js";
-import { profileOf, save } from "./data.js";
+import { profileOf, save, onProfileLinked } from "./data.js";
 import { grantUnlocks } from "./cosmetics.js";
 import { adjustElo, bonusWin } from "./ranking.js";
 import { updateNameTag } from "./lobby.js";
@@ -39,6 +39,7 @@ import { protectSession } from "./spawnprot.js";
 import { makeV28Kinds } from "./events28.js";
 import { makeChaos } from "./chaos.js";
 import * as CL from "./chaoslogic.js";
+import { readJsonProp } from "./safestore.js";
 import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 
 const E = CONFIG.events;
@@ -2069,7 +2070,13 @@ export function readEventStats() {
   }
 }
 function storeOgTally(ev) {
-  const all = readEventStats();
+  // V2.9.2: never write the totals over a value that could not be read (or a damaged one that could not be backed up).
+  const r = readJsonProp(OG_STATS_KEY);
+  if (!r.ok) {
+    console.warn("[TierPvP] DATA: the OG NETHERITE totals could not be read; this event's tally is not stored (the saved totals are untouched).");
+    return;
+  }
+  const all = r.obj ?? {};
   const og = (all.og_netherite ??= {});
   for (const [id, t] of Object.entries(ev.data.tally ?? {})) {
     const o = (og[id] ??= { name: t.name, k: 0, d: 0, n: 0, best: 0 });
@@ -2088,6 +2095,20 @@ function storeOgTally(ev) {
     console.warn(`[TierPvP] OG stats save failed: ${e}`);
   }
 }
+// V2.9.2: a profile moved to a new player id -> its OG NETHERITE totals follow.
+onProfileLinked((oldId, newId) => {
+  const r = readJsonProp(OG_STATS_KEY);
+  const og = r.ok ? r.obj?.og_netherite : undefined;
+  if (!og || typeof og !== "object" || !og[oldId] || oldId === newId) return;
+  const a = og[oldId];
+  const b = og[newId];
+  og[newId] = b ? { name: b.name ?? a.name, k: (b.k ?? 0) + (a.k ?? 0), d: (b.d ?? 0) + (a.d ?? 0), n: (b.n ?? 0) + (a.n ?? 0), best: Math.max(b.best ?? 0, a.best ?? 0) } : a;
+  delete og[oldId];
+  try {
+    world.setDynamicProperty(OG_STATS_KEY, JSON.stringify(r.obj));
+  } catch {}
+});
+
 /** One profile line (empty when the player never played it). */
 export function ogStatsLine(id) {
   const o = readEventStats().og_netherite?.[id];

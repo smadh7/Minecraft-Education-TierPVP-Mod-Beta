@@ -41,17 +41,28 @@ let cache;
 /** @returns {ServerSettings} */
 export function settings() {
   if (cache) return cache;
-  cache = defaults();
+  const c = defaults();
+  let raw;
   try {
-    const raw = world.getDynamicProperty(KEY);
-    if (typeof raw === "string") Object.assign(cache, JSON.parse(raw));
+    raw = world.getDynamicProperty(KEY);
+  } catch {
+    return c; // V2.9.2: unreadable right now -> defaults for this call only (not cached, read again, never saved over)
+  }
+  try {
+    if (typeof raw === "string") Object.assign(c, JSON.parse(raw));
   } catch {}
+  cache = c;
   return cache;
 }
 
 /** @param {Partial<ServerSettings>} patch */
 export function updateSettings(patch) {
-  Object.assign(settings(), patch);
+  const s = settings();
+  if (s !== cache) {
+    console.warn("[TierPvP] the saved server settings could not be read; the change was not saved (the stored settings are untouched).");
+    return;
+  }
+  Object.assign(s, patch);
   try {
     world.setDynamicProperty(KEY, JSON.stringify(cache));
   } catch (e) {
