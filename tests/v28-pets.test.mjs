@@ -115,9 +115,12 @@ test("vows: bind / break / keep / cooldown / rewards (legit events only)", () =>
   assert.equal(applyVowEvent(p, { type: "kill", legit: true, health: 0.9 }, t0).changed, false);
   applyVowEvent(p, { type: "kill", legit: true, health: 0.2 }, t0);
   assert.equal(vowsOf(p).prog, 1);
-  const br = applyVowEvent(p, { type: "death" }, t0);
-  assert.equal(br.broken, "last_breath");
-  assert.equal(vowsOf(p).active, "");
+  // V2.11: dying resets Last Breath's progress, it no longer breaks it
+  const rs = applyVowEvent(p, { type: "death" }, t0);
+  assert.equal(rs.reset, "last_breath");
+  assert.equal(vowsOf(p).active, "last_breath");
+  assert.equal(vowsOf(p).prog, 0);
+  assert.equal(abandonVow(p, t0), true);
   assert.equal(bindVow(p, "last_breath", t0 + 1000).ok, false, "cooldown");
   assert.equal(bindVow(p, "single_blade", t0 + BROKEN_COOLDOWN_MS + 1).ok, true);
   assert.equal(applyVowEvent(p, { type: "kill", legit: true, weapon: "minecraft:bow" }, t0).broken, "single_blade");
@@ -143,12 +146,12 @@ test("vows: bind / break / keep / cooldown / rewards (legit events only)", () =>
   assert.ok(vowsOf(q).cd > t0 + BROKEN_COOLDOWN_MS);
   // damaged data never throws, never invents progress
   const bad = { vows: { active: "zzz", prog: -4, kept: ["x", "restraint", "restraint"], cd: "soon" } };
-  assert.deepEqual(vowsOf(bad), { active: "", prog: 0, kept: ["restraint"], cd: 0 });
+  assert.deepEqual(vowsOf(bad), { active: "", prog: 0, kept: ["restraint"], cd: 0, legacy_active: "zzz", legacy_kept: ["x"] }, "V2.11: unknown values kept aside");
 });
 
 test("vows: persistence (export clean, import merge, progress detection) + wiring", () => {
   const out = cleanV27Fields({ vows: { active: "restraint", prog: 2, kept: ["last_breath", "junk"], cd: 0 } }, "A");
-  assert.deepEqual(out.vows, { active: "restraint", prog: 2, kept: ["last_breath"], cd: 0 });
+  assert.deepEqual(out.vows, { active: "restraint", prog: 2, kept: ["last_breath"], cd: 0, legacy_kept: ["junk"] }, "V2.11: unknown ids travel along, never lost");
   assert.equal(cleanV27Fields({ vows: {} }).vows, undefined, "empty record not written");
   assert.equal(hasProgress({ vows: { kept: ["restraint"] } }, 1000), true);
   assert.match(src("transfer.js"), /"fx", "vows"\]/);

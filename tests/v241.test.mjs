@@ -642,6 +642,7 @@ test("all flash / event particle + sound ids are in the vanilla lists (same chec
   const list = (f) => new Set(readFileSync(new URL(`../tools/${f}`, import.meta.url), "utf8").split(/\r?\n/).filter((l) => l && !l.startsWith("#")));
   const P = list("vanilla-particles.txt");
   const S = list("vanilla-sounds.txt");
-  for (const id of FLASH_PARTICLES) assert.ok(P.has(id), id);
+  // V2.11: tpvp:* ids are our own resource-pack particles (checked in v211-flash.test.mjs + validate)
+  for (const id of FLASH_PARTICLES) assert.ok(id.startsWith("tpvp:") || P.has(id), id);
   for (const id of FLASH_SOUNDS) assert.ok(S.has(id), id);
 });

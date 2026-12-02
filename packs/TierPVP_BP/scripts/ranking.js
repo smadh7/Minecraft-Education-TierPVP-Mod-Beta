@@ -4,7 +4,7 @@
 //  rank-up announcements.
 // =============================================================================
 import { CONFIG } from "./config.js";
-import { computeElo, farmFactor } from "./elo.js";
+import { computeElo, farmFactor, pairRepeat, flashDeduction } from "./elo.js";
 import { getProfile, kitStats, save } from "./data.js";
 import { tierOf, isPlaced } from "./tiers.js";
 import { broadcast, now, playerById } from "./util.js";
@@ -14,6 +14,7 @@ import { eloToast, onTierChange } from "./rankfx.js";
 /** @type {{w:string,l:string,mode:string,tick:number}[]} */
 const recent = [];
 
+/** Duels only since V2.11 (FFA kills use the per-pair 60 s window stored in the profile). */
 function priorPairCount(winnerId, loserId, mode) {
   const window = mode === "duel" ? CONFIG.antiFarm.duelWindowTicks : CONFIG.antiFarm.ffaWindowTicks;
   const t = now();
@@ -35,14 +36,23 @@ function priorPairCount(winnerId, loserId, mode) {
  * @param {number} [r.loserScale]  combat log: penalty multiplier (>= 1)
  * @param {string} [r.note]        shown in the Elo toast
  * @param {boolean} [r.combatLog]  counts as a combat-log loss (no kill credited)
- * @returns {{gain:number, loss:number, farm:number}}
+ * @returns {{gain:number, loss:number, farm:number, kitGain:number, peakBefore:number}}
  */
 export function recordResult({ winnerId, winnerName, loserId, loserName, mode, kitId, winnerScale = 1, loserScale = 1, note = "", combatLog = false }) {
   const W = getProfile(winnerId, winnerName);
   const L = getProfile(loserId, loserName);
-  const factors = mode === "duel" ? CONFIG.antiFarm.duelFactors : CONFIG.antiFarm.ffaFactors;
-  const farm = farmFactor(priorPairCount(winnerId, loserId, mode), factors);
-  recent.push({ w: winnerId, l: loserId, mode, tick: now() });
+  let farm;
+  if (mode === "ffa") {
+    // V2.11: per pair, rolling 60 s, stored in the killer's profile (saved
+    // below with the result - no extra write). Combat logs don't count as kills.
+    const rp = pairRepeat(W.rk, loserId, Date.now());
+    farm = rp.farm;
+    if (!combatLog) W.rk = rp.list;
+  } else {
+    farm = farmFactor(priorPairCount(winnerId, loserId, mode), CONFIG.antiFarm.duelFactors);
+    recent.push({ w: winnerId, l: loserId, mode, tick: now() });
+  }
+  const peakBefore = W.peak;
 
   const oldWTier = tierOf(W);
   const oldLTier = tierOf(L);
@@ -71,6 +81,7 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const lk = kitStats(L, kitId);
   const kres = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode, farm, winnerScale: wScale, loserScale: lScale, loserFarm: combatLog ? 1 : farm });
   if (wPlaced) wk.e = kres.newWinner;
+  else kres.gain = 0;
   if (lPlaced) lk.e = kres.newLoser;
 
   // Stats. A combat log is a loss + death for the logger, but no kill for the winner.
@@ -131,7 +142,42 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   void endedStreak;
 
   requestLeaderboardRefresh();
-  return { gain: res.gain, loss: res.loss, farm };
+  return { gain: res.gain, loss: res.loss, farm, kitGain: kres.gain, peakBefore };
+}
+
+/**
+ * V2.11 Flash Elo: take back 1 or 2 of the killer's gain for each eligible
+ * kill whose Victory Flash was not watched (flash.js decides when). Never
+ * touches the victim; never more than that kill's own gain.
+ * @param {string} killerId
+ * @param {string} killerName
+ * @param {{d:number, g:number, kg:number, kit:string, pk:number}[]} dues
+ * @returns {number} Elo taken back in total
+ */
+export function applyFlashDeduction(killerId, killerName, dues) {
+  if (!dues.length) return 0;
+  const W = getProfile(killerId, killerName);
+  let total = 0;
+  for (const due of dues) {
+    const cut = flashDeduction(due);
+    if (cut.elo) {
+      W.elo -= cut.elo;
+      total += cut.elo;
+      if (typeof due.pk === "number" && W.peak > due.pk) W.peak = Math.max(due.pk, W.elo);
+    }
+    if (cut.kit && due.kit) kitStats(W, due.kit).e -= cut.kit;
+  }
+  if (!total && !dues.some((d) => flashDeduction(d).kit)) return 0;
+  save(W);
+  const wp = playerById(killerId);
+  if (wp) {
+    updateNameTag(wp);
+    try {
+      wp.sendMessage(`§8» §7No Victory Flash played: §c-${total} Elo §8(watch your flash for 1 s to keep the full gain)`);
+    } catch {}
+  }
+  requestLeaderboardRefresh();
+  return total;
 }
 
 /** Death with no credited killer (suicide / void without a combat tag). */
@@ -179,7 +225,8 @@ export function bonusWin({ winnerId, winnerName, loserId, loserName, kitId, scal
   const W = getProfile(winnerId, winnerName);
   const L = getProfile(loserId, loserName);
   if (!isPlaced(W)) return 0;
-  const farm = farmFactor(priorPairCount(winnerId, loserId, "ffa"), CONFIG.antiFarm.ffaFactors);
+  // V2.11: the same per-pair 60 s rule as kills (an assist is not stored as a kill).
+  const farm = pairRepeat(W.rk, loserId, Date.now()).farm;
   const ws = scale * (isPlaced(L) ? 1 : CONFIG.elo.placementOpponentScale);
   const oldTier = tierOf(W);
   const before = W.elo;

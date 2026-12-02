@@ -55,7 +55,17 @@ const C = (id = L.ORIGINAL_TRACK) => L.trackCenter(id, IB().center);
 const stateKey = (id) => `${CONFIG.ns}:${L.trackDef(id).stateKey}`;
 const boardKey = (id) => `${CONFIG.ns}:${L.trackDef(id).boardKey}`;
 const lapsOf = (id) => L.lapsOf(id, IB().laps);
-const gateHalf = (id) => L.trackDef(id).gateHalf;
+// V2.11: one width per gate (a gate always spans the widened road at its middle).
+const gateHalfCache = new Map();
+const gateHalf = (id) => {
+  let g = gateHalfCache.get(id);
+  if (!g) {
+    const tk = L.trackDef(id);
+    g = L.gateHalves(L.segments(tk.points), tk.gateHalf, tk.roadHalf, L.trackPlan(id));
+    gateHalfCache.set(id, g);
+  }
+  return g;
+};
 const trackLabel = (id) => `${L.trackDef(id).color}§l${L.trackDef(id).name}§r`;
 export const BOAT_TAG = "tpvp_iceboat";
 const BOAT_TYPE = "minecraft:boat";

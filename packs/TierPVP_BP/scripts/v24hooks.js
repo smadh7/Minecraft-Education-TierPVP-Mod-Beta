@@ -11,6 +11,10 @@
  * @property {"ffa"|"duel"|"practice"} [mode]
  * @property {string} [kitId]
  * @property {number} [farm]    anti-farm factor of the rated result (0 = farmed)
+ * @property {string} [eloKit]  V2.11: kit whose per-kit Elo this result changed
+ * @property {number} [gain]    V2.11: killer's overall Elo gain of this kill (Flash Elo)
+ * @property {number} [kitGain] V2.11: killer's per-kit Elo gain of this kill
+ * @property {number} [peak]    V2.11: killer's peak Elo before this kill
  * @property {number} [health]  killer health fraction BEFORE the refill
  * @property {string} [weapon]  item the killer held
  * @property {{x:number,y:number,z:number}} [where] victim position at death

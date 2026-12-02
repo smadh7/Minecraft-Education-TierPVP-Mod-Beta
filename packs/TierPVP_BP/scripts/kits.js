@@ -599,7 +599,7 @@ export const KITS = [
     armor: armor("diamond", P(3)),
     offhand: { id: "minecraft:shield", ench: { unbreaking: 3 } },
     items: [
-      it(0, "diamond_spear", 1, { lunge: 3, sharpness: 3, unbreaking: 3 }),
+      it(0, "netherite_spear", 1, { lunge: 3, sharpness: 3, unbreaking: 3 }), // V2.11: Netherite (HEAVY SACRIFICE turns it back into Diamond, Sharpness II)
       it(1, "diamond_sword", 1, { sharpness: 3, unbreaking: 3 }),
       it(2, "golden_apple", 16),
       it(3, "ender_pearl", 8),

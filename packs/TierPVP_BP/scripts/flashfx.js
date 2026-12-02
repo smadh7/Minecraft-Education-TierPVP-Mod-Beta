@@ -1,18 +1,25 @@
 // =============================================================================
-//  V2.10 Victory Flash screen effects + SKIP (pure, unit tested).
+//  V2.11 Victory Flash screen effects + SKIP (pure, unit tested).
 //
-//  Minecraft cannot show HTML / CSS. The "anime edit" look (neon strips,
-//  impact frame, silhouette, geometric shards, finish frame) is pre-rendered
-//  into resource-pack textures (tools/gen-flash-fx.py ->
-//  packs/TierPVP_RP/textures/tpvp_fx/) and shown FULL SCREEN by the resource
-//  pack HUD (ui/hud_screen.json, "tpvp_flash_fx"). The script picks the frame
-//  through the title channel: the title string carries invisible colour-code
-//  tokens that the HUD tests for (the same technique as the V2.4.1 flash
-//  prompt). No per-tick loop: one title per frame change, ~15 per flash.
+//  Minecraft cannot show HTML / CSS / video. Every flash's "anime edit" is a
+//  storyboard of pre-rendered resource-pack frames (tools/gen-flash-fx.py ->
+//  packs/TierPVP_RP/textures/tpvp_fx/{flash}_{frame}.png): its own palette,
+//  its own background, a silhouette that acts out THAT flash's choreography,
+//  its own impact-frame style and its own finish card. The frames are shown
+//  FULL SCREEN by the resource-pack HUD (ui/hud_screen.json, "tpvp_flash_fx")
+//  and picked through the title channel: the title carries invisible colour
+//  code tokens the HUD tests for (the V2.4.1 / V2.10 technique). No per-tick
+//  loop: one title per frame change (~12-16 per flash).
 //
-//  This module only knows WHAT to show WHEN (pure data); flash.js sends it.
-//  The resource-pack HUD is generated from FX_FRAMES (hudFxControls), so
-//  the tokens can never drift apart (tests compare the file to it).
+//  Each storyboard is timed against the flash's own flashscript.js ticks
+//  (the hits, the launch, the fades), so the cuts land on the real impacts.
+//  The real in-game action (camera, actors, particles, the TRAIN) plays in
+//  the gaps between the cut-ins; TRAIN CHOKE's overlay is over before the
+//  real train arrives (tick 22) and only returns after it has passed.
+//
+//  Token layout:  FX_MARK + "§" + <flash char> + "§" + <frame char>
+//  The HUD nests one panel per flash (gated on FX_MARK§<flash char>) so only
+//  ~9 bindings are evaluated while no flash of that kind is showing.
 // =============================================================================
 
 /** Every overlay title starts with this (hidden from the vanilla centre title). */
@@ -21,54 +28,127 @@ export const FX_MARK = "§j§f§u";
 export const FX_BARS = "§j§u§b";
 /** SKIP label on (the visible label text follows after §r). */
 export const FX_SKIP = "§j§u§s";
+/** V2.11: dark-red vignette - the VICTIM's own view at the impact (non-gore, a few ticks). */
+export const FX_CRIMSON = "§j§u§m";
 /** Empty overlay title: everything hidden (used to clear). */
 export const FX_CLEAR = FX_MARK;
 
 /** Viewer setting (profile.settings.flashFx). Absent = "full". */
 export const FX_INTENSITIES = Object.freeze(["full", "soft", "off"]);
 
-/** Ticks after the start before SKIP is shown / accepted (the press that STARTED the flash never skips it). */
-export const SKIP_GRACE = 10;
-
 /**
- * Overlay frames. `code` = the single colour-code char after FX_MARK (never
- * "j"/"u", so FX_BARS / FX_SKIP can't be mistaken for a frame).
- * `flash` = a high-contrast full-screen frame (photosensitivity budget).
- * `soft` = the frame used at "soft" intensity (null = none).
+ * Ticks after the start before SKIP is shown / accepted. V2.11: ~1 s - the
+ * press that STARTED the flash never skips it, and a flash that was skipped
+ * was still watched for 1 s (Flash Elo).
  */
-export const FX_FRAMES = Object.freeze({
-  cut_a: { code: "1", tex: "cut_a", alpha: 1, flash: false, soft: null },
-  cut_b: { code: "2", tex: "cut_b", alpha: 1, flash: false, soft: null },
-  impact: { code: "3", tex: "impact", alpha: 0.9, flash: true, soft: null },
-  neon_a: { code: "4", tex: "neon_a", alpha: 0.95, flash: false, soft: "neon_a_soft" },
-  neon_b: { code: "5", tex: "neon_b", alpha: 0.95, flash: false, soft: "neon_b_soft" },
-  neon_c: { code: "6", tex: "neon_c", alpha: 0.95, flash: false, soft: "neon_c_soft" },
-  silhouette: { code: "7", tex: "silhouette", alpha: 0.95, flash: true, soft: null },
-  shard_a: { code: "8", tex: "shard_a", alpha: 1, flash: false, soft: null },
-  shard_b: { code: "9", tex: "shard_b", alpha: 1, flash: false, soft: null },
-  finish: { code: "a", tex: "finish", alpha: 1, flash: false, soft: "finish_soft" },
-  neon_a_soft: { code: "b", tex: "neon_a", alpha: 0.4, flash: false, soft: "neon_a_soft" },
-  neon_b_soft: { code: "c", tex: "neon_b", alpha: 0.4, flash: false, soft: "neon_b_soft" },
-  neon_c_soft: { code: "d", tex: "neon_c", alpha: 0.4, flash: false, soft: "neon_c_soft" },
-  finish_soft: { code: "e", tex: "finish", alpha: 0.55, flash: false, soft: "finish_soft" },
-});
+export const SKIP_GRACE = 20;
+
+/** Ticks a flash must have been watched for to count as "watched" (Flash Elo). */
+export const WATCHED_TICKS = 20;
+
 export const FX_TEXTURE_DIR = "textures/tpvp_fx";
 
+// Colour-code chars that are safe as token chars (never j/u = the markers,
+// never k/l/o/r = formatting codes).
+const CHARS = "0123456789abcdefghimnpqstv";
+const SOFT_BASE = 13; // soft variant of frame i uses CHARS[13 + i]
+
+/** Flash -> token char. */
+export const FX_FLASH_CODE = Object.freeze({
+  spark: "1",
+  blitz: "2",
+  clash: "3",
+  domain: "4",
+  ratio: "5",
+  collapse: "6",
+  four_black: "7",
+  train_choke: "8",
+  button: "9",
+});
+
 /**
- * Impact cues per flash (ticks): `hit` = first big contact, `big` = the
- * finishing blow, `extra` = further impact frames. Taken from each flash's
- * own timeline (the strike sounds / launch), so the frames land on the hits.
+ * Frame kinds:
+ *   wipe  diagonal transition card (full screen)        - SOFT: dropped
+ *   scene opaque cut-in (background + silhouette)        - SOFT: 40% alpha
+ *   over  transparent overlay on top of the real world  - SOFT: 50% alpha
+ *   hit   manga impact frame (high contrast)            - SOFT: dropped
+ *   fin   finish card (vignette + title, world visible)  - SOFT: 60% alpha
+ * `flash` = counts against the photosensitivity budget (impact frames, very
+ * bright frames, saturated red full-screen frames - see the stats fixture).
  */
-export const FX_CUES = Object.freeze({
-  spark: { hit: 24, big: 38 },
-  blitz: { hit: 7, big: 44 },
-  clash: { hit: 32, big: 44 },
-  domain: { hit: 39, big: 57 },
-  ratio: { hit: 24, big: 33 },
-  collapse: { hit: 21, big: 42 },
-  four_black: { hit: 13, extra: [29, 45], big: 61 },
-  train_choke: { hit: 6, big: 60 },
-  button: { hit: 46, big: 54 },
+const KINDS = {
+  spark: [["wipe", "wipe"], ["charge", "over"], ["ready", "scene"], ["hit", "hit"], ["lines", "over"], ["launch", "scene"], ["burst", "hit"], ["fin", "fin"]],
+  blitz: [["wipe", "wipe", 1], ["after1", "scene"], ["after2", "scene"], ["after3", "scene"], ["slashes", "over"], ["hit", "hit"], ["launch", "scene"], ["fin", "fin"]],
+  clash: [["wipe", "wipe"], ["aura", "scene"], ["stance", "scene"], ["eyes", "over"], ["sever", "hit"], ["split", "scene"], ["hit", "hit"], ["fin", "fin"]],
+  domain: [["wipe", "wipe"], ["dome1", "over"], ["dome2", "over"], ["dome3", "over"], ["shatter", "hit"], ["shards", "over"], ["hit", "hit"], ["fin", "fin"]],
+  ratio: [["wipe", "wipe"], ["measure", "over"], ["mark", "scene", 1], ["crit", "hit"], ["split", "scene"], ["fin", "fin"]],
+  collapse: [["wipe", "wipe"], ["rise", "scene"], ["dive", "over"], ["hit", "hit"], ["crack", "over"], ["bury", "over"], ["fin", "fin"]],
+  four_black: [["wipe", "wipe", 1], ["hit1", "hit"], ["hit2", "hit"], ["hit3", "hit"], ["hit4", "hit"], ["spark", "over"], ["fin", "fin"]],
+  train_choke: [["wipe", "wipe"], ["grab", "hit"], ["lift", "scene"], ["hold", "scene"], ["glare", "scene"], ["slam", "hit"], ["fin", "fin"]],
+  button: [["wipe", "wipe", 1], ["reveal", "scene", 1], ["press", "hit"], ["panic", "scene"], ["confetti", "scene", 1], ["party", "over"], ["fin", "fin"]],
+};
+
+const ALPHA = { wipe: 1, scene: 1, over: 1, hit: 0.95, fin: 1 };
+const SOFT_ALPHA = { scene: 0.4, over: 0.5, fin: 0.6 };
+
+/**
+ * Overlay frames, generated from KINDS. Name = "{flash}_{frame}" = texture.
+ * `code` = the two token chars after FX_MARK. `soft` = the frame shown at
+ * "soft" intensity (null = nothing).
+ */
+export const FX_FRAMES = (() => {
+  /** @type {Record<string, {code:string, tex:string, alpha:number, flash:boolean, soft:string|null, kind:string, flashId:string}>} */
+  const out = {};
+  for (const [fid, list] of Object.entries(KINDS)) {
+    const fc = FX_FLASH_CODE[fid];
+    list.forEach(([name, kind, bright], i) => {
+      const key = `${fid}_${name}`;
+      const softKey = SOFT_ALPHA[kind] ? `${key}_soft` : null;
+      out[key] = { code: `${fc}§${CHARS[i]}`, tex: key, alpha: ALPHA[kind], flash: kind === "hit" || !!bright, soft: softKey, kind, flashId: fid };
+      if (softKey) out[softKey] = { code: `${fc}§${CHARS[SOFT_BASE + i]}`, tex: key, alpha: SOFT_ALPHA[kind], flash: false, soft: softKey, kind, flashId: fid };
+    });
+  }
+  return Object.freeze(out);
+})();
+
+/**
+ * Storyboards: [tick, frame, duration]. Timed to flashscript.js:
+ *   spark       hit 24, launch 31, burst 38
+ *   blitz       dashes 6-36, launch 44
+ *   clash       rings 4-22, slash 32, knock 44
+ *   domain      dome 6/14/22, shatter 38, launch 42
+ *   ratio       "7:3" 22, knock 33-35
+ *   collapse    hop 13, impact 21, shake 22-30
+ *   four_black  hits 13/29/45/61
+ *   train_choke dash 6, lift 8, REAL TRAIN 22-62 (no overlay), hurl 60, blast 70
+ *   button      press 22, confetti 46-53
+ */
+export const FX_STORY = Object.freeze({
+  spark: [[1, "wipe", 2], [4, "charge", 8], [14, "ready", 4], [24, "hit", 2], [26, "lines", 5], [31, "launch", 3], [38, "burst", 2], [40, "fin", 10]],
+  blitz: [[1, "wipe", 2], [6, "after1", 3], [14, "after2", 3], [24, "after3", 3], [30, "slashes", 6], [44, "hit", 2], [46, "launch", 4], [52, "fin", 14]],
+  clash: [[1, "wipe", 2], [6, "aura", 4], [14, "stance", 4], [22, "eyes", 8], [32, "sever", 3], [37, "split", 3], [44, "hit", 2], [50, "fin", 18]],
+  domain: [[1, "wipe", 2], [6, "dome1", 5], [14, "dome2", 5], [22, "dome3", 5], [38, "shatter", 3], [41, "shards", 7], [57, "hit", 2], [60, "fin", 16]],
+  ratio: [[1, "wipe", 2], [8, "measure", 10], [22, "mark", 4], [33, "crit", 2], [35, "split", 4], [50, "fin", 18]],
+  collapse: [[1, "wipe", 2], [9, "rise", 4], [13, "dive", 6], [21, "hit", 2], [23, "crack", 8], [34, "bury", 8], [46, "fin", 18]],
+  four_black: [[1, "wipe", 2], [13, "hit1", 2], [15, "spark", 4], [29, "hit2", 2], [31, "spark", 4], [45, "hit3", 2], [47, "spark", 4], [61, "hit4", 2], [63, "spark", 5], [70, "fin", 14]],
+  train_choke: [[1, "wipe", 2], [6, "grab", 3], [9, "lift", 4], [13, "hold", 4], [17, "glare", 4], [64, "slam", 3], [74, "fin", 12]],
+  button: [[1, "wipe", 2], [6, "reveal", 4], [22, "press", 4], [30, "panic", 6], [46, "confetti", 4], [50, "party", 8], [62, "fin", 18]],
+});
+
+/** TRAIN CHOKE: the real train is on screen from here - no overlay frame may cover it. */
+export const TRAIN_WINDOW = Object.freeze({ from: 22, to: 62 });
+
+/** Victim-only crimson vignette: [tick, duration] per flash (the first real contact). */
+export const FX_CRIMSON_AT = Object.freeze({
+  spark: [26, 6],
+  blitz: [8, 6],
+  clash: [40, 6],
+  domain: [48, 6],
+  ratio: [39, 6],
+  collapse: [31, 6],
+  four_black: [17, 6],
+  train_choke: [8, 6],
+  button: [58, 6],
 });
 
 /** Last tick with any overlay (the standard end fade is fully black from here on). */
@@ -77,61 +157,27 @@ export function fxEndTick(total) {
 }
 
 /**
- * Storyboard: transition -> impact -> neon sweeps -> silhouette -> impact ->
- * geometric shards -> finish -> (end fade). Segments never overlap and are
- * at least 2 ticks long; between segments only the letterbox bars show.
+ * Storyboard of one flash, clipped to its length: segments never overlap,
+ * are at least 2 ticks long and end before the end fade turns black.
  * @param {string} flashId
  * @param {number} total flash length in ticks
  * @returns {{t:number, dur:number, frame:string}[]}
  */
 export function fxSegments(flashId, total) {
-  const cue = FX_CUES[flashId] ?? { hit: Math.round(total * 0.35), big: Math.round(total * 0.6) };
-  const end = fxEndTick(total) - 2; // segments end before the end fade turns black
+  const story = FX_STORY[flashId];
+  if (!story) return [];
+  const end = fxEndTick(total) - 2;
   /** @type {{t:number, dur:number, frame:string}[]} */
   const out = [];
   let cur = 1;
-  let silDone = false;
-  const put = (t, frame, dur) => {
+  for (const [t, name, d] of story) {
     const at = Math.max(t, cur);
-    if (at + dur > end) return false;
+    const dur = Math.min(d, end - at);
+    const frame = `${flashId}_${name}`;
+    if (dur < 2 || !FX_FRAMES[frame]) continue;
     out.push({ t: at, dur, frame });
     cur = at + dur;
-    return true;
-  };
-  const silhouette = (before) => {
-    if (silDone) return;
-    const room = before - cur;
-    const dur = Math.min(8, room - 2);
-    if (dur >= 4 && put(cur + 1, "silhouette", dur)) silDone = true;
-  };
-  // 1. transition in (diagonal wipe), only if the first hit isn't immediate
-  if (cue.hit >= 6) {
-    put(1, "cut_a", 2);
-    put(3, "cut_b", 2);
   }
-  // 2. first hit: impact + the neon sweep
-  if (put(cue.hit, "impact", 2)) {
-    put(cur, "neon_a", 2);
-    put(cur, "neon_b", 2);
-    put(cur, "neon_c", 2);
-  }
-  // 3. extra hits (FOUR BLACK FLASHES) - silhouette goes in the first gap that fits
-  for (const x of cue.extra ?? []) {
-    silhouette(x);
-    put(x, "impact", 2);
-  }
-  // 4. silhouette before the finishing blow if there is room
-  silhouette(cue.big);
-  // 5. the finishing blow + geometric shards
-  if (put(cue.big, "impact", 2)) {
-    put(cur, "shard_a", 3);
-    put(cur, "shard_b", 2);
-  }
-  // 6. otherwise the silhouette right after it (the finish frame keeps >= 5 ticks)
-  silhouette(end - 6);
-  // 7. finish frame until just before the end fade
-  const fStart = Math.max(cur + 1, total - 18);
-  if (end - fStart >= 4) put(fStart, "finish", end - fStart);
   return out;
 }
 
@@ -145,7 +191,8 @@ export function frameFor(frame, intensity) {
 
 /**
  * Title updates of one flash: every tick where what a viewer sees changes.
- * @returns {{t:number, frame:string|null, skip:boolean, end:boolean}[]}
+ * `crimson` = the victim's dark-red vignette is on at this tick.
+ * @returns {{t:number, frame:string|null, skip:boolean, end:boolean, crimson:boolean}[]}
  */
 export function fxUpdates(flashId, total) {
   const segs = fxSegments(flashId, total);
@@ -155,26 +202,34 @@ export function fxUpdates(flashId, total) {
     ticks.add(s.t);
     ticks.add(s.t + s.dur);
   }
+  const cr = FX_CRIMSON_AT[flashId];
+  const crOn = cr && cr[0] + cr[1] < last;
+  if (crOn) {
+    ticks.add(cr[0]);
+    ticks.add(cr[0] + cr[1]);
+  }
   const frameAt = (t) => segs.find((s) => t >= s.t && t < s.t + s.dur)?.frame ?? null;
   return [...ticks]
     .filter((t) => t >= 1 && t <= last)
     .sort((a, b) => a - b)
-    .map((t) => ({ t, frame: t >= last ? null : frameAt(t), skip: t >= SKIP_GRACE && t < last, end: t >= last }));
+    .map((t) => ({ t, frame: t >= last ? null : frameAt(t), skip: t >= SKIP_GRACE && t < last, end: t >= last, crimson: !!crOn && t >= cr[0] && t < cr[0] + cr[1] }));
 }
 
 /**
  * The title string for one viewer.
- * @param {{frame:string|null, skip:boolean, end:boolean}} u
+ * @param {{frame:string|null, skip:boolean, end:boolean, crimson?:boolean}} u
  * @param {string} intensity
- * @param {string} skipText visible SKIP label
+ * @param {string} skipText visible SKIP label ("" = this viewer may not skip: no label)
+ * @param {boolean} [victim] the victim's view (dark-red vignette at the impact)
  */
-export function fxTitle(u, intensity, skipText) {
+export function fxTitle(u, intensity, skipText, victim = false) {
   if (u.end) return FX_CLEAR;
   const f = frameFor(u.frame, intensity);
   let s = FX_MARK;
   if (f) s += `§${FX_FRAMES[f].code}`;
   if (intensity !== "off") s += FX_BARS;
-  if (u.skip) s += `${FX_SKIP}§r${skipText}`;
+  if (victim && u.crimson && intensity === "full") s += FX_CRIMSON;
+  if (u.skip && skipText) s += `${FX_SKIP}§r${skipText}`;
   return s;
 }
 
@@ -188,6 +243,15 @@ export function fxIntensity(profile) {
 export function nextIntensity(cur) {
   const i = FX_INTENSITIES.indexOf(cur);
   return FX_INTENSITIES[(i + 1) % FX_INTENSITIES.length];
+}
+
+/**
+ * V2.11 "ALLOW SKIPPING VICTORY FLASHES" (profile.settings.flashSkip).
+ * Absent = ON (V2.10 behaviour: everyone could skip) - so existing players
+ * keep what they had without any migration write.
+ */
+export function skipAllowed(profile) {
+  return profile?.settings?.flashSkip !== false;
 }
 
 /**
@@ -219,6 +283,8 @@ function visible(expr) {
   return [{ binding_name: TITLE }, { binding_type: "view", source_property_name: expr, target_property_name: "#visible" }];
 }
 
+const full = (extra) => ({ type: "image", size: ["100%", "100%"], ...extra });
+
 /** The "tpvp_flash_fx" HUD element (full-screen overlay + bottom SKIP label). */
 export function hudFxElement() {
   const controls = [];
@@ -230,21 +296,20 @@ export function hudFxElement() {
         size: ["100%", "9%"],
         anchor_from: side === "top" ? "top_middle" : "bottom_middle",
         anchor_to: side === "top" ? "top_middle" : "bottom_middle",
-        layer: 2,
+        layer: 3,
         bindings: visible(has(FX_BARS)),
       },
     });
   }
-  for (const [name, f] of Object.entries(FX_FRAMES)) {
+  controls.push({ tpvp_fx_crimson: full({ texture: `${FX_TEXTURE_DIR}/crimson`, alpha: 0.85, layer: 1, bindings: visible(has(FX_CRIMSON)) }) });
+  for (const [fid, fc] of Object.entries(FX_FLASH_CODE)) {
+    const frames = [];
+    for (const [name, f] of Object.entries(FX_FRAMES)) {
+      if (f.flashId !== fid) continue;
+      frames.push({ [`tpvp_fx_${name}`]: full({ texture: `${FX_TEXTURE_DIR}/${f.tex}`, alpha: f.alpha, layer: 1, bindings: visible(has(`${FX_MARK}§${f.code}`)) }) });
+    }
     controls.push({
-      [`tpvp_fx_${name}`]: {
-        type: "image",
-        texture: `${FX_TEXTURE_DIR}/${f.tex}`,
-        size: ["100%", "100%"],
-        alpha: f.alpha,
-        layer: 1,
-        bindings: visible(has(`${FX_MARK}§${f.code}`)),
-      },
+      [`tpvp_fx_${fid}`]: { type: "panel", size: ["100%", "100%"], layer: 2, bindings: visible(has(`${FX_MARK}§${fc}§`)), controls: frames },
     });
   }
   controls.push({

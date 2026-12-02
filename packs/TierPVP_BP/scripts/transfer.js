@@ -553,6 +553,7 @@ export function validateProfile(raw, eloCfg) {
   if (typeof st.questHud === "boolean") p.settings.questHud = st.questHud;
   if (typeof st.watchFlashes === "boolean") p.settings.watchFlashes = st.watchFlashes;
   if (st.flashFx === "full" || st.flashFx === "soft" || st.flashFx === "off") p.settings.flashFx = st.flashFx; // V2.10
+  if (typeof st.flashSkip === "boolean") p.settings.flashSkip = st.flashSkip; // V2.11 ALLOW SKIPPING VICTORY FLASHES
   if (typeof st.animal === "string" && /^[a-z0-9_]{1,32}$/.test(st.animal)) p.settings.animal = st.animal;
   if (isCount(raw.combatLogs)) p.combatLogs = raw.combatLogs;
   if (Array.isArray(raw.clTimes)) p.clTimes = raw.clTimes.filter((t) => typeof t === "number" && Number.isFinite(t)).slice(-20);
@@ -709,7 +710,7 @@ export function cleanV27Fields(raw, name = "?", notes = [], ctx = {}) {
     if (raw.vows && typeof raw.vows === "object" && !Array.isArray(raw.vows)) {
       const tmp = { vows: JSON.parse(JSON.stringify(raw.vows)) };
       const v = vowsOf(tmp);
-      if (v.active || v.kept.length || v.cd) out.vows = v;
+      if (v.active || v.kept.length || v.cd || v.pact) out.vows = v; // V2.11: + the HEAVY SACRIFICE pact
     } else notes.push(`${name}: damaged vow record dropped`);
   }
   if (raw.fx !== undefined) {
@@ -791,6 +792,10 @@ export function mergeV24(incoming, existing, policy = "skip") {
     const ev = vowsOf({ vows: e.vows });
     const pv = vowsOf({ vows: p.vows });
     p.vows = { active: pv.active || ev.active, prog: pv.active ? pv.prog : ev.prog, kept: union(ev.kept, pv.kept), cd: Math.max(ev.cd, pv.cd) };
+    // V2.11: the destination's own pact choice wins; otherwise the imported one.
+    const pact = pv.pact !== undefined ? pv.pact : ev.pact;
+    if (pact) p.vows.pact = pact;
+    else if (pv.pact !== undefined) p.vows.pact = "";
   }
   if (e.fx || p.fx) {
     const ef = e.fx ?? {};
@@ -798,7 +803,7 @@ export function mergeV24(incoming, existing, policy = "skip") {
     p.fx = { trail: ef.trail || pf.trail || "", trails: union(ef.trails, pf.trails), celebration: ef.celebration || pf.celebration || "", celebrations: union(ef.celebrations, pf.celebrations) };
   }
   if (e.settings && p.settings) {
-    for (const k of ["questHud", "watchFlashes"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
+    for (const k of ["questHud", "watchFlashes", "flashSkip"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
     if (e.settings.flashFx === "full" || e.settings.flashFx === "soft" || e.settings.flashFx === "off") p.settings.flashFx = e.settings.flashFx;
   }
   if (typeof e.dataVersion === "number") p.dataVersion = Math.max(e.dataVersion, p.dataVersion ?? 0);

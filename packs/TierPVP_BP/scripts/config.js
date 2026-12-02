@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.10.0";
+export const ADDON_VERSION = "2.11.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -60,6 +60,12 @@ export const CONFIG = {
     ffaFactors: [1, 0.75, 0.5, 0.25, 0],
     duelWindowTicks: 20 * 60 * 30, // 30 minutes
     duelFactors: [1, 1, 1, 0.75, 0.5, 0.25],
+    // V2.11 FFA repeat kills: per killer-victim pair, rolling window. Kills
+    // 1-2 of the same player inside 60 s are rated in full, the 3rd+ give 0.
+    // (Replaces the 10-minute diminishing ffaFactors above for FFA kills;
+    // duels keep their anti win-trading factors.)
+    pairWindowMs: 60 * 1000,
+    pairFullKills: 2,
   },
 
   // ---------------------------------------------------------------------------
@@ -691,7 +697,7 @@ export const CONFIG = {
     enabled: true,
     autoBuild: true,
     center: { x: -1500, y: 140, z: 0 },
-    trackVersion: 1,
+    trackVersion: 2, // V2.11: wider turns (rebuilds every island once)
     laps: 2,
     gridSlots: 8,
   },

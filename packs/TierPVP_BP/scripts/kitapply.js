@@ -1,6 +1,7 @@
 // =============================================================================
 //  Giving kits and lobby items.
 // =============================================================================
+import { pactKitItems } from "./vowlogic.js";
 import { ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
 import { cmd } from "./util.js";
 import { session } from "./state.js";
@@ -164,7 +165,8 @@ export function applyKit(player, kitId, opts = {}) {
   } catch {}
   const variant = variantOf(profile, kit);
   s.maceVariant = variant;
-  const items = variantItems(kit, variant);
+  // V2.11 HEAVY SACRIFICE (Spear kit only): Netherite Spear -> Diamond Spear, Sharpness -1.
+  const items = pactKitItems(variantItems(kit, variant), profile, kit.id);
   const eggSlot = 1;
   // V2.8: the offhand is a layout slot (36): the kit's offhand item may have
   // been moved into the inventory, an offhand-capable item into the offhand.

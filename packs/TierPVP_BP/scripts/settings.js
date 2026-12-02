@@ -2,6 +2,7 @@
 //  Runtime server settings changed from the admin panel (persisted in a world
 //  dynamic property, so they survive restarts). Defaults come from config.js.
 // =============================================================================
+import { readJsonProp } from "./safestore.js";
 import { world } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 
@@ -42,15 +43,13 @@ let cache;
 export function settings() {
   if (cache) return cache;
   const c = defaults();
-  let raw;
-  try {
-    raw = world.getDynamicProperty(KEY);
-  } catch {
-    return c; // V2.9.2: unreadable right now -> defaults for this call only (not cached, read again, never saved over)
-  }
-  try {
-    if (typeof raw === "string") Object.assign(c, JSON.parse(raw));
-  } catch {}
+  // V2.9.2: unreadable right now -> defaults for this call only (not cached, read again, never saved over).
+  // V2.11: a DAMAGED stored value is first
+  // copied to tpvp:bak:damaged:<key>; if that copy fails it is never cached,
+  // so no admin change can write the defaults over it.
+  const r = readJsonProp(KEY);
+  if (!r.ok) return c;
+  if (r.obj) Object.assign(c, r.obj);
   cache = c;
   return cache;
 }

@@ -60,6 +60,7 @@ await import("../packs/TierPVP_BP/scripts/protection.js");
 const { session } = await import("../packs/TierPVP_BP/scripts/state.js");
 const { profileOf } = await import("../packs/TierPVP_BP/scripts/data.js");
 const AM = await import("../packs/TierPVP_BP/scripts/annexmap.js");
+const KR = await import("../packs/TierPVP_BP/scripts/kitrules.js");
 
 const fast = loops.find((l) => l.n === 1 && String(l.f).includes("matchTick"));
 const slow = loops.find((l) => l.n === 20 && String(l.f).includes("planMatch"));
@@ -629,4 +630,68 @@ test("2.9.1: training - the empty-bucket guard works, repeats each count once, n
   assert.equal(profileOf(t).clutch.rating ?? CC.startRating, CC.startRating, "never rated");
   C.leaveClutch(t, "spawn");
   players = [];
+});
+
+// =============================================================================
+//  V2.11 ROOT CAUSE ("Water Clutch is still broken in the real game"): every
+//  lane's landing pad has a SEA LANTERN aim mark in its middle - exactly where
+//  a player who starts in the lane centre and looks straight down clicks. The
+//  bucket helper's "waterloggable" regex /lantern/ matched "sea_lantern", so
+//  the clicked pad block itself (y = pad, below the lane) became a candidate
+//  cell, clutchBucketVerdict demanded EVERY candidate be inside the lane above
+//  the pad -> "Only inside your own lane." -> the bucket use was CANCELLED ->
+//  dry landing -> SPLAT (-20). Aiming at the concrete around the lantern
+//  worked, which is why it looked random. The V2.4-V2.10 tests clicked an
+//  empty (air) pad, never the real blocks.
+// =============================================================================
+function buildRealPad(lane) {
+  for (let x = lane.min.x; x <= lane.max.x; x++) for (let z = lane.min.z; z <= lane.max.z; z++) blocks.set(`${L.x + x},${L.y},${L.z + z}`, "minecraft:light_blue_concrete");
+  blocks.set(`${L.x + lane.mx},${L.y},${L.z + lane.mz}`, "minecraft:sea_lantern");
+}
+
+test("V2.11 root cause: clicking the real sea-lantern aim mark (straight down from the start) is ALLOWED and lands in water: CLUTCH +5", () => {
+  const [p] = startMatch(["lantern1"]);
+  const lane = laneOf(p);
+  buildRealPad(lane);
+  assert.equal(blockAt({ x: L.x + lane.mx, y: L.y, z: L.z + lane.mz }), "minecraft:sea_lantern");
+  const ev = useBucketOnPad(p, lane, false);
+  assert.equal(ev.cancel, false, "the bucket use on the sea lantern is no longer cancelled");
+  assert.ok(!p.msgs.some((m) => /own lane/.test(m)), "no false 'Only inside your own lane'");
+  tick(1);
+  assert.equal(blockAt(padCell(lane)), "minecraft:water");
+  landOnPad(p, lane);
+  decide();
+  assert.equal(rating(p), CC.startRating + CC.successDelta, "+5 exactly once");
+  finish();
+  for (const t of AM.ALL_TOWERS) for (const l of AM.towerLanes(t)) blocks.delete(`${L.x + l.mx},${L.y},${L.z + l.mz}`);
+});
+
+test("V2.11: the engine rejects a sea-lantern click -> the script still places the water in the lane (never in the pad)", () => {
+  const [p] = startMatch(["lantern2"]);
+  const lane = laneOf(p);
+  buildRealPad(lane);
+  useBucketOnPad(p, lane, true);
+  tick(1);
+  assert.equal(blockAt(padCell(lane)), "minecraft:water", "placed above the pad");
+  assert.equal(blockAt({ x: L.x + lane.mx, y: L.y, z: L.z + lane.mz }), "minecraft:sea_lantern", "the pad block is never replaced");
+  landOnPad(p, lane);
+  decide();
+  assert.equal(rating(p), CC.startRating + CC.successDelta);
+  finish();
+});
+
+test("V2.11: every pad block of every lane (concrete + lantern, every face a falling player can click) is accepted; other lanes still refused", () => {
+  const [p] = startMatch(["lantern3"]);
+  const lane = laneOf(p);
+  buildRealPad(lane);
+  const { bucketCandidates } = KR;
+  for (let x = lane.min.x; x <= lane.max.x; x++)
+    for (let z = lane.min.z; z <= lane.max.z; z++) {
+      const loc = { x: L.x + x, y: L.y, z: L.z + z };
+      const cells = bucketCandidates({ typeId: blockAt(loc), x: loc.x, y: loc.y, z: loc.z, location: loc }, "Up", "minecraft:water_bucket");
+      assert.equal(C.clutchBucketVerdict(p, cells), undefined, `${blockAt(loc)} at ${x},${z}`);
+    }
+  const other = AM.towerLanes(AM.ALL_TOWERS.find((t) => t.id === lane.tower)).find((l) => l.id !== lane.id);
+  assert.match(C.clutchBucketVerdict(p, [{ x: L.x + other.mx, y: L.y + 1, z: L.z + other.mz }]), /own lane/);
+  finish();
 });

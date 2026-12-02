@@ -817,7 +817,15 @@ export function clutchBucketVerdict(player, cells) {
   if (d.phase !== "falling") return "§cNot now.";
   const c = LC();
   const inside = (v) => v.x >= c.x + d.lane.min.x && v.x <= c.x + d.lane.max.x && v.z >= c.z + d.lane.min.z && v.z <= c.z + d.lane.max.z && v.y >= c.y + 1 && v.y < c.y + d.height;
-  if (!cells.every(inside)) return "§cOnly inside your own lane.";
+  // V2.11 ROOT CAUSE FIX: up to V2.10 EVERY candidate cell had to be inside -
+  // a clicked pad block judged "waterloggable" (the sea-lantern aim mark) is
+  // a candidate at pad level, so the most natural clutch (look straight down,
+  // click) was refused. Now one candidate inside the lane is enough; a cell
+  // in ANOTHER lane is still refused. The pad / walls themselves can't hold
+  // water (full blocks) and confirmClutchWater() only ever fills air inside.
+  if (!cells.some(inside)) return "§cOnly inside your own lane.";
+  const otherLane = (v) => !inside(v) && v.y >= c.y + 1 && ALL_TOWERS.some((t) => towerLanes(t).some((l) => l.id !== d.lane.id && v.x >= c.x + l.min.x && v.x <= c.x + l.max.x && v.z >= c.z + l.min.z && v.z <= c.z + l.max.z));
+  if (cells.some(otherLane)) return "§cOnly inside your own lane.";
   d.usedBucket = true;
   return undefined;
 }

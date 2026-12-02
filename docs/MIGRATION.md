@@ -1,3 +1,27 @@
+# Upgrading to V2.11.0
+
+**Short version:** install `TierPVP-v2.11.0.mcaddon` (both packs) over V2.10.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays 28, and no profile is rewritten on load.
+
+## What happens on the first start
+1. **Ice Boat:** `iceboat.trackVersion` 1 → 2. The EASY, MEDIUM and HARD islands are rebuilt once, in the background, with the wider turns. Route, gates, start / finish and the record properties (`tpvp:iceboatpb`, `tpvp:iceboatpb_easy`, `tpvp:iceboatpb_hard`) are unchanged, so every time is kept.
+2. **Binding Vows:** a bound vow whose saved progress already reaches its new (lower) goal is kept the next time the player joins or opens the vow menu. Kept vows are never removed; unknown ids are kept aside as `legacy_*`.
+3. **Spear kit:** the next Spear kit anyone receives has the Netherite Spear. Saved layouts are slot-based and keep working.
+4. Nothing else changes on disk.
+
+## New profile fields (only written when used)
+- `vows.pact`: `"heavy_sacrifice"` or `""` (absent = no pact).
+- `rk`: the FFA repeat-kill window, `[[victimId, ms], …]`. It holds at most the last 60 s of kills and is pruned on every kill.
+- `settings.flashSkip`: `false` only when a player turns ALLOW SKIPPING VICTORY FLASHES off. Absent = allowed (the V2.10 behaviour).
+
+All three are carried by `/export` / `/import`.
+
+## Settings (`config.js`)
+- `antiFarm.pairWindowMs` = 60000 and `antiFarm.pairFullKills` = 2 (FFA repeat kills).
+- `iceboat.trackVersion` = 2. Per-track corner widening is in `iceboatlogic.js` `CORNER_WIDEN`.
+
+## Rolling back
+Install V2.10.0 again. V2.10 ignores `vows.pact`, `rk` and `settings.flashSkip`. Its Ice Boat `trackVersion` 1 rebuilds the narrower tracks, and the records stay.
+
 # Upgrading to V2.10.0
 
 **Short version:** install `TierPVP-v2.10.0.mcaddon` (both packs) over V2.9.2 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays at 28. The only new profile field is the optional `settings.flashFx` ("soft" / "off"; absent = full), which export and import carry over. There is one new world property, `tpvp:flashhud`: a short list of players whose HUD a running flash hid. It is empty when no flash is playing. From V2.9.1 or older, the steps below still run once. Rolling back to V2.9.2 is safe: V2.9.2 ignores `settings.flashFx` and `tpvp:flashhud`.

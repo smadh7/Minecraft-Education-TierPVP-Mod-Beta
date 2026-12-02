@@ -1667,6 +1667,20 @@ function drawBlackHole(center, age, total) {
   v.rings.forEach((q, i) => cparticle("minecraft:colored_flame_particle", q, i < 10 ? C_PURPLE : [0.35, 0.05, 0.55]));
   for (const q of v.swirl) particle("minecraft:portal_reverse_particle", q);
   if (age % 6 === 0) particle("minecraft:dragon_breath_trail", center);
+  // V2.11: layered "3D" look - a camera-facing dark core with a photon ring
+  // plus a flat, rotating accretion disc (resource-pack particles, 2 per
+  // 4 ticks, each lives 5 ticks). Still layered 2D billboards, not a mesh.
+  if (age % 4 === 0 && v.scale > 0) bhLayers(center, v.scale, age);
+}
+
+function bhLayers(center, scale, age) {
+  try {
+    const m = new MolangVariableMap();
+    m.setFloat("variable.size", 1.3 * scale);
+    m.setFloat("variable.spin", age * 6);
+    dim().spawnParticle("tpvp:bh_disc", center, m);
+    dim().spawnParticle("tpvp:bh_core", center, m);
+  } catch {}
 }
 
 /**

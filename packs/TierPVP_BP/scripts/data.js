@@ -27,9 +27,10 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} streak
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
- * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean, flashFx?:string}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on); flashFx: V2.10 flash screen effects "full"|"soft"|"off" (absent = full)
+ * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean, flashFx?:string, flashSkip?:boolean}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on); flashFx: V2.10 flash screen effects "full"|"soft"|"off" (absent = full); flashSkip: V2.11 ALLOW SKIPPING VICTORY FLASHES (absent = on)
  * @property {number} [combatLogs]
  * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
+ * @property {[string, number][]} [rk]  V2.11 recent FFA kills [victimId, ms] (per-pair 60 s repeat window; pruned on every kill)
  * @property {{w:number,l:number,boss:number,best:Record<string,number>}} [practice]
  * @property {number} [bestRank]    highest tier index already celebrated
  * @property {number} [schema]      storage schema (V2.1 = 2; V1/V2 had none)
@@ -51,7 +52,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {boolean} [seenV28]    saw the V2.8 welcome note (tier ladder relabel)
  * @property {boolean} [seenV291]   saw the V2.9.1 welcome note
  * @property {Record<string, any>} [feats] V2.7 killstreak / feat records (streaklogic.js)
- * @property {{active:string, prog:number, kept:string[], cd:number}} [vows] V2.8 Binding Vows (vowlogic.js)
+ * @property {{active:string, prog:number, kept:string[], cd:number, pact?:string, legacy_pact?:any}} [vows] V2.8 Binding Vows (vowlogic.js); V2.11 pact slot
  * @property {Record<string, any>} [fx]    V2.7 trails + celebrations (cosmetics.js)
  * @property {number} [resetAt]   V2.7.1: time of the last admin reset (backup recovery never undoes it)
  * @property {{from:string, at:number}} [recovered] V2.7.1: restored from this backup (profile was empty)

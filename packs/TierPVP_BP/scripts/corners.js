@@ -4,6 +4,7 @@
 //  tracks who watched them, handles the statues being tapped / hit.
 //  Nothing here touches blocks: the built lobby is never cleared or rebuilt.
 // =============================================================================
+import { readJsonProp } from "./safestore.js";
 import { world, system } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { dim, isValid, msg, sound, now, title } from "./util.js";
@@ -155,12 +156,16 @@ function useCorner(player, ent) {
     if (action === "duo_a" || action === "duo_b") {
       if (now() - (s.duoTick ?? -1e9) < C().duoCooldownSeconds * 20) return;
       s.duoTick = now();
-      const v = readVotes();
-      if (action === "duo_a") v.a++;
-      else v.b++;
-      try {
-        world.setDynamicProperty(VOTES_KEY, JSON.stringify(v));
-      } catch {}
+      // V2.11: never count over a tally that could not be read / backed up.
+      const r = readJsonProp(VOTES_KEY);
+      if (r.ok) {
+        const v = { a: Number.isInteger(r.obj?.a) ? r.obj.a : 0, b: Number.isInteger(r.obj?.b) ? r.obj.b : 0 };
+        if (action === "duo_a") v.a++;
+        else v.b++;
+        try {
+          world.setDynamicProperty(VOTES_KEY, JSON.stringify(v));
+        } catch {}
+      }
       giveTempCompanions(player, ["leader_a", "leader_b"], C().duoSeconds * 20);
       msg(player, `§7The duo follows you for §f${Math.round(C().duoSeconds / 60)} min §8(lobby only). §7Vote counted for ${action === "duo_a" ? "§6Team Trump" : "§9Team Netanyahu"}§7.`);
       sound(player, "random.orb", 1);

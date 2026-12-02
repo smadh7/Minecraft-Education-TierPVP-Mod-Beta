@@ -18,6 +18,7 @@ A Java-style **PvP tier server** (in the style of MCTiers) packaged as an add-on
 - **V2.4.1:** an ADMIN title for admins only, FORMER GOD, no automatic title suffixes, a reliable select-and-confirm kit editor, separate layouts per variant, **Spear variants**, Victory Flashes with killer movement and victim reactions plus a bottom-screen prompt, a staged Cosmic rise, a new black hole look, a **Cosmetics** page and the **TOJI WORM** companion.
 - **V2.5:** the **Annex**, a new park behind two gates in the lobby's south wall: **WATER CLUTCH** (one water bucket, one drop, its own rating: **+5** clean landing / **−20** miss), a never-rated **training tower** with 5 heights, **3 parkour routes** (Easy / Medium / Hard) with records, spectator **stands** and an elevated **Sky Deck**, a **cosmetic showcase**, a Hall of Fame and three secrets.
 - **V2.6 (polish):** Victory Flashes with real **limb animations** (strikes land on the victim's reaction, a finale per flash) and a cleaner camera hand-back; the **Animal kit** fully fixed (adoption, the cap, targeting, cleanup, own witch, refill eggs); **crystal and anchor kills** now credit the player who set them off; a full [kit audit](docs/KIT_AUDIT_V2.6.md).
+- **V2.11.0 ("Victory Flash: every flash its own art, real Water Clutch fix"):** each of the 9 Victory Flashes gets its own palette, background, silhouette choreography, impact frames and finish (TRAIN CHOKE shows the **real in-game train**, COLLAPSE throws block rubble, the COSMIC black hole has layered depth). A short non-gore dark-red impact marks the victim's spot (FULL only). **Flash Elo:** watch a flash for 1 s and keep the full gain; skip it on an eligible kill and lose 1 or 2 of that kill's gain. **ALLOW SKIPPING VICTORY FLASHES** is a per-player setting. **Repeat kills:** the 3rd+ kill of the same player within 60 s gives 0 Elo. **Water Clutch:** the real cause is found and fixed (the sea-lantern aim mark refused the bucket). **Binding Vows** are easier with a detail page before you accept, plus the new **HEAVY SACRIFICE** pact for the Spear kit; the Spear kit's main spear is now **Netherite**. **Express Line:** 10 duel wins + a kill with the Mace or Axe kit. **Ice Boat:** every turn is wider. No data migration.
 - **V2.10.0 ("Victory Flash: cinematic overhaul + SKIP"):** Victory Flashes get full-screen anime-style frames (wipe, impact frames, a neon-strip sweep, a silhouette, geometric shards, a VICTORY finish, letterbox bars) from the resource pack, the HUD hides while one plays, and a **Screen effects** setting (FULL / SOFT / OFF) is added. **SKIP** with JUMP / SNEAK or `/tpvp:skip` skips only your own view; cutscenes can never be skipped. No data migration. What Education supports and the in-game test list are in [docs/VICTORY_FLASH_RESEARCH.md](docs/VICTORY_FLASH_RESEARCH.md).
 - **V2.9.2 ("Show preparation: save-data safety"):** no new features and no data migration. DEV / BUILD roles, Ice Boat best times, OG NETHERITE totals, the admin log, build zones and server settings are never written over a value that could not be read (damaged values are backed up first). Ice Boat times follow a player whose id changed. An unreadable profile is read again during the session. Everyone's progress is written once more when the world closes. See [docs/CHANGELOG.md](docs/CHANGELOG.md).
 - **V2.9.1 ("Emergency patches, map expansions & gameplay overhaul"):**
@@ -56,9 +57,9 @@ Ready-made files are in the [`releases/`](releases/) folder of this repo. When t
 
 | File | What it is |
 |---|---|
-| [`TierPVP-v2.10.0.mcaddon`](releases/v2.10.0/TierPVP-v2.10.0.mcaddon) | **Use this.** Both packs in one file |
-| [`TierPVP_BP-v2.10.0.mcpack`](releases/v2.10.0/TierPVP_BP-v2.10.0.mcpack) | Behavior pack only |
-| [`TierPVP_RP-v2.10.0.mcpack`](releases/v2.10.0/TierPVP_RP-v2.10.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right, holds the flash animations since V2.6 and the flash screen-effect frames since V2.10) |
+| [`TierPVP-v2.11.0.mcaddon`](releases/v2.11.0/TierPVP-v2.11.0.mcaddon) | **Use this.** Both packs in one file |
+| [`TierPVP_BP-v2.11.0.mcpack`](releases/v2.11.0/TierPVP_BP-v2.11.0.mcpack) | Behavior pack only |
+| [`TierPVP_RP-v2.11.0.mcpack`](releases/v2.11.0/TierPVP_RP-v2.11.0.mcpack) | Resource pack only (needed by the BP; it moves the stats bar to the top and the quest tracker to the top right, holds the flash animations since V2.6 and the flash screen-effect frames since V2.10) |
 | [`releases/v2.9.2/`](releases/v2.9.2/), [`releases/v2.9.1/`](releases/v2.9.1/), [`releases/v2.9.0/`](releases/v2.9.0/), [`releases/v2.8.0/`](releases/v2.8.0/), [`releases/v2.7.1/`](releases/v2.7.1/), [`releases/v2.7.0/`](releases/v2.7.0/), [`releases/v2.6.0/`](releases/v2.6.0/), [`releases/v2.5.0/`](releases/v2.5.0/), [`releases/v2.4.1/`](releases/v2.4.1/), [`releases/v2.4.0/`](releases/v2.4.0/), [`releases/v2.3.0/`](releases/v2.3.0/), [`releases/v2.2.1/`](releases/v2.2.1/), [`releases/v2.2.0/`](releases/v2.2.0/), [`releases/v2.1.0/`](releases/v2.1.0/), [`releases/v2.0.0/`](releases/v2.0.0/), [`releases/v1.0.0/`](releases/v1.0.0/) | Previous versions, kept as backups |
 
 **Updating from any version (V2.7.1 save-data hotfix)?** Install the v2.7.1 `.mcaddon` and open the same world, then type `/datacheck` as the admin. A `pre_v2_7_1` backup (exact copy of every profile + playtime) is written before anything else; a profile is never replaced by an empty one, and empty profiles get their progress back from the automatic backups. See [docs/MIGRATION.md](docs/MIGRATION.md) → V2.7.1. **Updating from v2.6.0?** Install the v2.7.1 `.mcaddon` and open the same world. A `pre_v2_7` backup is written first; V2.7 only stamps the data version and writes the new killstreak records / trails the first time they are needed, so every stat, Elo and Water Clutch rating is untouched. **Updating from v2.5.0?** Install the v2.7.1 `.mcaddon` (both packs: the resource pack has the new flash animations) and open the same world. A `pre_v2_6` backup is written first; V2.6 adds **no** profile fields, it only stamps the data version, so every stat, Elo and Water Clutch rating is untouched. **Updating from v2.4.x?** Install the `.mcaddon` and open the same world. A `pre_v2_5` backup is written first; V2.5 only *adds* annex secrets (and Water Clutch / parkour data the first time someone plays). Elo and every other stat are untouched. The annex is built next to the lobby on the first start (about a minute). **Updating from v2.3.0 or v2.2.x?** Install the `.mcaddon` and open the same world. A `pre_v2_4` backup is written first, then the new V2.4 fields (quests, titles, flashes, layouts, Mace variant) are only *added*; nothing is reset. **Updating from V2.1 (or V2)?** Install the `.mcaddon` and open the same world. All player data is kept, and a backup (`pre_v2_2`) is written first. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/CHANGELOG.md](docs/CHANGELOG.md).
@@ -150,7 +151,7 @@ Rating uses the standard Elo expected-score formula (`E = 1 / (1 + 10^((Rb − R
 | Duel win | **×1.2** |
 | Death / loss | **80%** of what the winner gains, so deaths hurt but the ladder stays climbable |
 | Per-fight change | at least 1, at most 60 |
-| Anti-farm (FFA) | Repeat kills on the same player within 10 min give 100% → 75% → 50% → 25% → 0% |
+| Anti-farm (FFA) | **V2.11:** per killer–victim pair, in a rolling 60 s window: the 1st and 2nd kill give full Elo, the 3rd and later give 0 (the kill still counts as a kill). Other pairs, high Elo and small servers are never limited. Duels keep their 30 min rule |
 | Anti-farm (Duels) | The 4th+ rematch of the same pair within 30 min is reduced |
 
 Beating someone above you is worth a lot. Beating someone far below you is worth little.
@@ -224,7 +225,7 @@ Kits were redesigned in V2.1. Each kit has its own role and loadout, and every k
 | Archer | FFA, Duel | Marksman | Power III Infinity bow, quick-charge crossbow, leaping |
 | Soup | FFA, Duel | Soup Refiller | Stews heal 3.5 hearts instantly |
 | Diamond SMP | FFA, Duel | Diamond Survivor | SMP with enchanted diamond, 3 stacks of wind charges |
-| Spear | FFA, Duel | Lancer | Lunge spears, sword, shield, 3 stacks of wind charges |
+| Spear | FFA, Duel | Lancer | Netherite lunge spear (V2.11; Diamond under HEAVY SACRIFICE) + a spare diamond spear, sword, shield, 3 stacks of wind charges |
 | Classic | FFA, Duel | Old-School | Iron gear, rod, bow, flint and steel |
 | Assassin **(V2.7)** | FFA, Duel | Shadow Striker | Chainmail P2, Sharpness IV sword, invisibility. Perk **Backstab**: +1 heart from behind |
 | Paladin **(V2.7)** | FFA, Duel | Holy Guardian | Diamond P2, shield, healing splashes, Resistance + Slowness. Perk **Valor**: Absorption after a kill |
@@ -384,12 +385,29 @@ The questlines are original content inspired by the brief: no copied scenes, dia
 - **Fairness:** both of you are untouchable and can't attack meanwhile. One flash runs per arena at a time.
 - **Safety:** camera, movement and items always come back, even after death, a disconnect or a restart.
 - **Settings:** preview any flash from the lobby. Turn off "watch Victory Flashes" to be replaced by a mannequin in other people's flashes.
+- **Own art per flash (V2.11):** every flash has its own palette, background, silhouette actions that follow its real choreography, impact frames and finish. TRAIN CHOKE stops its overlay when the train arrives so you watch the **real in-game train**. COLLAPSE throws block rubble particles; the COSMIC black hole uses layered particles (a dark core and a rotating accretion disc - layered 2D, not a true 3D model). FULL also shows a brief dark-red impact (non-gore, gone in about a second) where the victim stood.
+- **Flash Elo (V2.11):** on an eligible (rated, non-farmed) kill, watching the flash for at least 1 s keeps the full Elo gain (skipping afterwards is fine). If no flash is watched, 1 or 2 points (a fair 50/50) are taken off **that kill's gain** - never an extra loss, never below 0, the victim is never affected.
+- **ALLOW SKIPPING VICTORY FLASHES (V2.11):** a per-player setting in the Flash menu (on by default). On: SKIP works after about 1 s and only for your own view. Off: you always watch the whole flash (JUMP, SNEAK and `/tpvp:skip` do nothing). Cutscenes can never be skipped either way.
 - **Screen effects (V2.10):** full-screen anime-style frames from the resource pack: a wipe, impact frames, neon strips, a silhouette, shards, a VICTORY finish and letterbox bars. The HUD hides while a flash plays. The Flash menu's **Screen effects** setting chooses FULL, SOFT (no impact frames) or OFF (camera only). Nothing strobes.
 - **SKIP (V2.10):** press **JUMP or SNEAK** (Space / Shift, controller, touch buttons) after the first half-second, or type `/tpvp:skip`. It skips only **your** view: the other player keeps watching, and the kill, rewards and Elo are unchanged. Cutscenes (the rank-up scene, Cosmic) can't be skipped.
 
 **Cosmetics page (V2.4.1):** the book has Quests, **Cosmetics** (Titles, Victory Flashes, Companions), Kit Variants, Kit Layouts and Help & Settings, with Back on every page. Locked items show their requirement.
 
 **TOJI WORM (V2.4.1):** an original cosmetic worm companion, the reward for finishing THE ONE WHO LEFT IT ALL BEHIND. Equip it in Cosmetics → Companions. It follows you in the lobby and AFK garden only, never in fights or during flashes, and can't be hit.
+
+## Binding Vows (V2.8, easier in V2.11)
+
+Talk to the **KING OF VOWS** (lobby NW shrine). Pick a vow to **read its page first**: exact effect, benefits, drawbacks, requirements, reward, whether it is permanent or conditional, and restrictions. Nothing is bound until you press **Accept**; Back or closing the page binds nothing. One vow at a time; a kept vow is yours forever.
+
+| Vow | Goal (V2.11) | Breaks / resets |
+|---|---|---|
+| Last Breath | 2 legit kills at 40% health or less (was 3 at 30%) | dying resets the count to 0 (no longer breaks the vow) |
+| Single Blade | 5 legit sword kills (was 8) | a legit kill with another weapon breaks it |
+| Restraint | 2 duels won by finishing the fight (was 3) | losing a finished duel breaks it |
+
+Rewards: the first kept vow gives the title **Vow Keeper**; all three give **BOUND BY VOWS** and the **VOW SPIRIT** companion. Progress made before V2.11 is kept, and a bound vow that already reaches its new goal is kept the next time you join or open the menu. Vows never change Elo.
+
+**HEAVY SACRIFICE (pact, V2.11, Spear kit only).** A permanent trade-off in its own slot (it never blocks a vow): your Netherite Spear becomes a **Diamond Spear with Sharpness one level lower** (III → II, Lunge and Unbreaking unchanged) and your **hunger drains 2.5× slower** while you fight with the Spear kit. It applies to every Spear variant and your own layout, stays after death, refills and restarts, never stacks, and you can renounce it at any time in the same menu (the Netherite Spear comes back on your next kit). Note: the Spear kit also has permanent Saturation, so in a normal fight your food bar already stays full; the slower drain matters wherever that Saturation is not active.
 
 ## Mace / Spear variants and kit layouts (V2.4, V2.4.1)
 

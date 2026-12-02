@@ -1,5 +1,176 @@
 # Changelog
 
+## v2.11.0 "Victory Flash: every flash its own art, real Water Clutch fix"
+
+Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used.
+
+### 1. Victory Flash overhaul (main focus)
+**Audit first.** All 9 flashes were audited before any change: IDs, script sequence, entities, camera, sounds, hit ticks, environment and cleanup. V2.10 used one shared set of neon frames (yellow / pink strips, one silhouette, one impact) for all of them. **V2.11 replaces that with an art set per flash**, made by `tools/gen-flash-fx.py`: 68 frames plus their SOFT variants, with contact sheet `docs/flash-fx-preview.png`.
+
+| Flash | Palette | What the frames act out (synced to the script's hit ticks) |
+|---|---|---|
+| SPARK (54 t) | navy / gold / amber | charge crackle -> ready -> hit -> speed lines -> launch -> burst -> finish |
+| BLITZ (70 t) | crimson / violet / ink | three afterimage dashes -> slash storm -> hit -> launch -> finish |
+| CLASH (72 t) | teal / moss / abyss | aura -> stance -> eye glint -> sever line -> split -> hit -> finish |
+| DOMAIN (80 t) | void / magenta / violet | dome builds in 3 stages -> shatter -> shards -> hit -> finish |
+| RATIO (72 t) | hazard yellow / ink / paper | 7:3 measuring lines -> weak-point mark -> crit -> split -> finish |
+| COLLAPSE (68 t) | dust / rock / ember | rise -> dive -> hit -> cracks spread -> victim buried under falling slabs -> finish |
+| FOUR BLACK FLASH (88 t) | red / black | four separate black-flash hits, each with its own spark frame -> finish |
+| TRAIN CHOKE (90 t) | steel / sodium orange / night | grab -> lift -> hold -> glare (anticipation), **real train**, slam -> finish |
+| BUTTON (84 t) | pink / candy / mint | reveal -> press -> panic -> confetti -> party -> finish |
+
+- **TRAIN CHOKE:** a stylised choke silhouette with a moving background, sodium-light glow and a heavy anticipation build (ticks 6–21). From tick 22 to 62 **no overlay is drawn**, so the **real in-game train** (unchanged entity, movement, look and timing) fills the screen. The overlay returns only for the slam (64) and the finish (74). It is enforced by `TRAIN_WINDOW` and tested.
+- **COLLAPSE:** cracks spread across the screen and the silhouette is buried by falling slabs. In the world, at most **10 `tpvp:rubble` particle emitters** per flash throw block-textured debris. They are particles, not entities, so the map is never changed.
+- **COSMIC black hole** (event cutscene, still unskippable): a dark core particle (`tpvp:bh_core`) plus a rotating accretion disc (`tpvp:bh_disc`), layered in front of and behind the core, with purple and blue energy. 2 layers every 4 ticks. **This is layered 2D (billboard particles), not a true 3D model**; it reads as depth from most angles.
+- **Impact frames:** a different manga-style impact for each flash (crackle burst, slash X, sever line, glass shatter, ratio crit, crack web, black-flash spark, slam, confetti pop).
+- **Silhouettes:** scripted frames (one pre-rendered pose per beat, using a pose table: crouch, dash, slash, grab, lifted, choked, launch, fall, win…). Sprite sheets or flipbooks would need a JSON-UI animation the script can't time; the title-channel frame switch keeps every pose on the exact hit tick. The HTML prototype remains a design tool only.
+- **Dark-red impact at the victim's spot:** a short crimson splat on the ground plus a chest-height burst (`tpvp:crimson_splat`, `tpvp:crimson_burst`), plus a victim-only crimson vignette. It is non-gore, lasts about a second and is particles only: no blocks, no entities, nothing for arena resets to clean, and only the flash's own viewers see it. FULL only.
+- **Photosensitivity:**
+  - at most 3 flash onsets per second, at least 5 ticks apart;
+  - flash frames last 2–4 ticks, with bright pixels ≤ 25 %;
+  - full-screen frames that are bright (luminance ≥ 0.35) or red (≥ 3 % saturated red) count as flashes.
+
+  All of this is measured from the real PNGs (`tests/fixtures/flash-fx-stats.json`) for every storyboard.
+- **FULL / SOFT / OFF** are kept for every flash:
+  - SOFT drops every hit and wipe frame and uses toned-down scene / finish variants (no aggressive impacts, no high contrast);
+  - OFF is camera only.
+
+  The preference, export / import and the HUD restore journal are unchanged.
+
+### 2. Flash Elo
+- On an eligible kill (rated, not farmed, gain > 0), the **full gain is applied at once**, as before. A flash that starts and is **watched for at least 1 s (20 ticks)** keeps it; skipping later is fine.
+- If no flash is watched on that kill, **1 or 2 points** (a genuine 50/50) are taken off **that kill's gain**:
+  - the deduction is capped at the gain, so it is never an extra loss;
+  - it also comes off the kit rating and the peak only as far as that kill raised them;
+  - the victim is never touched.
+
+  The cases that deduct are: no flash equipped, the flash window expired, the killer left or died, or the killer ended it within 1 s.
+- **Never** for farmed, unrated or 0-gain kills. A server-side block (a cutscene, an event) or the victim leaving keeps the full gain. Several kills in one window are settled together, and each is settled exactly once (`settleDues`).
+- **Restart gap (known limitation):** the pending dues are in memory. A server stop inside the few seconds between the kill and the settlement keeps the full gain (it is never a double deduction). Persisting them would mean a world-property write on every kill, which the performance rules exclude.
+- Tested: 5 flow tests, plus the 50/50 split measured over 200 000 picks (share of 1s within 0.5 ± 0.006) and a seeded 10 000-kill run (mean ≈ 1.5).
+
+### 3. ALLOW SKIPPING VICTORY FLASHES
+- The SKIP option is now a per-player preference, **ALLOW SKIPPING VICTORY FLASHES** (Flash menu, on by default). No migration is needed: it is stored as `settings.flashSkip` in the profile, and "not set" (every existing player) means **on**, which is exactly V2.10's behaviour.
+- **On:** SKIP is available after about 1 s and affects only your own view.
+- **Off:** you always watch the whole flash. JUMP, SNEAK and `/tpvp:skip` are all blocked, with a message that explains why.
+- The setting is saved, survives reconnects, is carried by export / import, and is separate from FULL / SOFT / OFF. Cutscenes (exclusive, rank-up, Cosmic) stay unskippable through the allow-list in `cutscenepolicy.js`.
+
+### 4. Repeat kills (FFA anti-farm, 11A)
+- Per killer–victim pair, in a rolling **60 s** window: kills 1–2 give full Elo, and the 3rd and later give **0** (the kill still counts). The message says "repeat kill: 3rd on the same player within 60 s - no Elo".
+- There is no global cap: high Elo and low population never block a legitimate kill, and other pairs are unaffected.
+- The window is stored in the killer's profile (`rk`, wall-clock ms), so reconnecting, changing dimension or restarting can't reset it. Duels keep their 30-minute rule.
+- Tested:
+  - A kills B ×3;
+  - A kills B ×2, waits for the window to pass, kills again;
+  - A kills B, then C;
+  - a 3-player rotation.
+
+### 5. Water Clutch - the real root cause
+- **Cause:** every lane's landing pad has a **sea lantern** aim mark in its middle. That is exactly the block a player clicks after starting in the lane centre and looking straight down. The bucket helper's "waterloggable block" regex `/lantern/` also matched `sea_lantern`, so the clicked pad block itself (at pad level, below the lane) became a candidate water cell.
+  - `clutchBucketVerdict` required **every** candidate to be inside the lane, above the pad. It answered "Only inside your own lane." and **cancelled the bucket use**.
+  - The player hit the pad dry: SPLAT, -20.
+  - Aiming at the concrete around the lantern worked, which is why the bug looked random and survived the V2.8 / V2.9.1 fixes. Those fixes were real, but they addressed other failure paths.
+  - The V2.4–V2.10 tests clicked an empty simulated pad, never the real blocks. The new repro builds the actual pad (concrete + sea lantern) and **failed on V2.10 code** before the fix.
+- **Fix, in two layers:**
+  1. Full blocks are no longer treated as waterloggable or replaceable (`sea_lantern`, `*_coral_block`, `dried_kelp_block`, `chain_command_block`, `flower_pot`).
+  2. The verdict needs **one** candidate inside the lane and refuses only a cell inside **another** lane. The script fallback (`confirmClutchWater`) still fills only air inside the player's own lane.
+- **Unchanged:** +5 / -20, exactly one payout, cleanup, no arena damage, concurrent towers, separate training, disconnect rules.
+- **Ruled out during the investigation** (each checked in code):
+  - fall damage is filtered by cause (`EntityDamageCause.fall` only);
+  - `padTop` = pad block + 1 is correct;
+  - the platform removal, input release and bucket audit all run in the release tick;
+  - liquid sweeps and Adventure mode are not involved;
+  - the empty-bucket guard (V2.9.1) still stops scooping.
+
+### 6. Binding Vows
+- **Easier, still meaningful:**
+  - Last Breath is 2 kills at ≤ 40 % health (was 3 at ≤ 30 %), and dying now **resets its count** instead of breaking it;
+  - Single Blade is 5 sword kills (was 8);
+  - Restraint is 2 duel wins (was 3).
+
+  Progress is kept, kept vows are never reset, and a bound vow already at its new goal is kept on the next join or menu open (`settleVow`). Chat and action bar show `n/goal` with a bar after every step.
+- **Read before you accept:** list -> **detail page** (exact effect, benefits, drawbacks, requirements, reward, permanent or conditional, restrictions) -> **Accept** or **Back**. Viewing never binds; `bindVow` and `acceptPact` are each reachable only from Accept, and this is tested.
+- **HEAVY SACRIFICE** (new pact, Spear kit only; its own `vows.pact` slot, so it never blocks a vow):
+  - **Spear:** in `applyKit`, each Netherite Spear becomes a **Diamond Spear with Sharpness exactly one level lower**. It is built from the kit definition every time, so death, refill and respawn never stack it. Slots stay the same, so every variant and custom layout works.
+  - **Hunger 2.5× slower:** `minecraft:player.exhaustion` is sampled every 10 ticks, only for online pact holders who are fighting with the Spear kit (an empty set returns at once), and only 1/2.5 of the exhaustion added since the last sample is kept. Vanilla drains 1 saturation / food point per 4.0 exhaustion, so food drains 2.5× slower (simulated ratio 2.3–2.7).
+  - **Honest note:** the Spear kit has always had permanent Saturation, which refills food anyway. In a normal fight the slower drain is therefore barely visible; it matters wherever that Saturation is not active.
+  - It survives restarts and export / import (the pact is exported and merged). Renouncing it has no cooldown.
+- Save safety: unknown vow / pact ids (damage or a newer version) are kept aside as `legacy_*`, never silently dropped.
+
+### 7. Spear kit default
+- Slot 0 is now a **Netherite Spear** (Lunge III, Sharpness III, Unbreaking III) for everyone; the spare in slot 15 stays a Diamond Spear.
+- Variants (NO ELY / PERMA / FIREWORKS) and layouts use slots, so they pick the change up automatically. Nobody who doesn't hold the pact is downgraded.
+
+### 8. Quests
+- **Express Line:** "Win 10 Duels" is unchanged. The second objective is now **"Get a kill using either the Mace kit or Axe kit"**:
+  - eligible kills only (the quest gate drops farmed and unrated kills);
+  - either kit counts;
+  - it saves immediately, and existing completions are preserved.
+
+  The old streak progress (a different key) doesn't carry over, so nobody gets it for free. No other quest changed.
+
+### 9. Ice Boat: wider turns (11B)
+- Each waypoint gets extra road half-width from its **real turn angle**, fading to 0 along the road. The route, gate positions, start / finish, straights, decorations, record keys and board keys are unchanged.
+  - Corners are up to +2 (EASY) or +3.5 (MEDIUM / HARD) blocks wider on each side.
+  - The road gained +424 / +1009 / +1359 cells on EASY / MEDIUM / HARD.
+- **Safety:**
+  - a corner is automatically widened less wherever it would come within wallHalf + 2 of a non-adjacent part of the loop;
+  - the wall ring uses the neighbourhood maximum, so no road cell is ever open to the void;
+  - each gate is at least as wide as the road at its middle (per-gate widths).
+- Validated on the real generated map:
+  - **every gate is a cut of the road graph** (flood fill: no local bypass), so no corner cutting or checkpoint skipping is possible;
+  - no road cell touches a non-adjacent segment;
+  - edge-of-road lines count every gate.
+- `trackVersion` is now 2, so each island is rebuilt once in the background. Previews: `docs/maps/iceboat-{easy,medium,hard}.png` (orange = new road), made by `tools/preview-iceboat.mjs`.
+
+### 10. Save-data audit
+- Re-checked against the V2.9.2 rules:
+  - profiles: the stand-in is never saved and is re-read;
+  - roles / build zones, Ice Boat boards and OG NETHERITE totals use `readJsonProp`;
+  - the admin log refuses to write over an unreadable value;
+  - migrations are additive, backed up and idempotent;
+  - progress is saved on shutdown.
+- **Fixed:**
+  - **server settings:** a damaged stored value was replaced by defaults with no backup on the next admin change. It is now copied to `tpvp:bak:damaged:tpvp:settings` first, and if that copy fails it is never written;
+  - the lobby vote counter has the same guard;
+  - vow records keep unknown ids.
+
+### Tests and performance
+- **630+ tests.** New files:
+  - `v211-flash`, `v211-elo`, `v211-vows`, `v211-clutch`, `v211-iceboat`, `v211-data`;
+  - V2.11 cases in `v210-flash`;
+  - Water Clutch real-pad repros in `v28-clutch`.
+- Soak with events, 6 simulated minutes at **1 / 2 / 5 / 10 / 15 / 20 players**: 0 script errors, 0 invariant violations.
+- At 20 players over 120 s of mixed play, V2.10.0 and V2.11.0 make **identical** API calls per second (getComponent 245.6, getAllPlayers 76.6, world.setDynamicProperty 0.7, spawnParticle 10). The only new repeating work is the HEAVY SACRIFICE sampler (every 10 ticks, and it returns at once without an online pact holder).
+
+### Known limitations
+- Everything above is verified only in the simulated engine. **Nothing here proves real Minecraft behaviour.**
+- The black hole is layered 2D particles.
+- Silhouettes are generic (scripts can't read skins).
+- Flash Elo dues are not kept across a restart (full gain kept).
+- HEAVY SACRIFICE's hunger effect is mostly hidden by the Spear kit's Saturation.
+- The Water Clutch fix addresses the cause that could be reproduced from the code. If a landing still fails in Education, the chat message players see ("Only inside your own lane." / none) tells which path is involved.
+
+### In-game test checklist (Education 26.32 / 26.33, two players)
+1. **Water Clutch:** start a match, look straight down, click the **sea lantern** with the bucket. Expected: water appears, CLUTCH +5 once. Repeat aiming at the concrete, at a lane wall, and in training at 8 / 24 / 40 blocks. Try another player's lane (must be refused).
+2. **TRAIN CHOKE:** from the anticipation frames to the train arrival, the overlay must vanish and the **real train** must be visible for the whole pass; then the slam and finish.
+3. Each of the 9 flashes on FULL, SOFT and OFF:
+   - its own colours on FULL;
+   - no hit frames on SOFT;
+   - camera only on OFF;
+   - the HUD comes back every time;
+   - COLLAPSE shows rubble;
+   - a dark-red splat appears briefly where the victim stood (FULL only, gone in about 1 s).
+4. **Cosmic event:** the black hole shows a dark core with a rotating disc; the cutscene can't be skipped.
+5. **Flash Elo:** an eligible kill with a flash watched ≥ 1 s keeps the full gain. Skip in under 1 s (with skipping allowed): the gain is 1–2 lower. No flash equipped: the gain is 1–2 lower. A farmed kill: no change.
+6. **ALLOW SKIPPING VICTORY FLASHES OFF:** JUMP, SNEAK and `/tpvp:skip` do nothing. ON: skip works after about 1 s, only for you. The setting survives a rejoin and export / import.
+7. **Repeat kills:** kill the same player 3× within 60 s; the 3rd gives 0 Elo with the message. Kill a different player: full Elo.
+8. **Binding Vows:** open a vow and press Back (nothing bound). Accept, then check the progress messages. Accept HEAVY SACRIFICE, take the Spear kit: Diamond Spear, Sharpness II. Die and refill: still Sharpness II (not I). Renounce: Netherite again.
+9. **Spear kit** without the pact: Netherite Spear, Sharpness III, in every variant and a custom layout.
+10. **Express Line:** a kill with the Mace or Axe kit completes the second objective.
+11. **Ice Boat:** after the background rebuild (`/iceboat` status shows v2/2), drive every hairpin on HARD and MEDIUM: wider, walls intact, every checkpoint counts, lap times recorded.
+12. **Data:** export a profile with a vow, the pact and flash settings, import it into another world, and check that everything is there.
+
 ## v2.10.0 "Victory Flash: cinematic overhaul + SKIP"
 
 The Victory Flash gets real **screen effects** and a **per-player SKIP**. Research came first: see [VICTORY_FLASH_RESEARCH.md](VICTORY_FLASH_RESEARCH.md) for what Minecraft Education 26.32 supports (A/B/C/D), the storyboard and the in-game test list. **There is no data migration** (`dataVersion` stays at 28); the only new field is the optional `settings.flashFx`. **This has not been tested in Minecraft Education.** Every result below comes from the simulated engine.

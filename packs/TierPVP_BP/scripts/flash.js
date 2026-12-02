@@ -53,7 +53,9 @@ import { inCutscene } from "./rankfx.js";
 import { FLASH_ANIMS, animId, ANIM_CONTROLLER, RESET_ANIM } from "./flashanims.js";
 import { flashTimeline, flashTicks, flashFrame, at, point, particlePoints, linePoints, cameraShot, buttonCell, flashBlockReason, killerPath, actorPath, burstPoints, stepColor, RGBA_PARTICLES, DIRECTED_PARTICLES, frameShot, trainPath, TRAIN_TYPE } from "./flashscript.js";
 import { pushSky, popSky, FLASH_SKY } from "./skyframe.js";
-import { fxUpdates, fxTitle, fxIntensity, skipText, FX_CLEAR, SKIP_GRACE } from "./flashfx.js";
+import { fxUpdates, fxTitle, fxIntensity, skipAllowed, skipText, FX_CLEAR, SKIP_GRACE, FX_CRIMSON_AT, WATCHED_TICKS } from "./flashfx.js";
+import { applyFlashDeduction } from "./ranking.js";
+import { pickFlashDeduction, flashDeduction } from "./elo.js";
 import { isSkippable, VICTORY_FLASH } from "./cutscenepolicy.js";
 
 const F = CONFIG.v24.flash;
@@ -106,11 +108,58 @@ onV24((e) => {
   const ks = session(killer);
   const t = now();
   const until = t + F.windowTicks;
+  addDue(killer, e);
   pending.set(killer.id, { until, victimId: e.victim.id, victimName: e.victim.name, where: e.where, arenaId: ks.arenaId, flashId: def.id });
   if (watchesFlashes(profileOf(e.victim))) holds.set(e.victim.id, { until: until + 5, killerId: killer.id, where: e.where, arenaId: ks.arenaId, placed: false });
   drawPrompt(killer, pending.get(killer.id), t);
   system.runTimeout(() => expireHold(e.victim.id, until + 5), F.windowTicks + 6);
 });
+
+// -----------------------------------------------------------------------------
+//  V2.11 Flash Elo
+// -----------------------------------------------------------------------------
+// The kill's full Elo is applied at once (ranking.js). If its Victory Flash
+// is then NOT watched for >= 1 s, 1 or 2 (a 50/50 decided at the kill) is
+// taken back from the killer's gain of that kill - never more than the gain,
+// never anything from the victim. Settled exactly once per kill:
+//   watched >= 1 s (skipping later is fine) ........ full Elo kept
+//   window ran out / killer left or died first ...... deduction
+//   flash blocked by the server (arena busy...) ..... full Elo kept
+//   victim left in the first second (scene ended) ... full Elo kept
+//   several kills in one window ....................... settled together
+// Dues are in memory: a server restart in the 3 s window keeps the full gain.
+/** @type {Map<string, {name:string, list:{d:number, g:number, kg:number, kit:string, pk:number}[]}>} */
+const dues = new Map();
+let pickD = () => pickFlashDeduction();
+/** Tests: a deterministic 1 / 2 picker (undefined = the real 50/50). */
+export function _setFlashDeductionPicker(fn) {
+  pickD = fn ?? (() => pickFlashDeduction());
+}
+/** Tests / debug: open dues of a killer. */
+export function flashDueOf(killerId) {
+  return dues.get(killerId)?.list.map((d) => ({ ...d })) ?? [];
+}
+function addDue(killer, e) {
+  if (typeof e.gain !== "number") return; // (a caller without the Elo result: no Flash Elo)
+  const entry = { d: pickD(), g: e.gain, kg: typeof e.kitGain === "number" ? e.kitGain : 0, kit: e.eloKit ?? e.kitId ?? "", pk: e.peak };
+  const cut = flashDeduction(entry);
+  if (!cut.elo && !cut.kit) return; // nothing could be taken back (placement, 0 gain)
+  const cur = dues.get(killer.id) ?? { name: killer.name, list: [] };
+  cur.list.push(entry);
+  dues.set(killer.id, cur);
+}
+/** @returns {number} Elo taken back */
+function settleDues(killerId, keep) {
+  const cur = dues.get(killerId);
+  if (!cur) return 0;
+  dues.delete(killerId);
+  if (keep) return 0;
+  try {
+    return applyFlashDeduction(killerId, cur.name, cur.list);
+  } catch {
+    return 0;
+  }
+}
 
 /** Bottom-screen prompt text (pure, unit tested). */
 export function promptText(flashName, ticksLeft) {
@@ -138,11 +187,13 @@ system.runInterval(() => {
     const pl = playerById(id);
     if (!pl) {
       pending.delete(id);
+      settleDues(id, !!pd.blocked); // left during the window
       continue;
     }
     if (t > pd.until) {
       pending.delete(id);
       clearFlashPrompt(pl);
+      settleDues(id, !!pd.blocked); // window over without a flash
       continue;
     }
     drawPrompt(pl, pd, t);
@@ -224,7 +275,8 @@ export function tryStart(killer) {
     if (why === "too late" || why === "dead" || why === "left the arena") {
       pending.delete(killer.id);
       if (pd) clearFlashPrompt(killer);
-    }
+      if (pd) settleDues(killer.id, !!pd.blocked);
+    } else if (pd) pd.blocked = true; // V2.11: the server refused it (busy arena...) - never the player's fault
     return false;
   }
   pending.delete(killer.id);
@@ -286,7 +338,7 @@ function start(o) {
     rot = killer.getRotation();
   } catch {}
   const home = { loc: { ...killer.location }, rot };
-  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false, props: [], kind: VICTORY_FLASH, skipped: new Set(), vanished: false };
+  const run = { id, flashId: o.flashId, killerId: killer.id, victimId: o.victim?.id, arenaId: o.arenaId, t0, total, frame, steps, standin: undefined, button: undefined, done: false, timers: [], preview: o.preview, home, killerMoved: false, props: [], kind: VICTORY_FLASH, skipped: new Set(), vanished: false, dueOpen: false };
   running.set(id, run);
   busyPlayers.add(killer.id);
   if (o.victim) {
@@ -311,7 +363,20 @@ function start(o) {
   // V2.10: screen effects + SKIP label (one title per frame change, no per-tick loop).
   for (const p of viewers(run)) beginFx(run, p);
   for (const u of fxUpdates(o.flashId, total)) run.timers.push(system.runTimeout(() => fxStep(run, u), Math.max(1, u.t)));
+  const cr = FX_CRIMSON_AT[o.flashId];
+  if (cr && cr[0] < total - 4) run.timers.push(system.runTimeout(() => crimsonFx(run), cr[0]));
   // Steps
+  // V2.11 Flash Elo: watched for 1 s = the kill keeps its full Elo.
+  if (!o.preview && dues.has(killer.id)) {
+    run.dueOpen = true;
+    run.timers.push(
+      system.runTimeout(() => {
+        if (!run.dueOpen) return;
+        run.dueOpen = false;
+        settleDues(run.killerId, true);
+      }, WATCHED_TICKS),
+    );
+  }
   for (const st of steps) {
     if (st.t > total) continue;
     run.timers.push(system.runTimeout(() => play(run, st), Math.max(1, st.t)));
@@ -692,6 +757,12 @@ function tmpSave() {
 function restore(run, why) {
   if (run.done) return;
   run.done = true;
+  if (run.dueOpen) {
+    // Ended inside the first second: the killer leaving / dying costs the
+    // deduction, the victim leaving (or a timeout) does not.
+    run.dueOpen = false;
+    settleDues(run.killerId, why !== "killer");
+  }
   for (const t of run.timers) {
     try {
       system.clearRun(t);
@@ -804,8 +875,10 @@ function fxTitleOptions() {
 /** A viewer's flash starts: remember their intensity, hide the HUD (not touch controls). */
 function beginFx(run, p) {
   const s = session(p);
-  const fx = fxIntensity(profileOf(p));
+  const prof = profileOf(p);
+  const fx = fxIntensity(prof);
   s.flashFx = fx;
+  s.flashSkip = skipAllowed(prof); // V2.11 per-player "ALLOW SKIPPING VICTORY FLASHES"
   s.titleBusyUntil = run.t0 + run.total + 5; // the quest tracker waits
   fxActive.add(p.id);
   if (fx === "off") return;
@@ -814,6 +887,31 @@ function beginFx(run, p) {
     hudJournal().add(p.id);
     hudJournalWrite();
   } catch {}
+}
+
+/**
+ * V2.11 dark-red impact at the victim's death spot (the flash's actor spot):
+ * a flat stylised splat that fades out in 3 s + a few flecks. Non-gore,
+ * client-side particles only (no blocks, no entities, nothing to clean up,
+ * arena resets unaffected), spawned per viewer - so only the two
+ * participants who chose FULL effects see it, never other players.
+ */
+function crimsonFx(run) {
+  let ground;
+  let chest;
+  try {
+    ground = at(run.frame, "A", [0, 0, 0.06]);
+    chest = at(run.frame, "A", [0, 0, 1.0]);
+  } catch {
+    return;
+  }
+  for (const p of viewers(run)) {
+    if (session(p).flashFx !== "full") continue;
+    try {
+      p.spawnParticle("tpvp:crimson_splat", ground);
+      p.spawnParticle("tpvp:crimson_burst", chest);
+    } catch {}
+  }
 }
 
 /** One overlay frame change for every (non-skipped) viewer. */
@@ -825,7 +923,9 @@ function fxStep(run, u) {
       mode = p.inputInfo?.lastInputModeUsed;
     } catch {}
     try {
-      p.onScreenDisplay.setTitle(fxTitle(u, s.flashFx ?? "full", skipText(mode)), fxTitleOptions());
+      // V2.11: the SKIP label only for a viewer who allows skipping; the dark-red vignette only in the victim's view.
+      const label = s.flashSkip === false ? "" : skipText(mode);
+      p.onScreenDisplay.setTitle(fxTitle(u, s.flashFx ?? "full", label, p.id === run.victimId), fxTitleOptions());
     } catch {}
   }
 }
@@ -838,6 +938,7 @@ function endFx(p) {
       p.onScreenDisplay.setTitle(FX_CLEAR, { fadeInDuration: 0, stayDuration: 1, fadeOutDuration: 0, subtitle: "" });
     } catch {}
     s.flashFx = undefined;
+    s.flashSkip = undefined;
     s.titleBusyUntil = 0;
     s.questHud = undefined;
   }
@@ -863,6 +964,7 @@ export function skipFlash(player) {
   const run = [...running.values()].find((r) => !r.done && (r.killerId === id || r.victimId === id) && !r.skipped.has(id));
   if (!run || !isSkippable(run.kind)) return false;
   if (now() - run.t0 < SKIP_GRACE) return false; // the press that started it / a jump still held from the fight
+  if (!skipAllowed(profileOf(player))) return false; // V2.11: this player chose to always watch the whole flash
   if (inCutscene(player) || hasHold(id, OWNERS.cosmic)) return false; // another cinematic owns the screen
   run.skipped.add(id);
   try {
@@ -908,9 +1010,11 @@ world.afterEvents.playerButtonInput.subscribe(
 // -----------------------------------------------------------------------------
 /** A participant left or died: end their flash, drop their pending flash. */
 export function flashAbortFor(playerId) {
+  const pd = pending.get(playerId);
   if (pending.delete(playerId)) {
     const pl = playerById(playerId);
     if (pl) clearFlashPrompt(pl);
+    settleDues(playerId, !!pd?.blocked);
   }
   for (const run of [...running.values()]) {
     // V2.10: a killer who skipped is already out of the scene - the victim keeps watching.

@@ -34,6 +34,7 @@ import { FLASHES } from "./cosmetics.js";
 
 /** Particle ids used (all vanilla; checked by tools/validate.mjs against tools/vanilla-particles.txt). */
 export const FLASH_PARTICLES = new Set([
+  "tpvp:rubble", // V2.11 resource-pack particle (block-like debris, client-side, no entities)
   "minecraft:endrod",
   "minecraft:critical_hit_emitter",
   "minecraft:totem_particle",
@@ -388,6 +389,10 @@ const SCRIPTS = {
       s(21, "ambient.weather.thunder", 1.4),
       actor(21, "drop"),
       p(24, "minecraft:falling_dust", "a", { ring: 2.4, n: 18, off: [0, 0, 1.6], rgb: [0.45, 0.32, 0.18] }),
+      // V2.11: block-like debris thrown up by the impact (resource-pack particle: ~9 bits per emitter, gone in < 2 s)
+      p(21, "tpvp:rubble", "A", { ring: 1.1, n: 4, off: [0, 0, 0.3] }),
+      p(25, "tpvp:rubble", "A", { ring: 2.4, n: 4, off: [0, 0, 0.2] }),
+      p(29, "tpvp:rubble", "a", { off: [0, 0, 0.5] }),
       actor(25, "launch"),
     ];
     // crater rings + a camera shake (several tiny offsets)

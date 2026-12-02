@@ -57,3 +57,49 @@ export function computeElo({ winnerElo, loserElo, winnerGames = 99, loserGames =
   loss = loserElo - newLoser; // respect the floor
   return { gain, loss, newWinner: winnerElo + gain, newLoser };
 }
+
+// -----------------------------------------------------------------------------
+//  V2.11 repeat kills (FFA): per killer-victim pair, rolling 60 s window
+// -----------------------------------------------------------------------------
+/**
+ * The killer's recent FFA kills `[[victimId, ms], ...]` (stored in the
+ * killer's profile, so a reconnect / dimension change / restart can't reset
+ * it). Kills 1-2 of the same victim inside the window are rated in full, the
+ * 3rd and later give 0. Other victims are never affected, there is no global
+ * cap and nothing depends on Elo or on how many players are online.
+ * @param {unknown} list stored list (anything damaged is ignored)
+ * @param {string} victimId
+ * @param {number} nowMs wall clock (Date.now())
+ * @param {{pairWindowMs:number, pairFullKills:number}} cfg
+ * @returns {{farm:number, prior:number, list:[string, number][]}} list = pruned + this kill
+ */
+export function pairRepeat(list, victimId, nowMs, cfg = CONFIG.antiFarm) {
+  const win = cfg.pairWindowMs;
+  const keep = (Array.isArray(list) ? list : []).filter(
+    (e) => Array.isArray(e) && typeof e[0] === "string" && typeof e[1] === "number" && Number.isFinite(e[1]) && nowMs - e[1] < win && e[1] - nowMs < win, // (a clock that jumped back never blocks for long)
+  );
+  const prior = keep.filter((e) => e[0] === victimId).length;
+  const out = /** @type {[string, number][]} */ ([...keep, [victimId, nowMs]]).slice(-24);
+  return { farm: prior < cfg.pairFullKills ? 1 : 0, prior, list: out };
+}
+
+// -----------------------------------------------------------------------------
+//  V2.11 Flash Elo: an eligible kill without a watched Victory Flash
+// -----------------------------------------------------------------------------
+/** 1 or 2, a genuine 50/50 (decided once per kill, then fixed). */
+export function pickFlashDeduction(rand = Math.random) {
+  return rand() < 0.5 ? 1 : 2;
+}
+
+/**
+ * What is taken back when a kill's flash was not watched: `d` (1|2) from the
+ * killer's gain of THAT kill - never more than the gain (so it is never an
+ * extra loss) and never anything from the victim.
+ * @param {{d:number, g:number, kg:number}} due
+ */
+export function flashDeduction(due) {
+  const d = due.d === 2 ? 2 : 1;
+  const g = Math.max(0, Math.floor(Number(due.g) || 0));
+  const kg = Math.max(0, Math.floor(Number(due.kg) || 0));
+  return { elo: Math.min(d, g), kit: Math.min(d, kg) };
+}

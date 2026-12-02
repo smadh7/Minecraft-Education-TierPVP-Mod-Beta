@@ -128,10 +128,13 @@ export const QUESTS = [
     name: "Express Line",
     line: "warpath",
     diff: "hard",
-    desc: "Unstoppable: an 8 killstreak and 10 duels won by finishing the fight.",
+    desc: "Unstoppable: 10 duels won by finishing the fight, and a kill using either the Mace kit or the Axe kit.",
+    // V2.11: the 8-killstreak objective was replaced by one legit (rated,
+    // non-farmed) kill with the Mace OR Axe kit, FFA or Duels. New key "x" so
+    // old streak progress can never count as it; completions are kept.
     objectives: [
-      { key: "s", type: "streak", n: 8, desc: "Best killstreak" },
       { key: "d", type: "duelWin", n: 10, desc: "Duels won" },
+      { key: "x", type: "kill", n: 1, kits: ["mace", "axe"], desc: "Get a kill using either the Mace kit or Axe kit" },
     ],
     rewards: { flashes: ["train_choke"] },
   },

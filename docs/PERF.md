@@ -1,5 +1,15 @@
 # Performance notes (V2.10.0, V2.9.2 and V2.9.1 addenda, then V2.9.0)
 
+## V2.11.0
+- **No extra API traffic.** At 20 players over 120 s of mixed play, V2.10.0 (`git archive v2.10.0`) and V2.11.0 make identical calls per second: getComponent 245.6, getEquipment 214, getAllPlayers 76.6, spawnParticle 10, world.setDynamicProperty 0.7. Script time is 0.08 vs 0.077 ms per tick (mock engine, noise).
+- **Soaks with events**, 6 simulated minutes at 1 / 2 / 5 / 10 / 15 / 20 players: 0 script errors, 0 invariant violations, 0 softlock recoveries.
+- **New repeating work:** only the HEAVY SACRIFICE sampler (every 10 ticks). It returns at once when no pact holder is online, and touches only pact holders fighting with the Spear kit.
+- **Flash particles:**
+  - at most 10 rubble emitters per COLLAPSE;
+  - 2 black-hole layers every 4 ticks;
+  - crimson impact once per viewer, FULL only.
+- **No per-tick property writes:** Flash Elo dues are kept in memory.
+
 ## V2.10.0 (same harness; simulated engine, not Minecraft)
 
 - **No new timer or loop.** Overlay frames are timed steps of the flash that is already playing: about 15–22 `setTitle` calls per viewer per flash, 2 `setHudVisibility` calls and 2 small world-property writes (the HUD journal). Leftover overlays are checked by the existing 100-tick flash housekeeping, which only looks at players who had an overlay.

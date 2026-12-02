@@ -1230,7 +1230,9 @@ onArenaExit((e) => {
 //  Buckets
 // =============================================================================
 export const BUCKETS = new Set(["minecraft:water_bucket", "minecraft:lava_bucket", "minecraft:powder_snow_bucket"]);
-const REPLACEABLE = /short_grass|tall_grass|fern|dead_bush|flower|tulip|poppy|dandelion|orchid|allium|azure|daisy|cornflower|lily_of|wither_rose|petals|wildflowers|leaf_litter|bush|sapling|torch|snow_layer|vine|seagrass|kelp/;
+// V2.11: full blocks whose names contain a plant word (dried_kelp_block,
+// flowering_azalea is a real plant and stays) are excluded.
+const REPLACEABLE = /short_grass|tall_grass|fern|dead_bush|flower(?!_pot)|tulip|poppy|dandelion|orchid|allium|azure|daisy|cornflower|lily_of|wither_rose|petals|wildflowers|leaf_litter|bush|sapling|torch|snow_layer|vine|seagrass|kelp(?!_block)/;
 
 /** Where an emptied bucket will put its liquid. */
 export function bucketTarget(block, face) {
@@ -1244,7 +1246,11 @@ export function bucketTarget(block, face) {
 }
 
 /** Blocks a water bucket waterlogs instead of filling the cell in front (V2.4). */
-const WATERLOGGABLE = /stairs|_slab|fence|_wall$|leaves|trapdoor|glass_pane|iron_bars|chain|lantern|scaffolding|_sign|ladder|coral|kelp|seagrass|lightning_rod|campfire|hopper|cauldron|copper_grate|dripleaf|_door$/;
+// V2.11 WATER CLUTCH ROOT CAUSE: /lantern/ matched "sea_lantern" (a full block,
+// and the aim mark in the middle of every Water Clutch pad), /coral/ matched
+// "coral_block" - those were judged "waterlogged in place" and the Water
+// Clutch lane check refused the whole bucket use. Full blocks are excluded.
+const WATERLOGGABLE = /stairs|_slab|fence|_wall$|leaves|trapdoor|glass_pane|iron_bars|chain(?!_command)|(?<!sea_)lantern|scaffolding|_sign|ladder|coral(?!_block)|kelp(?!_block)|seagrass|lightning_rod|campfire|hopper|cauldron|copper_grate|dripleaf|_door$/;
 
 /**
  * Every cell an emptied bucket may fill (V2.4): the clicked block when it is

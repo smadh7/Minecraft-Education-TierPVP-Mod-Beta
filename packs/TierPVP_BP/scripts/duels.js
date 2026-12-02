@@ -343,7 +343,7 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
     if (w && finished) emitV24({ type: "duelWin", killer: w, mode: "duel", kitId: duel.kitId, farm: r.farm, flawless: !duel.hurt?.[winnerId] });
     // V2.8: Binding Vows (vows.js) - a finished duel the player LOST.
     if (l && finished) emitV24({ type: "duelLoss", killer: l, mode: "duel", kitId: duel.kitId, farm: r.farm });
-    if (w && l && reason === "kill") emitV24({ type: "kill", killer: w, victim: l, mode: "duel", kitId: duel.kitId, farm: r.farm, health: healthFraction(w), weapon: heldItemId(w), where: l.location });
+    if (w && l && reason === "kill") emitV24({ type: "kill", killer: w, victim: l, mode: "duel", kitId: duel.kitId, eloKit: duel.kitId, farm: r.farm, gain: r.gain, kitGain: r.kitGain, peak: r.peakBefore, health: healthFraction(w), weapon: heldItemId(w), where: l.location });
     if (w) {
       msg(w, `§aVictory! ${fmtDelta(r.gain)} Elo${r.farm < 1 ? " §8(reduced: repeat opponent)" : ""}`);
       title(w, "§a§lVICTORY", `${fmtDelta(r.gain)} Elo`, 0, 50, 10);

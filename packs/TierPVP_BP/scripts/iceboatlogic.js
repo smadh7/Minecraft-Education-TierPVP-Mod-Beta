@@ -255,6 +255,102 @@ export function cellKind(x, z, segs, roadHalf = ROAD_HALF, wallHalf = WALL_HALF)
   return undefined;
 }
 
+// -----------------------------------------------------------------------------
+//  V2.11 wider turns. Every waypoint gets extra half-width that depends on how
+//  sharp its REAL turn is (the angle between the incoming and the outgoing
+//  segment) and fades to 0 along the road (`fade` blocks from the corner).
+//  The route, gate positions, start / finish and every straight stay where
+//  they were. A corner is widened less (in 0.5 steps, down to 0) wherever the
+//  extra width would come within wallHalf + 2 of a NON-adjacent part of the
+//  loop, so walls between different parts of the circuit always stay.
+// -----------------------------------------------------------------------------
+/** @type {Record<string, {max:number, fade:number, full:number}>} max extra half-width, fade distance, angle (deg) that gets the full max */
+export const CORNER_WIDEN = {
+  easy: { max: 2, fade: 16, full: 30 },
+  medium: { max: 3.5, fade: 16, full: 75 },
+  hard: { max: 3.5, fade: 13, full: 55 },
+};
+
+/** Turn angle at waypoint i (0 = straight on, 180 = U-turn), degrees. */
+export function turnAngle(segs, i) {
+  const n = segs.length;
+  const a = segs[(i - 1 + n) % n].d;
+  const b = segs[i].d;
+  const dot = Math.max(-1, Math.min(1, a.x * b.x + a.z * b.z));
+  return (Math.acos(dot) * 180) / Math.PI;
+}
+
+/**
+ * Per waypoint: {x, z, e (extra half-width at the corner), f (fade), want}.
+ * Pure + deterministic (same points = same plan).
+ * @returns {{x:number, z:number, e:number, f:number, want:number, angle:number}[]}
+ */
+export function cornerPlan(points, roadHalf, wallHalf, widen) {
+  const segs = segments(points);
+  const n = segs.length;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const angle = turnAngle(segs, i);
+    const want = angle < 12 || !widen ? 0 : Math.round(Math.min(1, angle / widen.full) * widen.max * 2) / 2;
+    const w = segs[i].a;
+    const near = new Set([(i - 2 + n) % n, (i - 1 + n) % n, i, (i + 1) % n]);
+    const others = segs.filter((s) => !near.has(s.i));
+    let e = want;
+    const f = widen?.fade ?? 1;
+    const R = Math.ceil(f);
+    const safe = (ee) => {
+      for (let dz = -R; dz <= R; dz++)
+        for (let dx = -R; dx <= R; dx++) {
+          const x = w.x + dx + 0.5;
+          const z = w.z + dz + 0.5;
+          const r = Math.hypot(x - w.x, z - w.z);
+          if (r >= f) continue;
+          const b = ee * (1 - r / f);
+          const dAdj = Math.min(distToSegment(x, z, segs[(i - 1 + n) % n]), distToSegment(x, z, segs[i]));
+          if (dAdj > wallHalf + b) continue; // not touched by the widening
+          for (const s of others) if (distToSegment(x, z, s) <= wallHalf + 2 + b) return false;
+        }
+      return true;
+    };
+    while (e > 0 && !safe(e)) e -= 0.5;
+    out.push({ x: w.x, z: w.z, e, f, want, angle: Math.round(angle) });
+  }
+  return out;
+}
+
+/** Extra half-width at a point (0 away from every widened corner). */
+export function cornerBonus(x, z, plan) {
+  let b = 0;
+  for (const c of plan) {
+    if (!c.e) continue;
+    const r = Math.hypot(x - c.x, z - c.z);
+    if (r < c.f) b = Math.max(b, c.e * (1 - r / c.f));
+  }
+  return b;
+}
+
+/**
+ * Gate half-widths: a gate always spans the full (possibly widened) road at
+ * its segment's middle, so a wider corner can never be used to pass beside a
+ * checkpoint. Never narrower than the track's own gateHalf.
+ * @returns {number[]}
+ */
+export function gateHalves(segs, gateHalf, roadHalf, plan) {
+  return segs.map((s) => Math.max(gateHalf, roadHalf + cornerBonus(s.mid.x, s.mid.z, plan) + 2.5));
+}
+
+/** The plan of a track (cached; pure). */
+const planCache = new Map();
+export function trackPlan(id) {
+  const tk = trackDef(id);
+  let p = planCache.get(tk.id);
+  if (!p) {
+    p = cornerPlan(tk.points, tk.roadHalf, tk.wallHalf, CORNER_WIDEN[tk.id]);
+    planCache.set(tk.id, p);
+  }
+  return p;
+}
+
 /** Minecraft yaw for a horizontal direction (0 = +z / south, -90 = +x / east). */
 export function yawOf(d) {
   return (Math.atan2(-d.x, d.z) * 180) / Math.PI;
@@ -268,12 +364,15 @@ export function gateSide(seg, x, z) {
 }
 
 /** Did a move from p to q cross gate `seg` forwards inside the track? */
+/** @param {number|number[]} [gateHalf] */
 export function crossed(seg, p, q, gateHalf = GATE_HALF) {
   return crossFraction(seg, p, q, gateHalf) !== undefined;
 }
 
 /** Where between p (0) and q (1) the gate was crossed forwards, or undefined. */
+/** @param {number|number[]} [gateHalf] */
 export function crossFraction(seg, p, q, gateHalf = GATE_HALF) {
+  if (typeof gateHalf !== "number") gateHalf = gateHalf?.[seg.i] ?? GATE_HALF; // V2.11: per-gate widths
   const a = gateSide(seg, p.x, p.z);
   const b = gateSide(seg, q.x, q.z);
   if (!(a.along < 0 && b.along >= 0 && b.lateral <= gateHalf && a.lateral <= gateHalf + 4)) return undefined;
@@ -329,7 +428,7 @@ export function newRacer() {
  * @param {number} t tick
  * @param {Segment[]} segs
  * @param {number} laps
- * @param {number} [gateHalf] the track's gate half-width (V2.9.1 difficulties)
+ * @param {number|number[]} [gateHalf] the track's gate half-width (V2.9.1 difficulties); V2.11: one per gate
  * @returns {{type:"start"|"gate"|"lap"|"finish", gate?:number, lapTicks?:number, runTicks?:number, lap?:number}[]}
  */
 export function advanceRacer(r, pos, t, segs, laps, gateHalf = GATE_HALF) {

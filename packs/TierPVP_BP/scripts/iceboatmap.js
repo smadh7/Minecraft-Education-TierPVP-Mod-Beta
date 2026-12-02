@@ -18,7 +18,7 @@
 // =============================================================================
 import { Plan } from "./builder.js";
 import { rng } from "./util.js";
-import { segments, nearest, distToSegment, trackDef } from "./iceboatlogic.js";
+import { segments, nearest, distToSegment, trackDef, trackPlan, cornerBonus } from "./iceboatlogic.js";
 // V2.9.1: every function takes a track id ("easy" | "medium" | "hard"; the
 // default is "medium" = the original route, built exactly as in V2.9.0).
 
@@ -103,7 +103,10 @@ function cells(id = "medium") {
   const H = ICE_AREA.z2 - ICE_AREA.z1 + 1;
   const dist = new Float32Array(W * H).fill(1e9);
   const segOf = new Int16Array(W * H).fill(-1);
-  const R = Math.max(tk.wallHalf + 1, 12);
+  // V2.11 wider turns: extra half-width per cell (0 on the straights).
+  const plan = trackPlan(tk.id);
+  const bon = new Float32Array(W * H);
+  const R = Math.max(tk.wallHalf + 1 + Math.max(0, ...plan.map((c) => c.e)), 12);
   for (const s of segs) {
     const x1 = Math.max(ICE_AREA.x1, Math.floor(Math.min(s.a.x, s.b.x) - R));
     const x2 = Math.min(ICE_AREA.x2, Math.ceil(Math.max(s.a.x, s.b.x) + R));
@@ -119,24 +122,46 @@ function cells(id = "medium") {
         }
       }
   }
-  const cache = { segs, W, H, dist, segOf, tk };
+  for (const c of plan) {
+    if (!c.e) continue;
+    for (let z = Math.max(ICE_AREA.z1, Math.floor(c.z - c.f)); z <= Math.min(ICE_AREA.z2, Math.ceil(c.z + c.f)); z++)
+      for (let x = Math.max(ICE_AREA.x1, Math.floor(c.x - c.f)); x <= Math.min(ICE_AREA.x2, Math.ceil(c.x + c.f)); x++) {
+        const k = (z - ICE_AREA.z1) * W + (x - ICE_AREA.x1);
+        bon[k] = cornerBonus(x + 0.5, z + 0.5, plan);
+      }
+  }
+  // Wall ring: the largest bonus of the 3x3 neighbourhood, so a road cell's
+  // neighbour (d' <= d + 1) is always at least a wall - never open to the void.
+  const bonW = new Float32Array(W * H);
+  for (let z = 0; z < H; z++)
+    for (let x = 0; x < W; x++) {
+      let m = 0;
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const zz = z + dz;
+          if (xx >= 0 && xx < W && zz >= 0 && zz < H) m = Math.max(m, bon[zz * W + xx]);
+        }
+      bonW[z * W + x] = m;
+    }
+  const cache = { segs, W, H, dist, segOf, bon, bonW, tk };
   caches.set(tk.id, cache);
   return cache;
 }
 
 function at(x, z, id = "medium") {
   const c = cells(id);
-  if (x < ICE_AREA.x1 || x > ICE_AREA.x2 || z < ICE_AREA.z1 || z > ICE_AREA.z2) return { d: 1e9, seg: -1 };
+  if (x < ICE_AREA.x1 || x > ICE_AREA.x2 || z < ICE_AREA.z1 || z > ICE_AREA.z2) return { d: 1e9, seg: -1, b: 0, bw: 0 };
   const k = (z - ICE_AREA.z1) * c.W + (x - ICE_AREA.x1);
-  return { d: c.dist[k], seg: c.segOf[k] };
+  return { d: c.dist[k], seg: c.segOf[k], b: c.bon[k], bw: c.bonW[k] };
 }
 
 /** "road" | "wall" | undefined for a relative cell. */
 export function trackCell(x, z, id = "medium") {
-  const { d } = at(x, z, id);
+  const { d, b, bw } = at(x, z, id);
   const tk = trackDef(id);
-  if (d <= tk.roadHalf) return "road";
-  if (d <= tk.wallHalf) return "wall";
+  if (d <= tk.roadHalf + b) return "road"; // V2.11: + the corner widening
+  if (d <= tk.wallHalf + bw) return "wall";
   return undefined;
 }
 
@@ -313,7 +338,7 @@ function decorate(p, c, r, id = "medium") {
     const spike = rand() < 0.3;
     const h = spike ? 5 + Math.floor(rand() * 9) : 6;
     if (x - 2 < r.x1 || x + 2 > r.x2 || z - 2 < r.z1 || z + 2 > r.z2) continue; // another section's (or on a border)
-    if (at(x, z, id).d < tk.wallHalf + 4.5 || inAqua(x, z, id) || mountainTop(c.y, x, z, id) !== undefined || dSeg(x, z, tk.seg.bridge, id) <= LAKE_R || inStands(x, z, id) || (Math.abs(z - (S.z0 + 3)) < 7 && x > S.x1 - 4 && x < S.x2 + 4)) continue;
+    if (at(x, z, id).d - at(x, z, id).bw < tk.wallHalf + 4.5 || inAqua(x, z, id) || mountainTop(c.y, x, z, id) !== undefined || dSeg(x, z, tk.seg.bridge, id) <= LAKE_R || inStands(x, z, id) || (Math.abs(z - (S.z0 + 3)) < 7 && x > S.x1 - 4 && x < S.x2 + 4)) continue;
     const ax = c.x + x;
     const az = c.z + z;
     if (spike) {

@@ -103,13 +103,13 @@ export function onFfaDeath(victim, killer) {
     const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "" });
     const kt = profileBadge(profileOf(killer), tierOf(profileOf(killer)));
     const vt = profileBadge(profileOf(victim), tierOf(profileOf(victim)));
-    const farmNote = (r.farm < 1 ? " §8(repeat kill)" : "") + (rule.note ? ` §8(${rule.note}§8)` : "");
+    const farmNote = (r.farm < 1 ? " §8(repeat kill: 3rd on the same player within 60 s - no Elo)" : "") + (rule.note ? ` §8(${rule.note}§8)` : "");
     for (const p of ffaPlayers(vs.arenaId)) {
       p.sendMessage(`§c${victim.name} ${vt} §7was killed by §a${killer.name} ${kt} §8[${fmtDelta(r.gain)}§8/${fmtDelta(-r.loss)}§8]${farmNote}`);
     }
     msg(victim, `§7Killed by §f${killer.name}§7. ${fmtDelta(-r.loss)} Elo`);
     // V2.4: quests + Victory Flash (health / weapon measured BEFORE the refill).
-    if (isValid(killer)) emitV24({ type: "kill", killer, victim, mode: "ffa", kitId: ks.kitId ?? kitId, farm: r.farm, health: healthFraction(killer), weapon: heldItemId(killer), where: victim.location });
+    if (isValid(killer)) emitV24({ type: "kill", killer, victim, mode: "ffa", kitId: ks.kitId ?? kitId, eloKit: kitId, farm: r.farm, gain: r.gain, kitGain: r.kitGain, peak: r.peakBefore, health: healthFraction(killer), weapon: heldItemId(killer), where: victim.location });
     // Reward: full heal + kit refill, like Java FFA servers.
     if (isValid(killer)) {
       // A farmed kill (anti-farm factor 0) refills the kit but never the

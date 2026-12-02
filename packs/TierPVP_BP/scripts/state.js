@@ -50,6 +50,7 @@
  * @property {{kitId:string, variant?:string, since:number}} [layoutEdit] V2.4: kit layout editor open
  * @property {number} [titleBusyUntil] V2.4: a real title is on screen until this tick (quest tracker waits)
  * @property {string} [flashFx] V2.10: Victory Flash overlay on screen at this intensity ("full"|"soft"|"off")
+ * @property {boolean} [flashSkip] V2.11: this viewer allows skipping the flash on screen (SKIP label shown)
  * @property {string} [questHud]     V2.4: last quest tracker text sent
  * @property {number} [questHudTick] V2.4: tick it was sent
  * @property {boolean} [wcQueued]    V2.5: waiting in the Water Clutch queue (still in the lobby)

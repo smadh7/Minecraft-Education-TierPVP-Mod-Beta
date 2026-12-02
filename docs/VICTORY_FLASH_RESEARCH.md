@@ -149,6 +149,50 @@ Edu 26.32 runs on the Bedrock 26.30 engine: server 1.26.32, protocol 1002, "adds
   - Every frame lasts at least 2 ticks.
 - **Fallback.** If a client ignores the resource-pack HUD, the action-bar subtitles still play, and the title would appear as a plain centre title (the same fallback as the V2.4.1 prompt).
 
+## 4b. V2.11: an art set per flash
+
+**What changed.** V2.10 drew the same neon strips, silhouette and impact frame for every flash. V2.11 renders an **own set per flash** (68 frames plus SOFT variants; `tools/gen-flash-fx.py`):
+- its own palette and background;
+- silhouette poses that act out the flash's real choreography from `flashscript.js`;
+- its own impact style and finish.
+
+The palette table and the frame list are in [CHANGELOG.md](CHANGELOG.md#v2110-victory-flash-every-flash-its-own-art-real-water-clutch-fix). Several frames are transparent overlays (speed lines, cracks, vignettes), so the real scene stays visible underneath.
+
+**Silhouette system, evaluated:**
+
+| Option | Verdict |
+|---|---|
+| Sprite sheet / flipbook (JSON UI `uv` animation) | Rejected. It runs on the client's clock; the script can't start, stop or sync it to a hit tick. It would drift under lag. |
+| Scripted frames (one PNG per pose, switched through the title channel) | **Chosen.** Every pose lands on the exact server tick of its hit. Cost: one title update per pose, about 8–12 per flash. |
+| Entities / custom models | Rejected. Extra entities per flash, and skins can't be read. |
+| HTML/CSS | Prototype only (`docs/flash-fx-prototype.html`); Minecraft can't run it. |
+
+**TRAIN CHOKE and the real train.** `TRAIN_WINDOW` = ticks 22–62: no overlay frame may be drawn while the scripted train passes, which a test enforces. The overlay only frames the build-up (grab, lift, hold, glare) and the slam / finish afterwards. The train itself is the unchanged in-game train.
+
+**Particles (resource pack, `tpvp:` namespace):**
+- `rubble`: COLLAPSE, at most 10 emitters.
+- `bh_core` and `bh_disc`: the COSMIC black hole, 2 layers every 4 ticks.
+- `crimson_splat` and `crimson_burst`: the dark-red impact, FULL only, per viewer.
+
+The black hole is **layered 2D billboards**, not a 3D model. Depth comes from a dark core with disc layers in front of and behind it, and from the disc's rotation.
+
+**Photosensitivity (V2.11 rules, measured from the PNGs):**
+- at most 3 flash onsets per second, at least 5 ticks apart;
+- flash frames last 2–4 ticks;
+- near-white pixels ≤ 25 %;
+- a full-screen frame that is bright (luminance ≥ 0.35) or red (≥ 3 % saturated red) counts as a flash;
+- SOFT drops every hit and wipe frame.
+
+**Skipping** is now a per-player permission, ALLOW SKIPPING VICTORY FLASHES (`settings.flashSkip`, absent = allowed). The skip grace is about 1 s (`SKIP_GRACE` 20 ticks). A view of at least 20 ticks (`WATCHED_TICKS`) counts as "watched" for Flash Elo.
+
+**Additional in-game checks for V2.11:**
+- the TRAIN CHOKE overlay is gone for the whole train pass;
+- `tpvp:` particles render in Education;
+- COLLAPSE rubble is visible;
+- the black-hole disc rotates;
+- the crimson splat fades within about 1 s;
+- with skipping off, JUMP / SNEAK do nothing.
+
 ## 5. Storyboard
 
 T = flash length. Times are in ticks; this example is spark, 54 t. Every flash uses its own cue ticks (`FX_CUES`).

@@ -177,9 +177,27 @@ ok(`${files.length} script files, imports resolve, only stable modules used`);
   const sounds = list("vanilla-sounds.txt");
   let np = 0;
   let ns = 0;
+  // V2.11: our own resource-pack particles (packs/TierPVP_RP/particles/*.json).
+  const custom = new Set();
+  const pdir = join(root, "packs", "TierPVP_RP", "particles");
+  if (existsSync(pdir)) {
+    for (const f of readdirSync(pdir).filter((x) => x.endsWith(".json"))) {
+      try {
+        const j = JSON.parse(readFileSync(join(pdir, f), "utf8"));
+        const d = j.particle_effect.description;
+        custom.add(d.identifier);
+        const tex = d.basic_render_parameters?.texture;
+        if (!tex || !existsSync(join(root, "packs", "TierPVP_RP", `${tex}.png`))) err(`particles/${f}: texture ${tex} missing`);
+      } catch (e) {
+        err(`particles/${f}: invalid particle JSON (${e})`);
+      }
+    }
+  }
   const P = (where, id) => {
     np++;
-    if (!particles.has(id)) err(`${where}: particle ${id} does not exist in vanilla`);
+    if (id.startsWith("tpvp:")) {
+      if (!custom.has(id)) err(`${where}: particle ${id} is not defined in packs/TierPVP_RP/particles`);
+    } else if (!particles.has(id)) err(`${where}: particle ${id} does not exist in vanilla`);
   };
   const S = (where, id) => {
     ns++;

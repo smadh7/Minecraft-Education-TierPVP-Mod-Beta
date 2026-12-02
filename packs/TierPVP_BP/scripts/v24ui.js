@@ -21,7 +21,7 @@ import { DIFFICULTY } from "./questlogic.js";
 import { refreshCompanion } from "./companion.js";
 import { dynHolders } from "./titlefx.js";
 import { previewFlash, watchesFlashes } from "./flash.js";
-import { fxIntensity, nextIntensity } from "./flashfx.js";
+import { fxIntensity, nextIntensity, skipAllowed } from "./flashfx.js";
 import { MACE_VARIANTS, MACE_VARIANT_IDS, SPEAR_VARIANTS, maceVariantOf, spearVariantOf, hasVariants, variantOf, variantsFor, variantName, variantField, MAX_SLOT } from "./loadout.js";
 import { editorItems, defaultSlotsOf, offhandSlotsOf, layoutOf, storeLayout, moveItem, slotLabel, startInventoryEdit } from "./layout.js";
 import { resolveSlots, OFFHAND_SLOT } from "./loadout.js";
@@ -389,7 +389,7 @@ export async function flashesMenu(player) {
           "§7After a §flegit kill§7 in FFA or Duels, §fVICTORY FLASH AVAILABLE§7 appears at the bottom of your screen: press §fSNEAK§7 before the countdown ends.",
           "§7Purely cosmetic: you are frozen and untouchable while it plays (max 4.5 s) and can't hit anyone.",
           "§8Your victim watches it from the scene unless they turned that off below.",
-          "§8While one plays, press §7JUMP§8 or §7SNEAK§8 (or §7/tpvp:skip§8) to skip YOUR view of it.",
+          "§8ALLOW SKIPPING VICTORY FLASHES (below): when ON, after ~1 s you can press §7JUMP§8 or §7SNEAK§8 (or §7/tpvp:skip§8) to skip YOUR view only. When OFF you always watch the whole flash. Cutscenes are never skippable.",
         ].join("\n"),
       );
     form.button(`§0None${!cur ? " §2(equipped)" : ""}`);
@@ -401,7 +401,9 @@ export async function flashesMenu(player) {
     }
     form.button(`§0Watch flashes as victim: ${watchesFlashes(p) ? "§2ON" : "§4OFF"}`);
     const fx = fxIntensity(p);
-    form.button(`§0Screen effects: ${fx === "full" ? "§5FULL" : fx === "soft" ? "§1SOFT" : "§4OFF"}\n§8${fx === "full" ? "neon frames + impact frames" : fx === "soft" ? "gentle strips, no impact frames" : "camera only, no overlay"}`);
+    form.button(`§0Screen effects: ${fx === "full" ? "§5FULL" : fx === "soft" ? "§1SOFT" : "§4OFF"}\n§8${fx === "full" ? "anime frames + impact frames" : fx === "soft" ? "gentle frames, no impact frames" : "camera only, no overlay"}`);
+    const sk = skipAllowed(p);
+    form.button(`§0ALLOW SKIPPING VICTORY FLASHES: ${sk ? "§2ON" : "§4OFF"}\n§8${sk ? "JUMP/SNEAK skips your view after ~1 s" : "you always watch the whole flash"}`);
     form.button(BACK);
     const res = await showForm(player, form);
     if (!res || res.canceled || res.selection === undefined) return;
@@ -413,6 +415,12 @@ export async function flashesMenu(player) {
     if (res.selection === FLASH_IDS.length + 2) {
       // V2.10: intensity of YOUR screen effects (as killer and as victim). Absent = full.
       p.settings = { ...(p.settings ?? { hints: true }), flashFx: nextIntensity(fxIntensity(p)) };
+      save(p);
+      continue;
+    }
+    if (res.selection === FLASH_IDS.length + 3) {
+      // V2.11: per player, only YOUR view; separate from the screen-effect intensity. Absent = ON.
+      p.settings = { ...(p.settings ?? { hints: true }), flashSkip: !skipAllowed(p) };
       save(p);
       continue;
     }

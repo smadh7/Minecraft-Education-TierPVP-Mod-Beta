@@ -36,6 +36,7 @@ import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
 import { buildPanel, exitBuild } from "./roles.js";
 import { devCommand } from "./devpanel.js";
 import { skipFlash } from "./flash.js";
+import { skipAllowed } from "./flashfx.js";
 import { leaveIceBoat, iceBoatMenu } from "./iceboat.js";
 import { effectCommand } from "./effectcmd.js";
 
@@ -156,7 +157,10 @@ export function registerCommands(reg) {
   reg.registerCommand(
     def("skip", "Skip your view of the Victory Flash playing right now (only yours; never a cutscene)."),
     playerCmd((player) => {
-      if (!skipFlash(player)) msg(player, "§7Nothing to skip right now.");
+      if (skipFlash(player)) return;
+      // V2.11: say why when the player turned skipping off themselves.
+      if (!skipAllowed(profileOf(player))) msg(player, "§7Skipping is OFF in your settings (§fALLOW SKIPPING VICTORY FLASHES§7) - Victory Flashes play to the end.");
+      else msg(player, "§7Nothing to skip right now.");
     })
   );
   reg.registerCommand(
