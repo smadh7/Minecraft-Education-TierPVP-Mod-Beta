@@ -14,7 +14,10 @@ import { profileOf, save } from "./data.js";
 import { onV24, flashBusy } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
 import { msg, title, sound, now, trackerTitle, isValid } from "./util.js";
-import { applyQuestEvent, questsOf, questById, startQuest, cancelQuest, objectiveLine, questName, QUESTS, questStatus, repairRewards } from "./questlogic.js";
+import { applyQuestEvent, questsOf, questById, startQuest, cancelQuest, objectiveLine, questName, QUESTS, questStatus, repairRewards, settleQuestElo, questEloLabel } from "./questlogic.js";
+import { isPlaced, tierOf } from "./tiers.js";
+import { updateNameTag, requestLeaderboardRefresh } from "./lobby.js";
+import { eloToast, onTierChange } from "./rankfx.js";
 import { grantAchievements, grantTierFlashes, TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS } from "./cosmetics.js";
 import { featsOf, noteKitKill } from "./streaklogic.js";
 import { playtimeSeconds } from "./playtime.js";
@@ -40,7 +43,8 @@ export function victimCooldownOk(killerId, victimId, tick, cooldownTicks = Q.sam
 function announce(player, res) {
   if (!isValid(player)) return;
   for (const def of res.completed) {
-    msg(player, `§6§lQUEST COMPLETE: §r§e${def.name}`);
+    const due = res.elo?.find((x) => x.id === def.id);
+    msg(player, `§6§lQUEST COMPLETE: §r§e${def.name}${due ? ` §a+${due.e} Elo` : ""}`);
     title(player, "§6§lQUEST COMPLETE", `§e${def.name}`, 4, 40, 10);
     sound(player, "random.levelup", 1.1);
     sound(player, "firework.twinkle", 1);
@@ -60,6 +64,28 @@ export function announceUnlocks(player, unlocked) {
   announce(player, { completed: [], unlocked: { titles: unlocked.titles ?? [], flashes: unlocked.flashes ?? [], companions: unlocked.companions ?? [] } });
 }
 
+/**
+ * V2.13: pay earned quest Elo (in place, on the cached profile; the caller
+ * saves it in the SAME write as the ledger). Returns what was paid.
+ */
+function payQuestElo(p) {
+  const oldTier = tierOf(p);
+  const r = settleQuestElo(p, isPlaced(p));
+  return { ...r, oldTier };
+}
+
+/** After the save: name tag, toast, tier change, leaderboards (only when Elo was paid). */
+function afterQuestElo(player, p, r) {
+  if (!r.total) return;
+  try {
+    updateNameTag(player);
+    eloToast(player, r.before, r.after, "quest reward");
+    onTierChange(player, p.name, r.oldTier, tierOf(p));
+    requestLeaderboardRefresh();
+    console.log(`[TierPvP] quest Elo: ${p.name} +${r.total} (${r.keys.join(", ")}) ${r.before} -> ${r.after}`);
+  } catch {}
+}
+
 /** Feed one event to a player's profile; saves + announces. */
 export function feed(player, ev) {
   const p = profileOf(player);
@@ -68,8 +94,11 @@ export function feed(player, ev) {
   if (ach.length) res.unlocked.titles.push(...ach);
   const tf = grantTierFlashes(p); // V2.12 JESUS at LT2
   if (tf.length) res.unlocked.flashes.push(...tf);
-  if (res.changed || ach.length || tf.length) save(p);
+  const paid = payQuestElo(p); // V2.13 (also pays rewards that waited for placement)
+  if (res.changed || ach.length || tf.length || paid.total) save(p);
   announce(player, res);
+  if (res.elo?.length && !paid.total) msg(player, "§7Quest Elo is waiting: it is added when your placement ends (10 kills).");
+  afterQuestElo(player, p, paid);
   return res;
 }
 
@@ -166,6 +195,9 @@ export function questJoinCheck(player) {
   const r = repairRewards(p);
   const ach = grantAchievements(p, achCtx(p.id));
   const tf = grantTierFlashes(p); // V2.12: retroactive JESUS for players already at LT2+
+  const paid = payQuestElo(p); // V2.13: rewards that waited for placement (never twice)
+  if (paid.total) save(p);
+  afterQuestElo(player, p, paid);
   if (r.titles.length || r.flashes.length || (r.companions ?? []).length || ach.length || tf.length || r.trails?.length || r.celebrations?.length) {
     save(p);
     announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: [...r.flashes, ...tf], companions: r.companions ?? [], trails: r.trails ?? [], celebrations: r.celebrations ?? [] } });
@@ -238,7 +270,7 @@ export function questListText(p) {
   const icon = { done: "§a✔", active: "§e►", available: "§f○", locked: "§8✖", hidden: "§8?", auto: "§b◎" };
   return QUESTS.map((d) => {
     const st = questStatus(p, d);
-    return `${icon[st]} §7${d.secret && st !== "done" ? "§8REDACTED" : `§f${d.name} §8(${d.id})`}`;
+    return `${icon[st]} §7${d.secret && st !== "done" ? "§8REDACTED" : `§f${d.name} §8(${d.id}) §a${questEloLabel(d)}`}`;
   }).join("\n");
 }
 

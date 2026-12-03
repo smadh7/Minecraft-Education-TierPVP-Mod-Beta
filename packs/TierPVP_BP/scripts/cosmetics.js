@@ -8,6 +8,7 @@
 // =============================================================================
 import { CONFIG } from "./config.js";
 import { TIERS, tierForElo, isPlaced } from "./tiers.js";
+import { tsaTitleHeld } from "./tsalogic.js";
 import { isAdminName } from "./titles.js";
 import { holdsRole, liveRoles } from "./roleslogic.js";
 
@@ -27,7 +28,7 @@ import { holdsRole, liveRoles } from "./roleslogic.js";
  * @property {string} how      how to get it (shown when locked)
  * @property {"role"|"live"|"achievement"|"quest"|"secret"} cat
  * @property {"elo1"|"elo2"|"elo3"} [dynamic]  held only while the player holds that position
- * @property {"admin"|"dev"} [role]  only players with that role can use it
+ * @property {"admin"|"dev"|"tsa"} [role]  only players with that role can use it
  * @property {boolean} [earned] V2.7: never copied from an import - only earned in
  *   this world (quests / achievements re-derive it from validated data)
  */
@@ -37,6 +38,8 @@ export const TITLES = {
   // V2.8: exclusive DEV title - only while the player has the DEV role.
   dev: { id: "dev", name: "DEV", color: "§b§l", how: "Developers only (given by an admin)", cat: "role", role: "dev" },
   // V2.9.1: the developer role's exclusive title (same DEV role - existing developers keep everything).
+  // V2.13: TEMP SUBSTITUTE ADMIN (limited recovery role; only the bound player id).
+  tsa: { id: "tsa", name: "TEMP SUBSTITUTE ADMIN", color: "§6§l", how: "Only the TEMP SUBSTITUTE ADMIN (set by the ADMIN)", cat: "role", role: "tsa" },
   creative_mind: { id: "creative_mind", name: "CREATIVE MIND", color: "§d§l", how: "Developers only (DEV role, given by an admin)", cat: "role", role: "dev" },
   rookie: { id: "rookie", name: "Rookie", color: "§a", how: "Quest: First Blood", cat: "quest" },
   duelist: { id: "duelist", name: "Duelist", color: "§b", how: "Quest: Duelist", cat: "quest" },
@@ -280,7 +283,7 @@ export function cosOf(p) {
 export function hasTitle(p, id, dyn = {}) {
   const t = TITLES[id];
   if (!t) return false;
-  if (t.role) return roleTitleHeld(t.role, p?.name);
+  if (t.role) return roleTitleHeld(t.role, p?.name, p?.id);
   if (t.dynamic) return dyn[t.dynamic] === p.id;
   return cosOf(p).titles.includes(id);
 }
@@ -291,8 +294,9 @@ export function adminTitleShown(p) {
 }
 
 /** V2.8: may this player name use the role title `role` right now? */
-export function roleTitleHeld(role, name) {
+export function roleTitleHeld(role, name, id = undefined) {
   if (role === "admin") return isAdminName(name);
+  if (role === "tsa") return tsaTitleHeld(name, id); // V2.13: name AND the bound player id
   return holdsRole(liveRoles(), CONFIG, role, name);
 }
 

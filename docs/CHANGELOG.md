@@ -1,5 +1,117 @@
 # Changelog
 
+## v2.13.0 "Temp Substitute Admin, Quest Elo"
+
+Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used. Every stat, Elo, tier, quest, title, vow, cosmetic, role, setting and record is kept.
+
+### 1. TEMP SUBSTITUTE ADMIN (CHIANG_O): a limited recovery role
+CHIANG_O gets the title **TEMP SUBSTITUTE ADMIN**. It is **not** an admin role.
+
+**He can (and only this):**
+- recover stuck, frozen or softlocked players: input, camera, HUD, a broken match state, or a death that never respawned. This uses the same central recovery as the ADMIN and never changes Elo or stats.
+- send a player safely to the lobby (the duel ends without a winner, no Elo change);
+- rebuild the world with the existing safe reset (rebuild the lobby and every arena; players are sent home first; player data is never touched);
+- use the troubleshooting tools: the softlock check and diagnosis, the recovery log, `/tpvp:unstuck`, `/tpvp:recover <player>`.
+
+All of this is in **`/tsa`** (or `/tpvp:tsa`).
+
+**He cannot:** reset, edit or set Elo (`/setelo`, `/addelo`, `/resetstats`, Edit Elo, Set tier, Reset stats), import / export / restore data, manage ADMIN / DEV / MOD / BUILD roles, manage kits or approve Custom Kits, use or get the ADMIN Death Note, change server settings or game modes, run events, open `/admin`, or change his own role.
+
+**How it is enforced:**
+- The ADMIN checks (`admin.canAdmin`, `roles.isAdminPlayer`) are unchanged and never include this role, so every existing ADMIN handler keeps refusing him.
+- His three actions check `mayTsa(player, action)` **inside the handler** (also after every form and at the rebuild confirmation), not only by hiding buttons.
+
+**Identity:**
+- The role is stored in the world (`tpvp:tsa`) and tied to the player's **world id**, not just the name. At the first start it binds to CHIANG_O's existing profile, or to CHIANG_O's first join if he has none.
+- After that, another player using the name `CHIANG_O` gets nothing.
+- The role survives deaths, rejoins and restarts.
+- A damaged record is backed up and never overwritten; the role stays off until it is fixed.
+
+**ADMIN control:** `/admin` > **TEMP SUBSTITUTE ADMIN**: revoke, re-enable, re-bind (the next join with the name binds), or give it to another player. The ADMIN's own permissions are unchanged.
+
+**Display:** the role title in the Titles menu (only for the bound player), `/dev list`, the moderator staff list, the `/admin` entry, the `/tsa` panel and a join notice.
+
+### 2. Quests reward Elo
+**Audit:**
+- 25 quests, all **one-time**. There are no daily, weekly or repeatable quests in the code, so none were invented.
+- The reward ledger is ready for repeat cycles (one reward per cycle key, `id@cycle`), and this is tested with a synthetic repeatable quest.
+
+**Reward values (one-time, Elo added to your overall rating):**
+
+| Quest | Elo | Quest | Elo | Quest | Elo |
+|---|---|---|---|---|---|
+| First Blood | 5 | Clock In (nanami_1) | 10 | Kit Explorer | 10 |
+| Duelist | 5 | Structural Weak Point (nanami_2) | 15 | Sharpshooter | 10 |
+| Sparring Partner | 3 | Overtime (nanami_3) | 25 | Flawless Victory | 15 |
+| Shed the Weight (toji_1) | 10 | Express Line | 20 | CAPED AURA | 2 |
+| No Wasted Motion (toji_2) | 15 | Warm Up | 5 | Free Runner | 3 |
+| The Contract (toji_3) | 25 | Streak Starter | 5 | Splashdown | 5 |
+| New Blood | 5 | Comeback | 15 | Sky Walker | 10 |
+| Boss Hunter | 5 | Rampage | 20 | Legend of the Arena | 40 |
+| BUTTON LOVER (secret) | 3 | | | | |
+
+**Total for all 25: 286 Elo**, earned over hundreds of rated fights.
+
+**Reasoning:**
+- An even FFA kill is worth about 11 Elo (K 32 × 0.7) and an even duel win about 19.
+- **No quest pays more than half of the Elo that the PvP it requires already gives**, so quests are never a faster way to gain Elo than playing. A test enforces this rule for every quest.
+- Difficulty caps: easy ≤ 5, medium ≤ 10, hard ≤ 20, legendary 40.
+- Comeback (3 kills) and Flawless (2 duel wins) are hard but short, so they pay 15.
+- Non-PvP quests (practice, parkour, AFK, buttons, Water Clutch) pay 2–10 because they need no rated play.
+
+**Duplicate prevention:**
+- The reward is earned with the quest's **first claim**, in the same profile write as `claimed`, so a reward and its record can never be saved apart.
+  - If the world stops before that save, both are lost and the quest completes (and pays) once later.
+  - If it stops after the save, it is paid and recorded, and nothing pays again.
+- Each reward has a ledger key (`quests.elo`). A key that was already paid is never paid again: not by repeated events, re-completion, menus, `repairRewards`, rejoining, dying or restarting.
+- **No free Elo on update:** quests completed before V2.13 are already claimed, so they pay nothing (the quest book shows "completed before quest Elo existed").
+- Imports and reward repairs never pay Elo.
+
+**Placement:** during placement your Elo is frozen, so the reward waits in `quests.eloDue` and is paid once you are placed.
+
+**Leaderboards and tiers:** after a payment the name tag, Elo toast ("quest reward"), tier change, leaderboards and peak are updated.
+
+**Display:** the quest book list and detail page (with received / waiting / once), `/quest` list, and the "QUEST COMPLETE … +N Elo" message.
+
+**Export / import:**
+- Both ledgers are carried, but only for claimed quests and only with sane amounts.
+- A merge keeps every paid key from either side, so nothing is paid twice.
+
+### 3. Save-data and permission safety
+- New world property `tpvp:tsa`: written only by the ADMIN or on the one-time binding, with unknown fields kept. A damaged value is backed up (`tpvp:bak:damaged:tpvp:tsa`) and never overwritten.
+- New optional profile fields `quests.elo` and `quests.eloDue` are only written when a reward is earned. Existing profiles load unchanged, and unknown fields are kept (tested with a representative V2.12 profile: vows, pact, capes, `vowAsk`, quests and an unknown field).
+- Role changes go through the owner-only `manageTsa`. Binding happens once, and a bound record never re-binds by itself.
+
+### Tests and performance
+- New file **`v213-tsa-quests`** with 13 tests:
+  - TSA rules and identity (impostor with the same name);
+  - every Elo reset / edit route against CHIANG_O: the commands `/setelo`, `/addelo`, `/resetstats`, `/import`, `/export`, `/event`, `/admin`; the handlers `confirmEloEdit`, `confirmReset`, `adminPanel`, `eventsMenu`, `importMenu`, `exportMenu`, called directly even with a scripted confirmation;
+  - no roles, kits, Custom Kit approval, Death Note or TSA management;
+  - allowed actions (recover, lobby, rebuild prompt), revoke and re-enable;
+  - quest reward values and the balance rule;
+  - completion, duplicates, old completions, placement, rejoin / restart / interrupted saves, repeat cycles;
+  - runtime payment with a tier change and the leaderboard;
+  - export / import ledgers.
+- **Performance:** at 20 players over 120 s of mixed play, V2.12.0 and V2.13.0 make **identical** API calls per second (getComponent 245.6, getItem 100.5, world.setDynamicProperty 0.7) and run the same 52 repeating timers. The new features add no timers.
+- Soak with events, 6 simulated minutes at 1 / 2 / 5 / 10 / 15 / 20 players: 0 script errors, 0 invariant violations.
+
+### Known limitations
+- Everything is verified only in the simulated engine. **Nothing here proves real Minecraft behaviour.**
+- **Identity binding:** if CHIANG_O has no profile yet, the first player who joins with that exact name is bound. In Education, names come from school accounts. The ADMIN can re-bind at any time.
+- If the world owner makes CHIANG_O a **world operator**, Minecraft's own operator rights (and the older operator-only `/setup` and build-mode toggle) apply. That is outside this role, so don't make him an operator.
+- Quest Elo is one-time per quest; there are no repeatable quests yet.
+
+### In-game test checklist (Education 26.32 / 26.33, two players + CHIANG_O)
+1. CHIANG_O joins and sees the TEMP SUBSTITUTE ADMIN notice. `/tsa` opens. `/admin`, `/setelo`, `/addelo`, `/resetstats`, `/import`, `/event` and `/dev add` all refuse him.
+2. Freeze a player (for example during a duel countdown). CHIANG_O: `/tsa` > Recover a player > FULL RECOVERY. The player can move, with camera and HUD normal, and Elo is unchanged.
+3. CHIANG_O: `/tsa` > Send a player to the lobby during a duel. The duel ends without a winner and nobody's Elo changes.
+4. CHIANG_O: `/tsa` > Rebuild the world > Rebuild. The maps rebuild and every profile is intact.
+5. ADMIN: `/admin` > TEMP SUBSTITUTE ADMIN > Revoke. `/tsa` now refuses him; Re-enable restores it. Restart the world: still active.
+6. A player completes First Blood: "+5 Elo" in chat, the Elo toast, and the quest book shows "(received)". Kill again: no second reward. Rejoin and restart: no extra Elo.
+7. A new player (in placement) completes a quest: the reward shows "waiting" and is paid once after 10 kills.
+8. An old player with quests done before V2.13: no Elo appears on join.
+9. Export a profile with a paid quest, import it into another world, and complete nothing: no Elo is added.
+
 ## v2.12.0 "Staff, Custom Kits and the Death Note"
 
 Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used. Every stat, unlock, setting, vow, pact, staff record and Ice Boat time is kept.

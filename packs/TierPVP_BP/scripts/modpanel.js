@@ -15,6 +15,7 @@ import { isMod, isAdminPlayer, roleState, buildPanel, canBuild } from "./roles.j
 import { staffList } from "./roleslogic.js";
 import { softlockMenu } from "./softlock.js";
 import { openKitLab } from "./customkits.js";
+import { tsaListLine, liveTsa } from "./tsalogic.js";
 
 /** MODERATOR (or the ADMIN, to see what moderators see). */
 export function canModerate(player) {
@@ -41,7 +42,7 @@ export async function modPanel(player) {
     }
     if (r.selection === 1) {
       const l = staffList(roleState(), CONFIG);
-      await showForm(player, new ActionFormData().title("§lStaff").body(l.length ? l.map((e) => `${e.role === "dev" ? "§b[DEV]" : "§3[MODERATOR]"} §f${e.n}${e.fixed ? " §8(config)" : ""}`).join("\n") : "§7No staff yet.").button("§0Back"));
+      await showForm(player, new ActionFormData().title("§lStaff").body(l.length ? l.map((e) => `${e.role === "dev" ? "§b[DEV]" : "§3[MODERATOR]"} §f${e.n}${e.fixed ? " §8(config)" : ""}`).join("\n") + `\n${tsaListLine(liveTsa())}` : `§7No staff yet.\n${tsaListLine(liveTsa())}`).button("§0Back"));
       continue;
     }
     if (r.selection === 2) return canBuild(player) ? buildPanel(player) : msg(player, "§cBuild tools need a staff or BUILD role.");

@@ -67,7 +67,7 @@ test("disconnect between quest completion and the unlock: the next join repairs 
 
 test("unlocks are saved at once (quest feed, achievement check, join, minute check)", () => {
   const q = readFileSync(new URL("../packs/TierPVP_BP/scripts/quests.js", import.meta.url), "utf8");
-  assert.match(q, /if \(res\.changed \|\| ach\.length \|\| tf\.length\) save\(p\);/);
+  assert.match(q, /if \(res\.changed \|\| ach\.length \|\| tf\.length(?: \|\| paid\.total)?\) save\(p\);/ /* V2.13: + quest Elo in the same write */);
   assert.equal((q.match(/if \(ach\.length \|\| tf\.length\) \{\s*save\(p\);/g) ?? []).length, 2);
   const ui = readFileSync(new URL("../packs/TierPVP_BP/scripts/v24ui.js", import.meta.url), "utf8");
   assert.match(ui, /setCapeOn\(p, !capeOn\(p\)\);\s*save\(p\);/, "the cape toggle is saved at once");

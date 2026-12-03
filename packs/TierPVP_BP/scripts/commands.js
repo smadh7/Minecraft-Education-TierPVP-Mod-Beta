@@ -18,6 +18,7 @@ import { leavePractice } from "./practice.js";
 import { leaveClutch, leaveClutchQueue, clutchMenu, trainMenu, startTraining, joinClutchQueue, isClutchQueued } from "./clutch.js";
 import { parkourMenu, quitParkour, parkourTimesText } from "./annex.js";
 import { toggleAfk, leaveAfk } from "./afk.js";
+import { tsaPanel, mayTsa } from "./tsa.js";
 import { adminPanel, canAdmin, pickProfile, confirmEloEdit, confirmReset, eventsMenu } from "./admin.js";
 import { playtimeSeconds, playtimeOfName } from "./playtime.js";
 import { fmtDurationLong } from "./format.js";
@@ -356,12 +357,13 @@ export function registerCommands(reg) {
   reg.registerCommand(
     def("unstuck", "[Admin] Softlock check: diagnose and recover a stuck player (input, camera, game mode, session). Never changes Elo.", { opt: [P("player", CustomCommandParamType.String)] }),
     playerCmd(async (player, name) => {
-      if (!canAdmin(player)) return msg(player, "§cOnly the admin can use the softlock recovery.");
+      if (!canAdmin(player) && !mayTsa(player, "recover")) return msg(player, "§cOnly the admin (or the TEMP SUBSTITUTE ADMIN) can use the softlock recovery.");
+      const ok = () => canAdmin(player) || mayTsa(player, "recover");
       const q = typeof name === "string" ? name.trim().toLowerCase() : "";
       const t = q ? world.getAllPlayers().find((p) => p.name.toLowerCase() === q) ?? world.getAllPlayers().find((p) => p.name.toLowerCase().startsWith(q)) : undefined;
       if (q && !t) return msg(player, `§cNo online player matches '${name}'.`);
-      if (t) await playerRecoveryMenu(player, t.id, () => canAdmin(player));
-      else await softlockMenu(player, () => canAdmin(player));
+      if (t) await playerRecoveryMenu(player, t.id, ok);
+      else await softlockMenu(player, ok);
     })
   );
 
@@ -374,7 +376,7 @@ export function registerCommands(reg) {
     playerCmd((player, name) => {
       const q = typeof name === "string" ? name.trim().toLowerCase() : "";
       if (q) {
-        if (!canAdmin(player)) return msg(player, "§cOnly the admin can recover another player. Use §f/tpvp:recover§c on yourself.");
+        if (!canAdmin(player) && !mayTsa(player, "recover")) return msg(player, "§cOnly the admin (or the TEMP SUBSTITUTE ADMIN) can recover another player. Use §f/tpvp:recover§c on yourself.");
         const t = world.getAllPlayers().find((p) => p.name.toLowerCase() === q) ?? world.getAllPlayers().find((p) => p.name.toLowerCase().startsWith(q));
         if (!t) return msg(player, `§cNo online player matches '${name}'.`);
         const done = fullRecover(t, player.name);
@@ -407,6 +409,11 @@ export function registerCommands(reg) {
   reg.registerCommand(
     def("mod", "MODERATOR panel: recover stuck players, staff list, build tools, Custom Kit Lab."),
     playerCmd((player) => modPanel(player))
+  );
+  // V2.13: TEMP SUBSTITUTE ADMIN panel (recovery / lobby / world rebuild only; checked in every handler).
+  reg.registerCommand(
+    def("tsa", "TEMP SUBSTITUTE ADMIN panel: recover stuck players, send players to the lobby, rebuild the world."),
+    playerCmd((player) => tsaPanel(player))
   );
   reg.registerCommand(
     def("kitlab", "Custom Kit Lab (DEV / MODERATOR / ADMIN): propose kits - only the ADMIN approves."),

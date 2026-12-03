@@ -25,6 +25,7 @@ import * as R from "./roleslogic.js";
 import { readJsonProp } from "./safestore.js";
 import { session } from "./state.js";
 import { msg, actionbar, sound, isValid, teleport, showForm, dim } from "./util.js";
+import { tsaListLine, liveTsa } from "./tsalogic.js";
 import { isAdminName } from "./titles.js";
 import { sendToLobby, updateNameTag } from "./lobby.js";
 import { ALL_ARENAS, AFK_ARENA, arenaBounds } from "./arenas.js";
@@ -400,7 +401,7 @@ export function devCommand(player, action, name, role = undefined) {
   if (!isAdminPlayer(player)) return msg(player, "§cOnly admins can manage staff.");
   if (action === "list") {
     const l = R.staffList(roleState(), CONFIG);
-    return msg(player, l.length ? `§bSTAFF (${l.length}): §f${l.map((e) => `${e.n} ${e.role === "dev" ? "§b[DEV]" : "§3[MODERATOR]"}${e.fixed ? " §8(config)" : ""}§f`).join("§7, §f")}` : "§7No staff yet. §8/dev add <player> dev|mod");
+    return msg(player, `${tsaListLine(liveTsa())}\n` + (l.length ? `§bSTAFF (${l.length}): §f${l.map((e) => `${e.n} ${e.role === "dev" ? "§b[DEV]" : "§3[MODERATOR]"}${e.fixed ? " §8(config)" : ""}§f`).join("§7, §f")}` : "§7No staff yet. §8/dev add <player> dev|mod")); // V2.13: + TEMP SUBSTITUTE ADMIN line
   }
   if (typeof name !== "string" || !name.trim()) return msg(player, `§cUsage: /dev ${action} <player>${action === "remove" ? "" : " dev|mod"}`);
   const who = name.trim();

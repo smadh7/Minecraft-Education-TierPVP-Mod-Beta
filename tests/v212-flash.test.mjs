@@ -83,7 +83,7 @@ test("JESUS unlock: at LT2+, retroactive, once, never before placement, kept aft
 test("JESUS unlock is wired into join, kills (feed), the achievement check and the minute check", () => {
   const src = readFileSync(new URL("../packs/TierPVP_BP/scripts/quests.js", import.meta.url), "utf8");
   assert.equal((src.match(/grantTierFlashes\(p\)/g) ?? []).length, 4);
-  assert.match(src, /if \(res\.changed \|\| ach\.length \|\| tf\.length\) save\(p\);/);
+  assert.match(src, /if \(res\.changed \|\| ach\.length \|\| tf\.length(?: \|\| paid\.total)?\) save\(p\);/ /* V2.13: + quest Elo in the same write */);
 });
 
 test("TRAIN CHOKE V2.12 pacing: slower build-up, real train untouched by overlays, one clear impact", () => {

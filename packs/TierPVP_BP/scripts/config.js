@@ -6,7 +6,7 @@
 // =============================================================================
 
 /** Add-on version (written into exports; checked against the manifests by the tests). */
-export const ADDON_VERSION = "2.12.0";
+export const ADDON_VERSION = "2.13.0";
 
 export const CONFIG = {
   /** Namespace used for commands, tags, dynamic properties and scoreboards. */
@@ -329,6 +329,14 @@ export const CONFIG = {
      */
     allowOperators: false,
   },
+
+  // ---------------------------------------------------------------------------
+  //  V2.13 TEMP SUBSTITUTE ADMIN (tsalogic.js): a LIMITED recovery role, not an
+  //  admin - recover stuck players, send players to the lobby, rebuild the
+  //  world. Bound to the player's world id on first sight; the ADMIN can
+  //  revoke / re-bind / reassign it in /admin (stored in the world).
+  // ---------------------------------------------------------------------------
+  tempAdmin: { name: "CHIANG_O", enabled: true },
 
   // ---------------------------------------------------------------------------
   //  V2.8 roles (see roleslogic.js). ADMIN stays config-only (admin.names).

@@ -35,6 +35,8 @@ import { grantUnlocks } from "./cosmetics.js";
  * @property {string[]} [requires]
  * @property {"easy"|"medium"|"hard"|"legendary"} [diff] V2.7 difficulty
  * @property {Objective[]} objectives
+ * @property {number} [elo] V2.13: Elo reward override (default: QUEST_ELO)
+ * @property {"daily"|"weekly"} [repeat] V2.13: repeatable (Elo once per cycle; no quest uses it yet)
  * @property {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[], capes?:string[]}} rewards
  */
 
@@ -219,6 +221,114 @@ export const QUESTS = [
 ];
 
 export const QUEST_IDS = QUESTS.map((q) => q.id);
+
+// -----------------------------------------------------------------------------
+//  V2.13 quest Elo rewards.
+//  Sized against real PvP: an even FFA kill is worth about 11 Elo (K 32 x 0.7),
+//  an even duel win about 19. A quest never pays more than about half of the
+//  Elo that the PvP it requires already gives, and every reward is ONE-TIME
+//  (all current quests are one-time quests). All 25 quests together: 286 Elo.
+//  Comeback (3 kills) and Flawless (2 duel wins) are hard but short: 15, not 20.
+//  Non-combat quests (practice, parkour, AFK, buttons, Water Clutch) pay the
+//  least, because they need no rated play.
+// -----------------------------------------------------------------------------
+export const QUEST_ELO = Object.freeze({
+  first_blood: 5, duelist: 5, sparring: 3,
+  toji_1: 10, toji_2: 15, toji_3: 25,
+  nanami_1: 10, nanami_2: 15, nanami_3: 25,
+  express_line: 20, warm_up: 5, streak_starter: 5, comeback: 15, rampage: 20,
+  kit_explorer: 10, sharpshooter: 10, flawless: 15,
+  caped_aura: 2, free_runner: 3, splashdown: 5, sky_walker: 10,
+  new_blood: 5, boss_hunter: 5, arena_legend: 40,
+  button_lover: 3,
+});
+/** Hard cap for one quest's reward (an even FFA kill is ~11; arena_legend = 40). */
+export const QUEST_ELO_MAX = 40;
+/** Rating ceiling (same as eloedit.ELO_MAX). */
+const ELO_CEIL = 5000;
+
+/** Elo reward of a quest (0 = none). */
+export function questElo(def) {
+  const v = !def ? undefined : typeof def.elo === "number" ? def.elo : QUEST_ELO[def.id];
+  return typeof v === "number" && Number.isInteger(v) && v > 0 ? Math.min(v, QUEST_ELO_MAX) : 0;
+}
+
+/**
+ * Ledger key of one reward: the quest id for one-time quests; a repeatable
+ * quest (def.repeat, none exist yet) pays once per cycle: "id@cycle".
+ */
+export function rewardKey(def, cycle = "") {
+  return def.repeat && cycle ? `${def.id}@${cycle}` : def.id;
+}
+
+/** quests.elo = paid {key: amount}; quests.eloDue = earned, waiting for placement {key: amount}. Only created when used. */
+function ledgers(q) {
+  if (!isObj(q.elo)) q.elo = {};
+  if (!isObj(q.eloDue)) q.eloDue = {};
+  return q;
+}
+
+/**
+ * Record a quest's Elo reward as EARNED (idempotent per ledger key). It is
+ * paid by settleQuestElo - in the same profile write, so the reward and its
+ * record can never be saved apart.
+ * @returns {number} amount newly earned (0 = none / already recorded)
+ */
+export function creditQuestElo(p, def, cycle = "") {
+  const e = questElo(def);
+  if (!e) return 0;
+  const q = ledgers(questsOf(p));
+  const k = rewardKey(def, cycle);
+  if (q.elo[k] !== undefined || q.eloDue[k] !== undefined) return 0;
+  q.eloDue[k] = e;
+  return e;
+}
+
+/**
+ * Pay earned rewards into the overall Elo. During placement (Elo frozen)
+ * they wait and are paid once the player is placed. A key that was already
+ * paid is dropped, never paid twice.
+ * @returns {{total:number, before:number, after:number, keys:string[]}}
+ */
+export function settleQuestElo(p, placed) {
+  const before = typeof p.elo === "number" && Number.isFinite(p.elo) ? p.elo : 0;
+  const out = { total: 0, before, after: before, keys: [] };
+  const q = questsOf(p);
+  if (!isObj(q.eloDue) || !Object.keys(q.eloDue).length) return out;
+  ledgers(q);
+  for (const [k, v] of Object.entries(q.eloDue)) {
+    if (q.elo[k] !== undefined || !(typeof v === "number" && Number.isInteger(v) && v > 0 && v <= QUEST_ELO_MAX)) {
+      delete q.eloDue[k]; // already paid / damaged: never paid (again)
+      continue;
+    }
+    if (!placed) continue;
+    q.elo[k] = v;
+    delete q.eloDue[k];
+    out.total += v;
+    out.keys.push(k);
+  }
+  if (out.total) {
+    p.elo = Math.min(ELO_CEIL, Math.max(0, Math.round(before + out.total)));
+    if (typeof p.peak !== "number" || p.peak < p.elo) p.peak = p.elo;
+    out.after = p.elo;
+  }
+  return out;
+}
+
+/** Elo state of one quest for menus: "paid" | "due" (waiting for placement) | "none" (done before V2.13 / no reward) | "open". */
+export function questEloState(p, def) {
+  const q = questsOf(p);
+  if (!questElo(def)) return "none";
+  if (isObj(q.elo) && q.elo[def.id] !== undefined) return "paid";
+  if (isObj(q.eloDue) && q.eloDue[def.id] !== undefined) return "due";
+  return q.done.includes(def.id) ? "none" : "open";
+}
+
+/** "+10 Elo" label for menus ("" = no Elo reward). */
+export function questEloLabel(def) {
+  const e = questElo(def);
+  return e ? `+${e} Elo` : "";
+}
 export const questById = (id) => QUESTS.find((q) => q.id === id);
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -371,10 +481,11 @@ export function objectiveDelta(o, ev) {
  * Completes quests and grants rewards (once). Pure: mutates only `p`.
  * @param {any} p profile
  * @param {QuestEvent} ev
- * @returns {{changed:boolean, completed:QuestDef[], unlocked:{titles:string[], flashes:string[], companions:string[]}}}
+ * @returns {{changed:boolean, completed:QuestDef[], unlocked:{titles:string[], flashes:string[], companions:string[]}, elo?:{id:string, e:number}[]}}
  */
 export function applyQuestEvent(p, ev) {
   const q = questsOf(p);
+  /** @type {{changed:boolean, completed:QuestDef[], unlocked:{titles:string[], flashes:string[], companions:string[]}, elo?:{id:string, e:number}[]}} */
   const res = { changed: false, completed: [], unlocked: { titles: [], flashes: [], companions: [] } };
   const targets = QUESTS.filter((d) => !q.done.includes(d.id) && (d.secret || d.auto ? true : q.active === d.id));
   for (const def of targets) {
@@ -393,6 +504,8 @@ export function applyQuestEvent(p, ev) {
       const r = completeQuest(p, def);
       res.changed = true;
       res.completed.push(def);
+      const due = questsOf(p).eloDue?.[def.id];
+      if (due) (res.elo ??= []).push({ id: def.id, e: due }); // V2.13 (key only present when earned)
       res.unlocked.titles.push(...r.titles);
       res.unlocked.flashes.push(...r.flashes);
       res.unlocked.companions.push(...r.companions);
@@ -409,6 +522,10 @@ export function completeQuest(p, def) {
   if (q.active === def.id) q.active = "";
   if (q.claimed.includes(def.id)) return { titles: [], flashes: [], companions: [] };
   q.claimed.push(def.id);
+  // V2.13: the Elo reward is earned with the FIRST claim only (same write as
+  // `claimed`). Quests completed before V2.13 are already claimed: no Elo is
+  // handed out retroactively, and repairRewards never pays Elo.
+  creditQuestElo(p, def);
   return grantUnlocks(p, def.rewards);
 }
 

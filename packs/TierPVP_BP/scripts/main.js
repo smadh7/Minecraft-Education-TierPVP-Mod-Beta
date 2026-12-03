@@ -55,6 +55,7 @@ import "./cartpvp.js"; // V2.8 Cart PvP cart cleanup
 import "./mapfog.js"; // V2.8 map fog (The End Dimension)
 import "./iceboat.js"; // 2.9 Ice Boat Racing (isolated attraction)
 import "./deathnote.js"; // V2.12 ADMIN Death Note item
+import { tsaOnJoin } from "./tsa.js"; // V2.13 TEMP SUBSTITUTE ADMIN
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 // V2.12: a held / watching victim goes home through the central recovery
@@ -177,6 +178,7 @@ world.afterEvents.playerSpawn.subscribe((ev) => {
   noteSpawn(player.id); // V2.12: the death (if any) is complete
   if (ev.initialSpawn) {
     system.runTimeout(() => onJoin(player), 5);
+    system.runTimeout(() => isValid(player) && tsaOnJoin(player), 6); // V2.13
   } else {
     // Respawn after a death (doImmediateRespawn): practice -> back into the
     // pit for the next round; everything else -> back to spawn, clean.

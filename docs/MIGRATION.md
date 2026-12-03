@@ -1,3 +1,26 @@
+# Upgrading to V2.13.0
+
+**Short version:** install `TierPVP-v2.13.0.mcaddon` (both packs) over V2.12.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays 28, and no profile is rewritten on load.
+
+## What happens on the first start
+1. **TEMP SUBSTITUTE ADMIN:** if a profile named `CHIANG_O` exists (exactly one, not an unlinked import), the role is bound to that player's id and stored in `tpvp:tsa`. Otherwise it binds when CHIANG_O first joins.
+2. **Quests:** nothing changes for quests already completed. They are already claimed, so no Elo is handed out on update. Quests completed from now on pay their Elo once.
+3. Nothing else changes on disk.
+
+## New data (only written when used)
+- `tpvp:tsa` (world): `{v, name, id, on, by, at}` plus any unknown fields, which are kept. A damaged value is copied to `tpvp:bak:damaged:tpvp:tsa` and never overwritten.
+- `quests.elo`: `{questKey: amount}`, rewards already paid.
+- `quests.eloDue`: `{questKey: amount}`, rewards earned during placement and waiting.
+
+Both quest ledgers are carried by `/export` / `/import`, only for claimed quests and only with amounts up to 40. A merge keeps every paid key.
+
+## Settings (`config.js`)
+- `tempAdmin: { name: "CHIANG_O", enabled: true }`: the default holder. After the first binding, the stored record (ADMIN-managed) decides.
+- Quest rewards: `questlogic.js` `QUEST_ELO` (cap `QUEST_ELO_MAX` = 40).
+
+## Rolling back
+Install V2.12.0 again. V2.12 ignores `tpvp:tsa`, `quests.elo` and `quests.eloDue` (CHIANG_O has no role there). Elo already paid by quests stays in the rating.
+
 # Upgrading to V2.12.0
 
 **Short version:** install `TierPVP-v2.12.0.mcaddon` (both packs) over V2.11.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays 28, and no profile is rewritten on load.

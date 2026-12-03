@@ -26,7 +26,7 @@ import { vowsOf } from "./vowlogic.js";
 import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS, CAPES, roleTitleHeld } from "./cosmetics.js";
 import { cleanFeats, mergeFeats } from "./streaklogic.js";
 import { getKit } from "./kits.js";
-import { QUESTS } from "./questlogic.js";
+import { QUESTS, QUEST_ELO_MAX } from "./questlogic.js";
 import { MACE_VARIANTS, LAYOUT_SLOT_MAX } from "./loadout.js";
 import { cleanClutch, clutchChoice, mergeClutch, sameClutch } from "./clutchlogic.js";
 import { cleanPk, cleanEggs, mergePk } from "./annexlogic.js";
@@ -608,7 +608,7 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
     if (dropped) notes.push(`${name}: ${dropped} V2.7 title(s) not copied (re-earned from quests / achievements here)`);
     const flashes = uniqStr(c.flashes, (f) => !!FLASHES[f] && !FLASHES[f].free);
     const companions = uniqStr(c.companions, (x) => !!COMPANIONS[x]);
-    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || roleTitleHeld(TITLES[t].role, raw.name ?? name)) && !TITLES[t].earned;
+    const okTitle = (t) => typeof t === "string" && !!TITLES[t] && (!TITLES[t].role || roleTitleHeld(TITLES[t].role, raw.name ?? name, raw.id)) && !TITLES[t].earned;
     out.cos = {
       title: okTitle(c.title) ? c.title : "",
       flash: typeof c.flash === "string" && FLASHES[c.flash] ? c.flash : "",
@@ -650,6 +650,20 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
       claimed: uniqStr(q.claimed, known).filter((id) => done.includes(id)),
       started,
     };
+    // V2.13 quest Elo ledgers (paid / waiting for placement): only for claimed
+    // quests, only sane amounts, and only written when present.
+    const claimedSet = new Set(out.quests.claimed);
+    const ledger = (obj) => {
+      const o = {};
+      if (obj && typeof obj === "object" && !Array.isArray(obj))
+        for (const [k, v] of Object.entries(obj)) if (claimedSet.has(k.split("@")[0]) && Number.isInteger(v) && v > 0 && v <= QUEST_ELO_MAX) o[k] = v;
+      return o;
+    };
+    const paid = ledger(q.elo);
+    const due = ledger(q.eloDue);
+    for (const k of Object.keys(paid)) delete due[k];
+    if (Object.keys(paid).length) out.quests.elo = paid;
+    if (Object.keys(due).length) out.quests.eloDue = due;
   }
   if (raw.layouts && typeof raw.layouts === "object" && !Array.isArray(raw.layouts)) {
     const layouts = {};
@@ -772,6 +786,13 @@ export function mergeV24(incoming, existing, policy = "skip") {
     const done = union(eq.done, iq.done);
     p.quests = { active: eq.active || iq.active || "", prog, done, claimed: union(eq.claimed, iq.claimed).filter((id) => done.includes(id)), started: { ...(iq.started ?? {}), ...(eq.started ?? {}) } };
     if (p.quests.active && done.includes(p.quests.active)) p.quests.active = "";
+    // V2.13: a reward paid on either side stays paid (never paid again);
+    // earned-but-waiting ones are kept unless already paid.
+    const paid = { ...(iq.elo ?? {}), ...(eq.elo ?? {}) };
+    const due = { ...(iq.eloDue ?? {}), ...(eq.eloDue ?? {}) };
+    for (const k of Object.keys(paid)) delete due[k];
+    if (Object.keys(paid).length) p.quests.elo = paid;
+    if (Object.keys(due).length) p.quests.eloDue = due;
   }
   if (e.layouts || p.layouts) p.layouts = { ...(p.layouts ?? {}), ...(e.layouts ?? {}) };
   if (typeof e.mace === "string") p.mace = e.mace;

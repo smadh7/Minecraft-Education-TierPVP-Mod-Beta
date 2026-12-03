@@ -13,7 +13,7 @@ import { session } from "./state.js";
 import { profileOf, save } from "./data.js";
 import { showForm, msg, sound } from "./util.js";
 import { KITS, getKit } from "./kits.js";
-import { QUESTS, LINES, questStatus, questName, questDesc, objectiveLine, questFraction, questsOf, questById } from "./questlogic.js";
+import { QUESTS, LINES, questStatus, questName, questDesc, objectiveLine, questFraction, questsOf, questById, questEloLabel, questEloState } from "./questlogic.js";
 import { startQuestFor, cancelQuestFor, questHudOn, setQuestHud } from "./quests.js";
 import { TITLES, TITLE_IDS, FLASHES, FLASH_IDS, COMPANIONS, COMPANION_IDS, roleTitleHeld, hasTitle, hasFlash, hasCompanion, cosOf, equipTitle, equipFlash, equipCompanion, shownTitle, equippedFlash, equippedCompanion } from "./cosmetics.js";
 import { TRAILS, TRAIL_IDS, CELEBRATIONS, CELEBRATION_IDS, hasTrail, hasCelebration, equipTrail, equipCelebration, equippedTrail, equippedCelebration } from "./cosmetics.js";
@@ -166,7 +166,7 @@ export async function questMenu(player) {
       const st = questStatus(p, d);
       const line = LINES[d.line];
       const diff = d.diff && DIFFICULTY[d.diff] ? ` ${DIFFICULTY[d.diff].color}${DIFFICULTY[d.diff].name}§r§8` : "";
-      form.button(`§0${questName(p, d)} ${STATUS_TXT[st]}\n§8${d.secret && st !== "done" ? "REDACTED" : `${line.name.slice(0, 22)}${diff} ${bar(questFraction(p, d), 8)}`}`, ICON[st]);
+      form.button(`§0${questName(p, d)} ${STATUS_TXT[st]}\n§8${d.secret && st !== "done" ? "REDACTED" : `${line.name.slice(0, 22)}${diff} ${bar(questFraction(p, d), 8)} §2${questEloLabel(d)}`}`, ICON[st]);
     }
     form.button(BACK);
     const res = await showForm(player, form);
@@ -188,6 +188,9 @@ async function questDetail(player, def) {
     ...(def.rewards.celebrations ?? []).map((c) => `§7Celebration: §e${CELEBRATIONS[c].name}`),
     ...(def.rewards.capes ?? []).map((c) => `§7Cosmetic: §a${CAPES[c]?.name ?? c}`),
   ];
+  // V2.13 quest Elo (one-time; paid once, after the quest is really completed)
+  const eloSt = questEloState(p, def);
+  if (questEloLabel(def)) rewards.unshift(`§7Elo: §a${questEloLabel(def)} ${{ paid: "§2(received)", due: "§e(added when your placement ends)", none: "§8(completed before quest Elo existed)", open: "§8(once)" }[eloSt]}`);
   const diff = def.diff && DIFFICULTY[def.diff] ? `${DIFFICULTY[def.diff].color}${DIFFICULTY[def.diff].name}§r` : "";
   const body = [
     `${line.color}§l${line.name}`,
@@ -275,7 +278,7 @@ export async function titlesMenu(player) {
  * live, unlocked permanent, then locked.
  */
 export function titleOrder(p, dyn = {}) {
-  const ids = TITLE_IDS.filter((id) => !TITLES[id].role || roleTitleHeld(TITLES[id].role, p?.name));
+  const ids = TITLE_IDS.filter((id) => !TITLES[id].role || roleTitleHeld(TITLES[id].role, p?.name, p?.id));
   const rank = (id) => {
     const t = TITLES[id];
     if (t.role) return 0;
