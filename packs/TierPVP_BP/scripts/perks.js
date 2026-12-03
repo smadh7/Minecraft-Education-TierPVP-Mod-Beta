@@ -115,7 +115,7 @@ export function perkAfterHurt(victim, attacker, source) {
 
 // Valor: Absorption I after a legit kill (after the kit refill, which wipes effects).
 onV24((e) => {
-  if (e.type !== "kill" || !(typeof e.farm === "number" && e.farm > 0)) return;
+  if (e.type !== "kill" || !(typeof e.farm === "number" && e.farm > 0) || e.trade) return; // V2.12: never on a dead killer (trade)
   const killer = e.killer;
   if (!killer || e.kitId !== "paladin") return;
   system.runTimeout(() => {

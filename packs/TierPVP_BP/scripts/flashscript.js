@@ -169,6 +169,11 @@ const SCRIPTS = {
   // V2.8 TRAIN CHOKE (original staging of a "superhuman vs. passing train"
   // archetype - no copyrighted scene, dialogue or likeness).
   train_choke: () => {
+    // V2.12 re-paced (90 -> 112 ticks): a slow, readable build-up - grab,
+    // lift, hold, the glare of the oncoming headlight (4 calm cuts of 3-8
+    // ticks instead of 4-tick flicker) - then the REAL 3D train passes for
+    // 48 ticks with fewer cars / sparks (less clutter), a clear hurl, one
+    // explosion as the impact, and a quiet ending on the killer.
     /** @type {any[]} */
     const out = [
       fade(0, BLACK, 0.1, 0.05, 0.3),
@@ -179,39 +184,40 @@ const SCRIPTS = {
       s(6, "mob.irongolem.hit", 0.7),
       p(8, "minecraft:critical_hit_emitter", "a@0,0,1.5"),
       actor(8, "lift"),
-      killer(10, "glide", { to: "a@-0.3,-1,0", dur: 6 }),
-      s(10, "note.didgeridoo", 0.5),
-      cam(12, [2.6, 0.2, 0.2], { from: "A", look: "A@0,0,1.8", ease: 10, sky: true }),
-      s(18, "note.didgeridoo", 0.5),
-      sub(20, "§7*distant horn*"),
+      killer(12, "glide", { to: "a@-0.3,-1,0", dur: 10 }),
+      s(12, "note.didgeridoo", 0.5),
+      cam(16, [2.6, 0.2, 0.2], { from: "A", look: "A@0,0,1.8", ease: 16, sky: true }),
+      s(22, "note.didgeridoo", 0.5),
+      sub(28, "§7*distant horn*"),
+      s(28, "note.didgeridoo", 0.4),
       // The train arrives behind the victim.
-      train(22, { lane: 1.6, from: -46, to: 40, cars: 6, dur: 40 }),
-      s(22, "minecart.base", 0.8),
-      cam(24, [-6, 1.2, 0.4], { from: "A", look: "A@0,1.6,1.6", ease: 14, sky: true }),
+      train(38, { lane: 1.6, from: -46, to: 40, cars: 5, dur: 48 }),
+      s(38, "minecart.base", 0.8),
+      cam(40, [-6, 1.2, 0.4], { from: "A", look: "A@0,1.6,1.6", ease: 16, sky: true }),
     ];
-    // Grinding against the cars: sparks + grinding every few ticks.
-    for (let t = 30; t <= 54; t += 4) {
-      out.push(p(t, "minecraft:lava_particle", "a@0,0.9,1.4", { ring: 0.35, n: 4 }));
+    // Grinding against the cars: sparks + grinding every 6 ticks (V2.11: every 4).
+    for (let t = 46; t <= 76; t += 6) {
+      out.push(p(t, "minecraft:lava_particle", "a@0,0.9,1.4", { ring: 0.35, n: 3 }));
       out.push(p(t, "minecraft:critical_hit_emitter", "a@0,0.8,1.5"));
-      out.push(s(t, t % 8 === 2 ? "block.grindstone.use" : "random.anvil_use", 1.4 + ((t / 4) % 3) * 0.1));
-      if (t % 8 === 6) out.push(actor(t, "shake"));
+      out.push(s(t, t % 12 === 10 ? "block.grindstone.use" : "random.anvil_use", 1.4 + ((t / 6) % 3) * 0.1));
+      if (t % 12 === 4) out.push(actor(t, "shake"));
     }
     out.push(
-      s(36, "note.didgeridoo", 0.6),
-      cam(38, [1.8, -1.2, 0.8], { from: "A", look: "A@0,0,1.6", ease: 12 }),
-      cam(48, [0, -5, 2.4], { from: "A", look: "A@0,0,1.2", ease: 10, sky: true }),
+      s(50, "note.didgeridoo", 0.6),
+      cam(52, [1.8, -1.2, 0.8], { from: "A", look: "A@0,0,1.6", ease: 14 }),
+      cam(66, [0, -5, 2.4], { from: "A", look: "A@0,0,1.2", ease: 12, sky: true }),
       // The hurl.
-      s(58, "mob.irongolem.crack", 0.8),
-      actor(60, "launch"),
-      p(60, "minecraft:knockback_roar_particle", "a"),
-      s(60, "wind_charge.burst", 0.7),
-      line(60, "minecraft:white_smoke_particle", "a", "a+up6", 12),
-      cam(62, [3.8, -2.6, 2.2], { from: "A", look: "a+up3", ease: 8, sky: true }),
-      actor(68, "land"),
-      p(70, "minecraft:huge_explosion_emitter", "a@0,0,0.2"),
-      s(70, "random.explode", 1.1),
-      killer(72, "pose", { look: "a" }),
-      cam(74, [2.2, -0.8, 1.4], { from: "K", look: "K@0,0,1.4", ease: 10 }),
+      s(81, "mob.irongolem.crack", 0.8),
+      actor(84, "launch"),
+      p(84, "minecraft:knockback_roar_particle", "a"),
+      s(84, "wind_charge.burst", 0.7),
+      line(84, "minecraft:white_smoke_particle", "a", "a+up6", 12),
+      cam(86, [3.8, -2.6, 2.2], { from: "A", look: "a+up3", ease: 8, sky: true }),
+      actor(92, "land"),
+      p(94, "minecraft:huge_explosion_emitter", "a@0,0,0.2"),
+      s(94, "random.explode", 1.1),
+      killer(96, "pose", { look: "a" }),
+      cam(98, [2.2, -0.8, 1.4], { from: "K", look: "K@0,0,1.4", ease: 12 }),
     );
     return out;
   },
@@ -500,12 +506,14 @@ export const LIMBS = {
     [7, "a", "a_surprised"],
     [12, "k", "k_choke_lift"],
     [12, "a", "a_choked"],
-    [32, "k", "k_grind"],
-    [32, "a", "a_grind"],
-    [56, "k", "k_hurl"],
-    [60, "a", "a_hurled"],
-    [74, "k", "k_dust_hands"],
-    [74, "a", "a_crumple"],
+    [32, "k", "k_choke_lift"], // V2.12: the hold lasts until the train - pose kept, no snap back
+    [32, "a", "a_choked"],
+    [48, "k", "k_grind"],
+    [48, "a", "a_grind"],
+    [80, "k", "k_hurl"],
+    [84, "a", "a_hurled"],
+    [98, "k", "k_dust_hands"],
+    [98, "a", "a_crumple"],
   ],
   spark: [
     [3, "k", "k_ready"],

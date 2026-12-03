@@ -120,7 +120,7 @@ export const FX_FRAMES = (() => {
  *   ratio       "7:3" 22, knock 33-35
  *   collapse    hop 13, impact 21, shake 22-30
  *   four_black  hits 13/29/45/61
- *   train_choke dash 6, lift 8, REAL TRAIN 22-62 (no overlay), hurl 60, blast 70
+ *   train_choke dash 6, lift 8, REAL TRAIN 38-86 (no overlay), hurl 84, blast 94 (V2.12: slower)
  *   button      press 22, confetti 46-53
  */
 export const FX_STORY = Object.freeze({
@@ -131,12 +131,12 @@ export const FX_STORY = Object.freeze({
   ratio: [[1, "wipe", 2], [8, "measure", 10], [22, "mark", 4], [33, "crit", 2], [35, "split", 4], [50, "fin", 18]],
   collapse: [[1, "wipe", 2], [9, "rise", 4], [13, "dive", 6], [21, "hit", 2], [23, "crack", 8], [34, "bury", 8], [46, "fin", 18]],
   four_black: [[1, "wipe", 2], [13, "hit1", 2], [15, "spark", 4], [29, "hit2", 2], [31, "spark", 4], [45, "hit3", 2], [47, "spark", 4], [61, "hit4", 2], [63, "spark", 5], [70, "fin", 14]],
-  train_choke: [[1, "wipe", 2], [6, "grab", 3], [9, "lift", 4], [13, "hold", 4], [17, "glare", 4], [64, "slam", 3], [74, "fin", 12]],
+  train_choke: [[1, "wipe", 2], [6, "grab", 3], [10, "lift", 7], [18, "hold", 7], [26, "glare", 8], [88, "slam", 3], [98, "fin", 12]],
   button: [[1, "wipe", 2], [6, "reveal", 4], [22, "press", 4], [30, "panic", 6], [46, "confetti", 4], [50, "party", 8], [62, "fin", 18]],
 });
 
 /** TRAIN CHOKE: the real train is on screen from here - no overlay frame may cover it. */
-export const TRAIN_WINDOW = Object.freeze({ from: 22, to: 62 });
+export const TRAIN_WINDOW = Object.freeze({ from: 38, to: 86 });
 
 /** Victim-only crimson vignette: [tick, duration] per flash (the first real contact). */
 export const FX_CRIMSON_AT = Object.freeze({

@@ -3,6 +3,7 @@
 //  (random opponent, Elo-based matchmaking). Both players are teleported to a
 //  private copy of a map, frozen for a countdown, and the winner gets 1.2x Elo.
 // =============================================================================
+import { isDown } from "./deathtrack.js";
 import { system } from "@minecraft/server";
 import { holdInput, releaseInput, OWNERS } from "./inputlock.js";
 import { CONFIG } from "./config.js";
@@ -382,14 +383,22 @@ export function endDuel(duel, winnerId, reason, opts = {}) {
 }
 
 /** A duel participant died. */
-export function onDuelDeath(victim) {
+/**
+ * @param {{killerDown?:boolean}} [opts] V2.12: the opponent is dead too (same-tick
+ *   double KO, e.g. one crystal kills both): a draw - no Elo for anyone, no
+ *   Victory Flash, nobody frozen. V2.11 made the dead opponent the "winner"
+ *   (Elo + flash hold) while they were dying themselves.
+ */
+export function onDuelDeath(victim, opts = {}) {
   const duel = duelOf(victim);
   if (!duel) return;
   const other = duel.ids.find((id) => id !== victim.id);
   const s = session(victim);
   s.duelId = undefined; // respawn will send them to the lobby
   s.mode = "lobby";
-  endDuel(duel, other, "kill");
+  const op = other ? playerById(other) : undefined;
+  if (opts.killerDown || (op && isDown(op))) endDuel(duel, undefined, "double KO");
+  else endDuel(duel, other, "kill");
 }
 
 /** Participant disconnected or typed /spawn: forfeit. */

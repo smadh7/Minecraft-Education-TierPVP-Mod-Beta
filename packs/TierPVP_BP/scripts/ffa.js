@@ -93,13 +93,23 @@ export function isTagged(player) {
 }
 
 /** FFA death handler. */
-export function onFfaDeath(victim, killer) {
+/**
+ * @param {{killerDown?:boolean, killerArenaId?:string}} [opts] V2.12: the killer
+ *   died too (same-tick mutual kill / trade): the kill counts (each death once,
+ *   so a trade is symmetric), but a dead killer is never healed, refilled,
+ *   teleported or given a Victory Flash. killerArenaId = where they died.
+ */
+export function onFfaDeath(victim, killer, opts = {}) {
   const vs = session(victim);
   const kitId = vs.kitId ?? "sword";
   const ks = killer ? session(killer) : undefined;
+  const down = !!opts.killerDown;
+  // V2.12: a killer whose own death was handled first is already "lobby":
+  // they still killed this victim in this arena.
+  const killerIn = ks && (ks.mode === "ffa" ? ks.arenaId : down ? opts.killerArenaId : undefined);
   // V2.3: minigame events can scale (or cancel) the Elo of this kill.
   const rule = eventKillRule(victim, killer) ?? {};
-  if (killer && ks && ks.mode === "ffa" && ks.arenaId === vs.arenaId && !rule.unrated) {
+  if (killer && ks && killerIn !== undefined && killerIn === vs.arenaId && !rule.unrated) {
     const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "" });
     const kt = profileBadge(profileOf(killer), tierOf(profileOf(killer)));
     const vt = profileBadge(profileOf(victim), tierOf(profileOf(victim)));
@@ -109,9 +119,10 @@ export function onFfaDeath(victim, killer) {
     }
     msg(victim, `§7Killed by §f${killer.name}§7. ${fmtDelta(-r.loss)} Elo`);
     // V2.4: quests + Victory Flash (health / weapon measured BEFORE the refill).
-    if (isValid(killer)) emitV24({ type: "kill", killer, victim, mode: "ffa", kitId: ks.kitId ?? kitId, eloKit: kitId, farm: r.farm, gain: r.gain, kitGain: r.kitGain, peak: r.peakBefore, health: healthFraction(killer), weapon: heldItemId(killer), where: victim.location });
+    if (isValid(killer)) emitV24({ type: "kill", killer, victim, mode: "ffa", kitId: ks.kitId ?? kitId, eloKit: kitId, farm: r.farm, gain: r.gain, kitGain: r.kitGain, peak: r.peakBefore, health: down ? 0 : healthFraction(killer), weapon: heldItemId(killer), where: victim.location, trade: down || undefined });
     // Reward: full heal + kit refill, like Java FFA servers.
-    if (isValid(killer)) {
+    // V2.12: never on a killer who is dead themselves (healing a player at 0 HP mid-death = stuck respawn).
+    if (isValid(killer) && !down) {
       // A farmed kill (anti-farm factor 0) refills the kit but never the
       // Mace kit's elytra budget: only legitimate kills restore flight.
       applyKit(killer, fightKitId(ks) ?? kitId, { mode: "ffa", keepGlide: r.farm <= 0, keepEffects: true });
@@ -126,7 +137,7 @@ export function onFfaDeath(victim, killer) {
     if (!rule.noStats) recordUnratedDeath(victim.id, victim.name, kitId);
     if (killer && rule.unrated && ks?.mode === "ffa" && ks.arenaId === vs.arenaId) {
       for (const p of ffaPlayers(vs.arenaId)) p.sendMessage(`§c${victim.name} §7was killed by §a${killer.name} §8(${rule.note ?? "event"}§8: no Elo)`);
-      if (isValid(killer) && !rule.noRefill) {
+      if (isValid(killer) && !rule.noRefill && !down) {
         applyKit(killer, fightKitId(ks) ?? kitId, { mode: "ffa", keepGlide: true, keepEffects: true });
         heal(killer);
       }

@@ -106,6 +106,7 @@ export function makeItem(id, count = 1, ench = undefined, name = undefined, extr
 
 /** Wipe inventory, armor, effects, fire; full health & food. */
 export function resetPlayer(player, gameMode = GameMode.Survival) {
+  if (atZeroHealth(player)) return; // V2.12: never on a dying player
   runBeforeReset(player);
   try {
     player.getComponent("minecraft:inventory")?.container?.clearAll();
@@ -134,7 +135,20 @@ function snapshotEffects(player, kit) {
   return effectsToKeep(list, { kitEffects: (kit.effects ?? []).map((e) => e.id), eventOwned: (id) => eventOwnsEffect(player, id) });
 }
 
+/** V2.12: at 0 HP = dying (the death event is queued). Never heal / refill / re-gamemode such a player. */
+export function atZeroHealth(player) {
+  try {
+    const v = player.getComponent("minecraft:health")?.currentValue;
+    return typeof v === "number" && v <= 0;
+  } catch {
+    return false;
+  }
+}
+
 export function heal(player) {
+  // V2.12: healing a player in the middle of their own death left them stuck
+  // (respawn never completed) - the mutual-kill softlock.
+  if (atZeroHealth(player)) return;
   try {
     player.getComponent("minecraft:health")?.resetToMaxValue();
   } catch {}
@@ -152,6 +166,7 @@ export function heal(player) {
 export function applyKit(player, kitId, opts = {}) {
   const kit = fightKit(kitId);
   if (!kit) return false;
+  if (atZeroHealth(player)) return false; // V2.12: dying player - the respawn gives the kit / lobby items
   // V2.4: snapshot effects BEFORE the reset wipes them (kill refills only).
   const keep = opts.keepEffects ? snapshotEffects(player, kit) : [];
   resetPlayer(player, GameMode.Survival);
@@ -337,6 +352,7 @@ export function purgeFightItems(player, deep = false) {
 }
 
 export function giveLobbyItems(player) {
+  if (atZeroHealth(player)) return; // V2.12: dying - the respawn gives them
   resetPlayer(player, GameMode.Adventure);
   const inv = player.getComponent("minecraft:inventory")?.container;
   if (!inv) return;

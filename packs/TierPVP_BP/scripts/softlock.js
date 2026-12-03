@@ -35,11 +35,16 @@ import { clutchLive, leaveClutch } from "./clutch.js";
 import { leaveIceBoat } from "./iceboat.js";
 import { arenaById } from "./arenas.js";
 import { sendToLobby } from "./lobby.js";
+import { recoverPlayer, forceRespawn, allInputCategories } from "./recovery.js";
+import { pendingDeath, respawnOverdue } from "./deathtrack.js";
+import { flashRecover, flashStateStuck } from "./flash.js";
 
 const LOG_KEY = `${CONFIG.ns}:softlog`;
 const LOG_MAX = 40;
 /** @type {Map<string, Record<string, number>>} player id -> issue code -> first tick seen */
 const seen = new Map();
+/** V2.12: last automatic forced respawn per player (tick). */
+const autoKicks = new Map();
 
 // -----------------------------------------------------------------------------
 //  Log (one small world property, newest last; never touches profiles)
@@ -118,6 +123,10 @@ export function snapshotOf(player, t = now()) {
     flashUntil: s.flashUntil,
     inFlash: inFlash(player.id),
     layoutEdit: !!s.layoutEdit,
+    // V2.12
+    respawnStuck: respawnIsStuck(player, t),
+    otherInputOff: allInputCategories().filter((c) => c !== InputPermissionCategory.Movement && c !== InputPermissionCategory.Jump && !perm(player, c)).length,
+    flashStateStuck: flashStateStuck(player.id),
     resistanceAmp: (() => {
       try {
         return player.getEffect("resistance")?.amplifier;
@@ -126,6 +135,16 @@ export function snapshotOf(player, t = now()) {
       }
     })(),
   };
+}
+
+/** V2.12: a recorded death with no respawn long after (doImmediateRespawn on). */
+function respawnIsStuck(player, t) {
+  const rec = pendingDeath(player.id);
+  if (!respawnOverdue(rec, t)) return false;
+  try {
+    if (world.gameRules?.doImmediateRespawn === false) return false; // a death screen is allowed to wait
+  } catch {}
+  return true;
 }
 
 export function issuesOf(player) {
@@ -199,6 +218,29 @@ function repair(player, issue, by, t = now()) {
       s.flashUntil = undefined;
       logRecovery(player, issue.code, "Victory Flash flag cleared", by);
       return true;
+    case "RESPAWN_STUCK": {
+      // V2.12: automatically once per death; an admin may retry.
+      if (by === "auto") {
+        const last = autoKicks.get(player.id);
+        if (last !== undefined && t - last < 20 * 60) return false; // at most once a minute on its own
+        autoKicks.set(player.id, t);
+      }
+      return forceRespawn(player, by);
+    }
+    case "INPUT_OTHER_OFF":
+      if (by === "auto") return false;
+      for (const c of allInputCategories()) {
+        try {
+          player.inputPermissions.setPermissionCategory(c, true);
+        } catch {}
+      }
+      logRecovery(player, issue.code, "every input category switched back on", by);
+      return true;
+    case "FLASH_STATE_STUCK": {
+      const list = flashRecover(player);
+      logRecovery(player, issue.code, `cleared: ${list.join(", ") || "flags"}`, by);
+      return true;
+    }
     case "LAYOUT_OUTSIDE_LOBBY":
       s.layoutEdit = undefined;
       logRecovery(player, issue.code, "layout editor closed (outside the lobby)", by);
@@ -258,6 +300,7 @@ export function softlockTick() {
     checkPlayer(p, t);
   }
   for (const id of seen.keys()) if (!online.has(id)) seen.delete(id);
+  for (const id of autoKicks.keys()) if (!online.has(id)) autoKicks.delete(id);
 }
 
 system.runInterval(softlockTick, 20);
@@ -282,28 +325,40 @@ export function fixAllIssues(target, by) {
   return done;
 }
 
-/** Release every input hold (also live ones) + the camera. */
+/**
+ * Release every input hold (also live ones) + the camera.
+ * V2.12: the central recovery without the teleport (flash state, cutscene,
+ * HUD / overlay, every input category, freeze effects, stale session state).
+ */
 export function forceRelease(target, by) {
-  const list = releaseAllInput(target);
-  forceInput(target);
-  clearCamera(target);
-  cancelCutscene(target.id);
-  logRecovery(target, "FORCE_RELEASE", `input + camera released${list.length ? ` (holds: ${list.map((h) => h.owner).join(", ")})` : ""}`, by);
+  const done = recoverPlayer(target, { by, reason: "force release", admin: true, home: false, quiet: true, log: false });
+  logRecovery(target, "FORCE_RELEASE", `input + camera released${done.length ? ` (${done.join("; ")})` : ""}`.slice(0, 120), by);
+  return done;
 }
 
-/** Leave the current activity without any Elo change, then lobby. */
+/** Leave the current activity without any Elo change, then lobby (V2.12: through the central recovery). */
 export function sendHomeNoElo(target, by) {
-  const s = session(target);
-  const was = s.mode;
-  const duel = duelOf(target);
-  if (duel && duel.state !== "ended") endDuel(duel, undefined, "admin recovery"); // no winner = no Elo for anyone
-  if (s.mode === "practice") leavePractice(target.id, false);
-  if (s.mode === "clutch" || clutchLive(target.id)) leaveClutch(target, "admin"); // admin exits are never rated
-  if (s.mode === "boat") leaveIceBoat(target); // 2.9: boat removed (never touches stats)
-  s.duelId = undefined;
-  if (isValid(target)) sendToLobby(target, true);
+  const was = session(target).mode;
+  recoverPlayer(target, { by, reason: "send home", admin: true, endActivity: true, home: true, quiet: true, log: false });
   msg(target, "§eAn admin brought you back to spawn. §7No Elo or stats changed.");
   logRecovery(target, "SEND_HOME", `left '${was}' without Elo change`, by);
+}
+
+/**
+ * V2.12 FULL RECOVERY (admin button, /tpvp:recover): makes the player
+ * playable whatever the cause. A player who died and never respawned gets a
+ * clean (uncounted) respawn first - nothing else can reach a half-dead
+ * player; everybody else gets the complete recovery + the lobby.
+ * @returns {string[]} what was done
+ */
+export function fullRecover(target, by) {
+  if (respawnIsStuck(target, now()) || pendingDeath(target.id)) {
+    if (forceRespawn(target, by)) return ["clean respawn forced (the respawn then recovers them)"];
+  }
+  const done = recoverPlayer(target, { by, reason: "full recovery", admin: true, endActivity: true, home: true, quiet: true });
+  seen.delete(target.id);
+  msg(target, "§eAn admin recovered you: movement, camera, screen and game state are back to normal. §7No Elo or stats changed.");
+  return done;
 }
 
 function report(target) {
@@ -344,6 +399,7 @@ export async function playerRecoveryMenu(admin, id, guard = () => true) {
   const form = new ActionFormData()
     .title(`§lSoftlock: ${target.name}`)
     .body(r.text)
+    .button("§2FULL RECOVERY\n§8Make playable: everything + lobby", "textures/items/totem")
     .button("§0Fix detected problems\n§8Only what is listed above", "textures/items/emerald")
     .button("§0Force release input + camera\n§8Also ends countdown / cutscene freezes", "textures/items/feather")
     .button("§0Send to lobby (no Elo change)\n§8Duel ends without a winner", "textures/items/bed_red")
@@ -353,12 +409,15 @@ export async function playerRecoveryMenu(admin, id, guard = () => true) {
   const t = playerById(id);
   if (!t) return msg(admin, "§cThat player left.");
   if (res.selection === 0) {
+    const done = fullRecover(t, admin.name);
+    msg(admin, `§aRecovered ${t.name}${done.length ? `: §f${done.join("; ")}` : " §7(nothing was stuck; sent to the lobby)"}`);
+  } else if (res.selection === 1) {
     const done = fixAllIssues(t, admin.name);
     msg(admin, done.length ? `§aFixed for ${t.name}: §f${done.join(", ")}` : `§7Nothing to fix for ${t.name}.`);
-  } else if (res.selection === 1) {
+  } else if (res.selection === 2) {
     forceRelease(t, admin.name);
     msg(admin, `§aReleased ${t.name}'s input and camera.`);
-  } else if (res.selection === 2) {
+  } else if (res.selection === 3) {
     sendHomeNoElo(t, admin.name);
     msg(admin, `§aSent ${t.name} to the lobby (no Elo change).`);
   } else return softlockMenu(admin, guard);

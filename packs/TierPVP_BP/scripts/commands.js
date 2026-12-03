@@ -32,7 +32,10 @@ import { startQuestFor, cancelQuestFor, progressText, questListText } from "./qu
 import { questMenu, layoutsMenu, toggleQuestHud } from "./v24ui.js";
 import { finishInventoryEdit } from "./layout.js";
 import { dataCheck } from "./datadiag.js";
-import { softlockMenu, playerRecoveryMenu } from "./softlock.js";
+import { softlockMenu, playerRecoveryMenu, fullRecover } from "./softlock.js";
+import { recoverPlayer } from "./recovery.js";
+import { inCutscene } from "./rankfx.js";
+import { pendingDeath } from "./deathtrack.js";
 import { buildPanel, exitBuild } from "./roles.js";
 import { devCommand } from "./devpanel.js";
 import { skipFlash } from "./flash.js";
@@ -357,6 +360,33 @@ export function registerCommands(reg) {
       if (q && !t) return msg(player, `§cNo online player matches '${name}'.`);
       if (t) await playerRecoveryMenu(player, t.id, () => canAdmin(player));
       else await softlockMenu(player, () => canAdmin(player));
+    })
+  );
+
+  // V2.12: one-step recovery. Admin: /tpvp:recover <player> = FULL RECOVERY
+  // (same as the Softlock check button). Anyone: /tpvp:recover on themselves
+  // when stuck outside a fight (never inside a duel / FFA life, never during
+  // an exclusive cutscene, at most every 10 s). Never changes Elo or stats.
+  reg.registerCommand(
+    def("recover", "Stuck? Puts you back to normal (movement, camera, screen) and sends you to spawn. Admins: /recover <player>. Never changes Elo.", { opt: [P("player", CustomCommandParamType.String)] }),
+    playerCmd((player, name) => {
+      const q = typeof name === "string" ? name.trim().toLowerCase() : "";
+      if (q) {
+        if (!canAdmin(player)) return msg(player, "§cOnly the admin can recover another player. Use §f/tpvp:recover§c on yourself.");
+        const t = world.getAllPlayers().find((p) => p.name.toLowerCase() === q) ?? world.getAllPlayers().find((p) => p.name.toLowerCase().startsWith(q));
+        if (!t) return msg(player, `§cNo online player matches '${name}'.`);
+        const done = fullRecover(t, player.name);
+        return msg(player, `§aRecovered ${t.name}${done.length ? `: §f${done.join("; ")}` : ""}`);
+      }
+      const s = session(player);
+      const fighting = (s.mode === "duel" || s.mode === "ffa" || s.mode === "practice" || s.mode === "clutch") && !pendingDeath(player.id);
+      if (fighting) return msg(player, "§cYou are in a game - use §f/spawn§c to leave it.");
+      if (inCutscene(player)) return msg(player, "§7A cutscene is playing - it ends by itself.");
+      const t = system.currentTick;
+      if (s.selfRecoverTick !== undefined && t - s.selfRecoverTick < 200) return msg(player, "§7Wait a few seconds before using /recover again.");
+      s.selfRecoverTick = t;
+      if (pendingDeath(player.id)) return fullRecover(player, `${player.name} (self)`);
+      recoverPlayer(player, { by: `${player.name} (self)`, reason: "self recover", endActivity: true, home: true });
     })
   );
 

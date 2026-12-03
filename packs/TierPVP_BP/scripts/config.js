@@ -404,7 +404,7 @@ export const CONFIG = {
     elo_rain: { seconds: 30, pool: 100, minPool: 10, maxPool: 500, drops: 20, pickupRadius: 2, dropLifeTicks: 120 },
     /** V2.8: everyone in the arena gets the original NethOP kit; unrated; kits restored after. */
     og_netherite: { seconds: 60 },
-    nuke: { seconds: 10, size: 5, eloNukeSize: 7, minDist: 6, maxDist: 13, killScale: 0.3, eloLossMin: 50, eloLossMax: 100 },
+    nuke: { seconds: 10, size: 5, eloNukeSize: 7, minDist: 6, maxDist: 13, killScale: 0.3, eloLossMin: 30, eloLossMax: 30 }, // V2.12: ELO NUKE = exactly 30 Elo (was a 50-100 roll)
     murderer: { seconds: 20, strengthLevel: 5, killScale: 0.4 },
     sniper: { seconds: 30, jumpLevel: 5, killScale: 0.35 },
     lava: { seconds: 40, layerEveryTicks: 50, maxLayers: 7, damagePerSecond: 4, windCharges: 5 },
@@ -515,7 +515,7 @@ export const CONFIG = {
        */
       windowTicks: 60,
       /** Hard cap for any Victory Flash (safety restore after this many ticks). */
-      maxTicks: 90,
+      maxTicks: 112, // V2.12: TRAIN CHOKE re-paced to 112 ticks (the longest flash)
       /** Players within this many blocks also see / hear the flash (they are in the same world anyway). */
       audienceRadius: 32,
       /** Only one flash per arena at a time (keeps fights readable). */

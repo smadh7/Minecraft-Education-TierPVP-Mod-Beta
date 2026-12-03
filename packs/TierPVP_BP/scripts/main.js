@@ -5,6 +5,9 @@
 //    @minecraft/server 2.6.0, @minecraft/server-ui 2.0.0
 //  No Beta APIs / experiments, no graphics.pbr.
 // =============================================================================
+import { noteSpawn, forgetDeath } from "./deathtrack.js";
+import { recoverPlayer } from "./recovery.js";
+import "./antisustain.js"; // V2.12 Combo kit anti-sustain
 import { world, system } from "@minecraft/server";
 import { giveLobbyItems, purgeFightItems } from "./kitapply.js";
 import { registerCommands } from "./commands.js";
@@ -26,7 +29,7 @@ import "./playtime.js";
 import { fireArenaExit } from "./hooks.js";
 import { restoreSavedJournal } from "./kitrules.js";
 import { tierOf, tierLabel, LEGACY_LABEL_BY_RANK } from "./tiers.js";
-import { msg } from "./util.js";
+import { msg, isValid } from "./util.js";
 // Side-effect modules (event subscriptions):
 import "./combat.js";
 import "./protection.js";
@@ -53,7 +56,10 @@ import "./mapfog.js"; // V2.8 map fog (The End Dimension)
 import "./iceboat.js"; // 2.9 Ice Boat Racing (isolated attraction)
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
-setFlashSendHome((p) => sendToLobby(p, true));
+// V2.12: a held / watching victim goes home through the central recovery
+// (every freeze + stale state cleared); the camera is left to the flash's own
+// end fade (it releases it under the black screen).
+setFlashSendHome((p) => recoverPlayer(p, { by: "flash", reason: "flash over", home: true, keepCutscene: true, keepCamera: true, quiet: true, log: false }));
 
 // ---- commands (must be registered during startup) ---------------------------
 system.beforeEvents.startup.subscribe((ev) => {
@@ -167,21 +173,28 @@ function onJoin(player, reload = false) {
 
 world.afterEvents.playerSpawn.subscribe((ev) => {
   const player = ev.player;
+  noteSpawn(player.id); // V2.12: the death (if any) is complete
   if (ev.initialSpawn) {
     system.runTimeout(() => onJoin(player), 5);
   } else {
     // Respawn after a death (doImmediateRespawn): practice -> back into the
     // pit for the next round; everything else -> back to spawn, clean.
     system.run(() => {
+      if (!isValid(player)) return;
       if (session(player).mode === "practice" && respawnInPractice(player)) return;
       if (victimHeld(player)) return; // V2.4: watching the killer's Victory Flash first
-      sendToLobby(player, true);
+      // V2.12: the full recovery, not only a teleport: every freeze, flash
+      // state, camera, hidden HUD and stale match reference from the life that
+      // just ended is cleared (V2.11 only teleported - the softlock). A live
+      // exclusive cutscene keeps playing.
+      recoverPlayer(player, { by: "respawn", reason: "respawn", home: true, keepCutscene: true, quiet: true });
     });
   }
 });
 
 world.afterEvents.playerLeave.subscribe((ev) => {
   const s = session(ev.playerId);
+  forgetDeath(ev.playerId); // V2.12: a death left unfinished by a disconnect ends with the session (the rejoin is a fresh spawn)
   cancelCutscene(ev.playerId);
   forgetInput(ev.playerId); // V2.8: their holds end with them (the join cleanup fixes the engine flags)
   let logged = false;

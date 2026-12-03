@@ -252,7 +252,9 @@ test("ice boat wiring: lobby NPC + holo, menu, command, admin, guards, best time
   assert.match(src("commands.js"), /def\("iceboat"/);
   assert.match(src("commands.js"), /s\.mode === "boat"\) \{\s*leaveIceBoat/);
   assert.match(src("admin.js"), /s\.mode === "boat"\) leaveIceBoat/);
-  assert.match(src("softlock.js"), /s\.mode === "boat"\) leaveIceBoat/);
+  // V2.12: the admin "send home" runs the central recovery (recovery.js), which leaves the Ice Boat race.
+  assert.match(src("softlock.js"), /endActivity: true/);
+  assert.match(src("recovery.js"), /s\.mode === "boat" \? \(leaveIceBoat\(player\)/);
   assert.match(src("ffa.js"), /s\.mode === "boat"\) return msg/);
   assert.match(src("practice.js"), /s\.mode === "boat"\) return msg/);
   assert.match(src("practice.js"), /s\.mode === "build"\) return msg/);

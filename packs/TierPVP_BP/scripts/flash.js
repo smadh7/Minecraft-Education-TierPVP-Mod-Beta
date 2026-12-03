@@ -40,6 +40,7 @@
 //  finish, death, disconnect, a hard timeout (maxTicks) and after a
 //  restart (startup sweep + join cleanup).
 // =============================================================================
+import { isDown, genOf } from "./deathtrack.js";
 import { world, system, InputButton, ButtonState, BlockPermutation, EasingType, MolangVariableMap, HudElement, HudVisibility } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
@@ -103,14 +104,19 @@ onV24((e) => {
   if (e.mode !== "ffa" && e.mode !== "duel") return;
   if (!(typeof e.farm === "number" && e.farm > 0)) return; // legit kills only
   const killer = e.killer;
+  // V2.12: a killer who died in the same moment (mutual kill / trade) gets no
+  // flash window and the victim is never held for it (V2.11 held BOTH players
+  // of a crystal trade at their death spots, each waiting for a dead killer).
+  // No window = no Flash Elo deduction either: the kill keeps its full Elo.
+  if (e.trade || isDown(killer)) return;
   const def = equippedFlash(profileOf(killer));
   if (!def) return;
   const ks = session(killer);
   const t = now();
   const until = t + F.windowTicks;
   addDue(killer, e);
-  pending.set(killer.id, { until, victimId: e.victim.id, victimName: e.victim.name, where: e.where, arenaId: ks.arenaId, flashId: def.id });
-  if (watchesFlashes(profileOf(e.victim))) holds.set(e.victim.id, { until: until + 5, killerId: killer.id, where: e.where, arenaId: ks.arenaId, placed: false });
+  pending.set(killer.id, { until, victimId: e.victim.id, victimName: e.victim.name, where: e.where, arenaId: ks.arenaId, flashId: def.id, gen: genOf(killer.id) });
+  if (watchesFlashes(profileOf(e.victim))) holds.set(e.victim.id, { until: until + 5, killerId: killer.id, where: e.where, arenaId: ks.arenaId, placed: false, gen: genOf(e.victim.id) });
   drawPrompt(killer, pending.get(killer.id), t);
   system.runTimeout(() => expireHold(e.victim.id, until + 5), F.windowTicks + 6);
 });
@@ -208,6 +214,13 @@ function holdVictim(player) {
     return false;
   }
   if (running.has(h.flashRun ?? "")) return true; // already placed by a running flash
+  // V2.12: only wait for a flash that can still happen - the killer's window
+  // is open (they are alive, online) and nobody recovered the victim since.
+  const pd = pending.get(h.killerId);
+  if (!pd || pd.victimId !== player.id || (h.gen ?? 0) !== genOf(player.id) || isDown(playerById(h.killerId))) {
+    holds.delete(player.id);
+    return false;
+  }
   h.placed = true;
   const k = playerById(h.killerId);
   const spot = h.where ?? k?.location;
@@ -227,11 +240,17 @@ function holdVictim(player) {
 function expireHold(victimId, until) {
   const h = holds.get(victimId);
   if (!h || h.until !== until || h.flashRun) return;
+  releaseHeld(victimId, h);
+}
+
+/** V2.12: drop a waiting victim's hold; a victim already placed at the scene is unfrozen and sent home. */
+function releaseHeld(victimId, h) {
   holds.delete(victimId);
   if (!h.placed) return;
   const v = playerById(victimId);
   if (!v) return;
   lock(v, false);
+  if ((h.gen ?? 0) !== genOf(victimId)) return; // recovered meanwhile: recovery already brought them home
   sendHome(v);
 }
 
@@ -1045,8 +1064,86 @@ world.afterEvents.entityDie.subscribe((ev) => {
     const id = ev.deadEntity.id;
     // The killer's own pending flash dies with them; a running flash ends.
     if (busyPlayers.has(id) || pending.has(id)) flashAbortFor(id);
+    // V2.12: a victim waiting for THIS player's flash is let go at once
+    // (V2.11 kept them waiting at the death spot for a killer who was dead).
+    for (const [vid, h] of [...holds]) if (h.killerId === id && !h.flashRun) releaseHeld(vid, h);
   } catch {}
 });
+
+/**
+ * V2.12 watchdog: flash state that can no longer end by itself - a busy flag
+ * with no running scene, a victim hold whose killer has no window and no
+ * scene, or a flash input freeze with none of those behind it.
+ */
+export function flashStateStuck(id) {
+  const inRun = [...running.values()].some((r) => r.victimId === id || (r.killerId === id && !r.skipped?.has(id)));
+  if (busyPlayers.has(id) && !inRun) return true;
+  const h = holds.get(id);
+  if (h && h.placed && !running.has(h.flashRun ?? "") && pending.get(h.killerId)?.victimId !== id) return true;
+  if (hasHold(id, OWNERS.flash) && !inRun && !h && !pending.has(id)) return true;
+  return false;
+}
+
+/**
+ * V2.12 central recovery hook (recovery.js): this player is in NO Victory
+ * Flash state afterwards - window, victim hold, running scene (as killer the
+ * scene ends for both; as victim they are let go), busy flag, flash input
+ * hold, sky, overlay title and hidden HUD. Never charges Flash Elo (a
+ * recovery is never the player's fault). Idempotent.
+ * @returns {string[]} what was cleared (for the recovery log)
+ */
+export function flashRecover(player) {
+  const id = player.id;
+  const done = [];
+  if (pending.delete(id)) {
+    settleDues(id, true);
+    clearFlashPrompt(player);
+    done.push("flash window");
+  }
+  for (const [vid, h] of [...holds]) {
+    if (vid === id) {
+      holds.delete(vid);
+      done.push("victim hold");
+    } else if (h.killerId === id && !h.flashRun) {
+      releaseHeld(vid, h); // the other player waiting for our (now cancelled) flash
+    }
+  }
+  for (const run of [...running.values()]) {
+    if (run.victimId === id) {
+      releaseVictim(run, player); // the killer's scene goes on without them
+      done.push("flash scene (victim)");
+    } else if (run.killerId === id && !run.skipped?.has(id)) {
+      restore(run, "abort");
+      done.push("flash scene (killer)");
+    }
+  }
+  if (busyPlayers.delete(id)) done.push("flash busy flag");
+  const s = session(player);
+  s.flashUntil = undefined;
+  s.questHud = undefined;
+  if (releaseInput(player, OWNERS.flash)) done.push("flash freeze");
+  try {
+    animOp(player, RESET_ANIM);
+  } catch {}
+  popSky(player);
+  // Overlay + HUD: always cleared here (not only when our journal says so) -
+  // a recovery must never leave an overlay title or a hidden HUD behind.
+  fxActive.delete(id);
+  try {
+    player.onScreenDisplay.setTitle(FX_CLEAR, { fadeInDuration: 0, stayDuration: 1, fadeOutDuration: 0, subtitle: "" });
+  } catch {}
+  s.flashFx = undefined;
+  s.flashSkip = undefined;
+  s.titleBusyUntil = 0;
+  try {
+    player.onScreenDisplay.setHudVisibility(HudVisibility.Reset);
+  } catch {}
+  if (hudJournal().delete(id)) {
+    hudJournalWrite();
+    done.push("hidden HUD");
+  }
+  return done;
+}
 
 /**
  * Join cleanup (also after a restart in the middle of a flash): camera,

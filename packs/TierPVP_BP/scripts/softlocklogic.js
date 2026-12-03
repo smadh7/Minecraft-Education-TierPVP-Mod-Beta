@@ -32,6 +32,10 @@ export const ISSUES = Object.freeze({
   PROTECTION_STUCK: { fix: "auto", grace: 0, text: "spawn protection timer far in the future (invulnerable)" },
   FLASH_FLAG_STUCK: { fix: "auto", grace: 40, text: "Victory Flash flag left behind (unhittable)" },
   LAYOUT_OUTSIDE_LOBBY: { fix: "auto", grace: 40, text: "layout editor open outside the lobby" },
+  // V2.12
+  RESPAWN_STUCK: { fix: "auto", grace: 0, text: "died but never respawned (half dead: can't move or interact)" },
+  INPUT_OTHER_OFF: { fix: "admin", grace: 0, text: "camera / sneak / mount or another input category is off" },
+  FLASH_STATE_STUCK: { fix: "auto", grace: 60, text: "Victory Flash hold / busy state with no flash that can still run" },
 });
 
 /** Hard limits used by the checks. */
@@ -64,6 +68,9 @@ const COMBAT = new Set(["ffa", "duel", "practice", "clutch"]);
  * @property {number} [flashUntil]
  * @property {boolean} [inFlash]
  * @property {boolean} [layoutEdit]
+ * @property {boolean} [respawnStuck]   V2.12: died, no respawn long after
+ * @property {number} [otherInputOff]   V2.12: input categories off besides Movement / Jump
+ * @property {boolean} [flashStateStuck] V2.12: Victory Flash state with nothing that can end it
  * @property {number} [resistanceAmp]  amplifier of an active Resistance effect
  */
 
@@ -93,6 +100,9 @@ export function diagnose(s) {
   if ((s.protectedUntil ?? 0) > s.now + LIMITS.maxProtectionTicks) add("PROTECTION_STUCK");
   if (s.flashUntil !== undefined && !s.inFlash && s.now > s.flashUntil + LIMITS.flashGraceTicks) add("FLASH_FLAG_STUCK");
   if (s.layoutEdit && s.mode !== "lobby") add("LAYOUT_OUTSIDE_LOBBY");
+  if (s.respawnStuck) add("RESPAWN_STUCK");
+  if ((s.otherInputOff ?? 0) > 0 && holds.length === 0) add("INPUT_OTHER_OFF");
+  if (s.flashStateStuck) add("FLASH_STATE_STUCK");
   return out;
 }
 

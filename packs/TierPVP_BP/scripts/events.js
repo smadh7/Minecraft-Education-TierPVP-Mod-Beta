@@ -394,7 +394,7 @@ function announce(kind, arenaId, forced = false, opts = undefined) {
 
 const BLURB = {
   nuke: "§7Reach the bunker or be eliminated.",
-  elo_nuke: "§7Outside the bunker = lose 50-100 Elo.",
+  elo_nuke: "§7Outside the bunker = lose 30 Elo.",
   murderer: "§7Someone gets Strength V.",
   sniper: "§7Someone gets a one-shot bow.",
   lava: "§7The floor turns to lava. Get high!",
@@ -844,7 +844,7 @@ function nukeKind(elo) {
         title(p, elo ? "§5§l! ELO NUKE !" : "§4§l! NUKE !", `§fGet into the bunker! §e${E.nuke.seconds}s`, 0, 50, 10);
         sound(p, "mob.wither.spawn", 1, 0.7);
       }
-      shout(ev, elo ? `§5§lELO NUKE! §r§7Outside the bunker when it hits = eliminated and §c-${E.nuke.eloLossMin}-${E.nuke.eloLossMax} Elo§7. Bunker fits ~${lay.capacity}.` : `§4§lNUKE! §r§7Anyone outside the bunker is eliminated (last damager gets ${E.nuke.killScale}x Elo). Bunker fits ~${lay.capacity}.`);
+      shout(ev, elo ? `§5§lELO NUKE! §r§7Outside the bunker when it hits = eliminated and §c-${E.nuke.eloLossMin === E.nuke.eloLossMax ? E.nuke.eloLossMin : `${E.nuke.eloLossMin}-${E.nuke.eloLossMax}`} Elo§7. Bunker fits ~${lay.capacity}.` : `§4§lNUKE! §r§7Anyone outside the bunker is eliminated (last damager gets ${E.nuke.killScale}x Elo). Bunker fits ~${lay.capacity}.`);
     },
     tick(ev, t) {
       const lay = ev.data.layout;
@@ -871,6 +871,7 @@ function nukeKind(elo) {
 }
 
 function detonate(ev, elo) {
+  if (ev.data.boomed) return; // V2.12: one blast per event, ever
   ev.data.boomed = true;
   const lay = ev.data.layout;
   const players = arenaPlayers(ev);
@@ -889,6 +890,10 @@ function detonate(ev, elo) {
     }
     out++;
     if (elo) {
+      // V2.12: the Elo loss is applied at most once per player per event.
+      const hit = (ev.data.nuked ??= []);
+      if (hit.includes(p.id)) continue;
+      hit.push(p.id);
       const prof = adjustLoss(p);
       eliminate(ev, p, "elo_nuke");
       msg(p, prof.placed ? `§5ELO NUKE: §c-${-prof.applied} Elo` : "§5ELO NUKE §7(no Elo lost during placement)");
@@ -897,7 +902,7 @@ function detonate(ev, elo) {
   shout(ev, `§6${elo ? "ELO NUKE" : "NUKE"}: §f${out} §7eliminated, §f${safe} §7survived in the bunker.`);
 }
 
-/** ELO NUKE: random 50-100 Elo, never below 0. */
+/** ELO NUKE: exactly 30 Elo (V2.12; config nuke.eloLossMin/Max), never below 0. */
 function adjustLoss(p) {
   const loss = L.eloNukeLoss(rand, profileOf(p).elo, E.nuke.eloLossMin, E.nuke.eloLossMax);
   return adjustElo(p.id, p.name, -loss, "§5ELO NUKE");

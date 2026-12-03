@@ -7,6 +7,7 @@
 //  cannot fake a form response for a form they were never sent, and every
 //  handler re-checks anyway.
 // =============================================================================
+import { recoverPlayer } from "./recovery.js";
 import { world, system } from "@minecraft/server";
 import { ActionFormData, ModalFormData, MessageFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
@@ -443,7 +444,9 @@ function sendPlayerHome(t) {
   else if (s.mode === "practice") leavePractice(t.id, true);
   else if (s.mode === "clutch") leaveClutch(t, "admin"); // V2.5: never rated
   else if (s.mode === "boat") leaveIceBoat(t, "§eAn admin sent you back to the lobby."); // 2.9
-  else sendToLobby(t);
+  // V2.12: then the central recovery + lobby - actually playable (freezes,
+  // flash state, camera, HUD, stale state), not only teleported.
+  recoverPlayer(t, { by: "admin: send to lobby", reason: "admin send to lobby", admin: true, home: true, quiet: true });
 }
 
 // ---------------------------------------------------------------------------

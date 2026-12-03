@@ -8,7 +8,7 @@ import { tagLineOf } from "./eventhooks.js";
 import { CONFIG } from "./config.js";
 import { dim, teleport, isValid, actionbar, kd } from "./util.js";
 import { session } from "./state.js";
-import { giveLobbyItems, purgeFightItems } from "./kitapply.js";
+import { giveLobbyItems, purgeFightItems, atZeroHealth } from "./kitapply.js";
 import { profileOf, save, topByElo, topByKills, syncScores, refreshSidebar, allProfiles, OBJ, setScoreCached } from "./data.js";
 import { TIERS, tierOf, tierBadge } from "./tiers.js";
 import { LOBBY_HOLOS, MAPS, MAP_IDS } from "./maps.js";
@@ -66,6 +66,9 @@ export function sendToLobby(player, silent = false, at = undefined) {
   s.eventKitId = undefined;
   s.duelId = undefined;
   s.lastAttacker = undefined;
+  // V2.12: a player at 0 HP is mid-death: never teleport / re-kit them (their
+  // respawn - main.js - brings them here clean). Session state is reset above.
+  if (atZeroHealth(player)) return;
   try {
     player.setSpawnPoint({ dimension: dim(), x: Math.floor(W.lobbySpawn.x), y: Math.floor(W.lobbySpawn.y), z: Math.floor(W.lobbySpawn.z) });
   } catch {}

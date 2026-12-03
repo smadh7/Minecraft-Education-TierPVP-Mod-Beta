@@ -86,8 +86,8 @@ onV24((e) => {
       checkAchievements(killer);
     }
   }
-  // 2) The killer's own streak.
-  if (!isValid(killer)) return;
+  // 2) The killer's own streak (V2.12: a dead killer - trade - starts none).
+  if (!isValid(killer) || e.trade) return;
   const s = session(killer);
   if (s.mode !== "ffa") return;
   const st = (s.ks ??= newStreak());

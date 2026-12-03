@@ -160,7 +160,7 @@ export const FLASHES = {
   ratio: { id: "ratio", name: "RATIO TECHNIQUE", desc: "The target flees, the pursuit is instant, a 7:3 mark - critical.", ticks: 72, how: "CLOCKED OUT - quest 1" },
   collapse: { id: "collapse", name: "COLLAPSE", desc: "One heavy blow and the ground itself gives way.", ticks: 68, how: "CLOCKED OUT - quest 2" },
   four_black: { id: "four_black", name: "FOUR BLACK FLASHES", desc: "Four perfectly timed impacts, each one darker.", ticks: 88, how: "CLOCKED OUT - quest 3 (hardest)" },
-  train_choke: { id: "train_choke", name: "TRAIN CHOKE", desc: "Grabbed by the throat, held against a passing express - then thrown.", ticks: 90, how: "Quest EXPRESS LINE (Warpath, hard)" },
+  train_choke: { id: "train_choke", name: "TRAIN CHOKE", desc: "Grabbed by the throat, held against a passing express - then thrown.", ticks: 112, how: "Quest EXPRESS LINE (Warpath, hard)" },
   button: { id: "button", name: "OOH A BUTTON", desc: "A red button appears. It must be pressed. Confetti.", ticks: 84, how: "REDACTED" },
 };
 export const FLASH_IDS = Object.keys(FLASHES);

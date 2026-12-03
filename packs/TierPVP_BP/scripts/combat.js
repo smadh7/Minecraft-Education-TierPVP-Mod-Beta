@@ -2,6 +2,7 @@
 //  Combat: damage rules per area, combat tagging (last-hit credit), kill
 //  attribution, void deaths, and the Java attribute-swap mirror.
 // =============================================================================
+import { noteDeath, isDown, pendingDeath } from "./deathtrack.js";
 import { world, system, Player, EquipmentSlot, EntityDamageCause } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
@@ -399,6 +400,18 @@ world.afterEvents.entityDie.subscribe((ev) => {
   const victim = ev.deadEntity;
   if (!(victim instanceof Player)) return;
   const vs = session(victim);
+  // V2.12: one death per life. A second entityDie for the same player before
+  // they respawned (duplicate / out-of-order callback) is ignored: no second
+  // Elo loss, no second kill for anyone, no second arena exit.
+  if (!noteDeath(victim.id, { mode: vs.mode, arenaId: vs.arenaId })) return;
+  // V2.12: a clean respawn forced by the recovery (recovery.js forceRespawn) is never a death in the stats.
+  if (vs.recoveryKill !== undefined && now() - vs.recoveryKill <= 10) {
+    vs.recoveryKill = undefined;
+    vs.mode = "lobby";
+    vs.arenaId = undefined;
+    vs.lastAttacker = undefined;
+    return;
+  }
   // Arena life over: remove Animal-kit mobs, restore Trapper changes.
   if (vs.arenaId) fireArenaExit({ playerId: victim.id, playerName: victim.name, arenaId: vs.arenaId, kitId: vs.kitId, reason: "death" });
   if (vs.mode === "clutch") {
@@ -414,13 +427,19 @@ world.afterEvents.entityDie.subscribe((ev) => {
     return;
   }
   let killer = attackerOf(ev.damageSource, victim);
-  if (!killer && vs.lastAttacker && now() - vs.lastAttacker.tick < CONFIG.combat.tagTicks) {
+  // V2.12: self-elimination (own crystal / anchor / fall) is never a kill of
+  // yourself: the last opponent who hit you gets it, or nobody.
+  if (killer && killer.id === victim.id) killer = undefined;
+  if (!killer && vs.lastAttacker && now() - vs.lastAttacker.tick < CONFIG.combat.tagTicks && vs.lastAttacker.id !== victim.id) {
     killer = playerById(vs.lastAttacker.id);
   }
+  // V2.12: a killer who is dead too (same-tick mutual kill) is "down": the
+  // kill still counts, but they are never healed / refilled / flashed.
+  const killerDown = !!killer && isDown(killer);
   // V2.8: Binding Vows (vows.js) - a real fight death.
   if (vs.mode === "duel" || vs.mode === "ffa") emitV24({ type: "death", killer: victim, mode: vs.mode });
-  if (vs.mode === "duel") onDuelDeath(victim);
-  else if (vs.mode === "ffa") onFfaDeath(victim, killer);
+  if (vs.mode === "duel") onDuelDeath(victim, { killerDown });
+  else if (vs.mode === "ffa") onFfaDeath(victim, killer, { killerDown, killerArenaId: killerDown && killer ? pendingDeath(killer.id)?.arenaId : undefined });
   vs.mode = "lobby";
   vs.arenaId = undefined;
   vs.lastAttacker = undefined;

@@ -206,7 +206,7 @@ export function bunkerCandidates(center, rand, n, minDist, maxDist) {
   return out;
 }
 
-/** 50..100 Elo, never below 0 afterwards. */
+/** min..max Elo (V2.12 config: exactly 30), never below 0 afterwards. */
 export function eloNukeLoss(rand, currentElo, min, max) {
   const roll = Math.round(min + rand() * (max - min));
   return Math.max(0, Math.min(roll, currentElo));

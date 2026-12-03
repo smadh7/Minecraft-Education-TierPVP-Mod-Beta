@@ -11,7 +11,7 @@ export const CustomCommandParamType = { Boolean: "Boolean", Integer: "Integer", 
 export const CustomCommandStatus = { Success: 0, Failure: 1 };
 export const CommandPermissionLevel = { Any: 0, GameDirectors: 1, Admin: 2, Host: 3, Owner: 4 };
 export const GameMode = { Adventure: "Adventure", Survival: "Survival", Creative: "Creative", Spectator: "Spectator" };
-export const InputPermissionCategory = { Movement: 2, Jump: 6 };
+export const InputPermissionCategory = { Camera: 1, Movement: 2, LateralMovement: 4, Sneak: 5, Jump: 6, Mount: 7, Dismount: 8, MoveForward: 9, MoveBackward: 10, MoveLeft: 11, MoveRight: 12 };
 export const EntityDamageCause = new Proxy({}, { get: (_t, p) => String(p) });
 export const EquipmentSlot = { Head: "Head", Chest: "Chest", Legs: "Legs", Feet: "Feet", Offhand: "Offhand", Mainhand: "Mainhand" };
 export const ItemLockMode = { inventory: "inventory", none: "none", slot: "slot" };

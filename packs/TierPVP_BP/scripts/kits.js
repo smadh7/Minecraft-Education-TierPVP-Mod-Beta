@@ -474,10 +474,12 @@ export const KITS = [
     category: "practice",
     role: "Combo Artist",
     desc: "God apples, low hurt time and long combos.",
-    armor: armor("diamond", P(4)),
+    // V2.12 balance: Protection IV helmet / boots, III chest / legs (EPF 16 -> 14:
+    // 64% -> 56% enchant reduction, about 1.22x damage taken) and 4 god apples (was 16).
+    armor: { ...armor("diamond", P(4), P(3)), chest: { id: "minecraft:diamond_chestplate", ench: P(3) } },
     items: [
       it(0, "diamond_sword", 1, { sharpness: 5, unbreaking: 3 }),
-      it(1, "enchanted_golden_apple", 16),
+      it(1, "enchanted_golden_apple", 4),
       pot(2, POTION.SPEED_II, false),
       it(3, "wind_charge", 8),
       it(4, "ender_pearl", 2),
@@ -485,8 +487,8 @@ export const KITS = [
       it(6, "golden_apple", 16),
       it(7, "snowball", 16),
       it(8, "golden_carrot", 32),
-      ...spareDiamond(9, P(4)),
-      ...spareDiamond(13, P(4)),
+      ...spareDiamond(9, P(4)).map((x) => (/chestplate|leggings/.test(x.id) ? { ...x, ench: P(3) } : x)),
+      ...spareDiamond(13, P(4)).map((x) => (/chestplate|leggings/.test(x.id) ? { ...x, ench: P(3) } : x)),
       it(17, "wind_charge", 8),
       it(18, "diamond_sword", 1, { sharpness: 5, unbreaking: 3 }),
     ],

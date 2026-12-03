@@ -61,6 +61,8 @@
  * @property {number[]} [brainrotSeen] V2.8: billboard pictures seen this session (corners.js)
  * @property {number[]} [knocks]      V2.8: recent knocks on the log statue
  * @property {number} [duoTick]       V2.8: last duo statue tap
+ * @property {number} [recoveryKill]  V2.12: tick of a clean respawn forced by the recovery (that death is not counted)
+ * @property {number} [selfRecoverTick] V2.12: last /tpvp:recover used on themselves
  */
 
 /** @type {Map<string, Session>} */
