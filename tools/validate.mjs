@@ -73,6 +73,18 @@ for (const k of ALL_KITS) {
   if (!k.items.some((i) => i.id === "minecraft:wind_charge")) err(`kit ${k.id}: every kit needs wind charges`);
 }
 for (const a of ANIMALS) if (!items.has(spawnEggOf(a.id))) err(`animal kit: unknown spawn egg ${spawnEggOf(a.id)}`);
+// V2.12 Custom Kits: every whitelisted item / armour piece / enchantment / effect exists in vanilla
+{
+  const CK = await import("../packs/TierPVP_BP/scripts/customkitlogic.js");
+  for (const id of CK.ITEM_IDS) if (!items.has(`minecraft:${id}`)) err(`custom kits: unknown item minecraft:${id}`);
+  const PIECES = ["helmet", "chestplate", "leggings", "boots"];
+  for (const m of CK.ARMOR_MATERIALS) for (const p of PIECES) if (!items.has(`minecraft:${m}_${p}`)) err(`custom kits: unknown armour minecraft:${m}_${p}`);
+  for (const e of CK.EFFECT_IDS) if (!effects.has(e)) err(`custom kits: unknown effect ${e}`);
+  const probe = (cfg) => CK.validateConfig({ name: "Probe", ...cfg });
+  for (const e of [...CK.PROT_TYPES, "unbreaking", "mending", "thorns", "feather_falling", "depth_strider", "respiration", "aqua_affinity", "sharpness", "smite", "bane_of_arthropods", "knockback", "fire_aspect", "looting", "efficiency", "density", "breach", "wind_burst", "lunge", "impaling", "loyalty", "riptide", "channeling", "power", "punch", "flame", "infinity", "quick_charge", "multishot", "piercing"]) if (!enchants.has(e)) err(`custom kits: unknown enchantment ${e}`);
+  if (probe({ items: [{ id: "tierpvp:deathnote", count: 1 }] }).ok) err("custom kits: the Death Note must never be allowed");
+  ok(`custom kits: ${CK.ITEM_IDS.length} items, ${CK.EFFECT_IDS.length} abilities, all vanilla; admin items rejected`);
+}
 ok(`${KITS.length} kits + ${ALL_KITS.length - KITS.length} special kits + ${ANIMALS.length} animals, all items/enchants/effects exist in vanilla 1.26.32; armour + wind-charge rules hold`);
 
 // ---- block ids in scripts ------------------------------------------------------

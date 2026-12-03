@@ -33,7 +33,8 @@ function rng(seed) {
 // ---------------------------------------------------------------------------
 test("config: every event exists, enabled by default, 5-10 min apart, warning before start", () => {
   assert.deepEqual(L.EVENT_KINDS.slice(0, 9), ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite"]);
-  assert.deepEqual(L.EVENT_KINDS.slice(9), ["red_blue", "american", "war", "chaos", "huss", "rlgl", "zombies", "elo_rain"], "V2.8 events appended");
+  assert.deepEqual(L.EVENT_KINDS.slice(9, 17), ["red_blue", "american", "war", "chaos", "huss", "rlgl", "zombies", "elo_rain"], "V2.8 events appended");
+  assert.deepEqual(L.EVENT_KINDS.slice(17), ["death_note"], "V2.12 event appended");
   for (const k of L.EVENT_KINDS) {
     if (L.ADMIN_ONLY_EVENTS.includes(k)) assert.equal(E.weights[k], 0, `${k}: admin only`);
     else assert.ok(E.weights[k] > 0, k);

@@ -35,6 +35,7 @@ import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.j
 import { EVENT_KINDS, EVENT_NAMES, ADMIN_ONLY_EVENTS, clampPool } from "./eventlogic.js";
 import { softlockMenu, issuesOf } from "./softlock.js";
 import { adminKitInbox, pendingCount } from "./customkits.js";
+import { deathNoteAdminMenu } from "./deathnote.js";
 import { rolesMenu } from "./roles.js";
 import { iceBoatAdminMenu, iceRacerCount, iceTrackReady, leaveIceBoat } from "./iceboat.js";
 import { readJsonProp } from "./safestore.js";
@@ -84,7 +85,8 @@ export async function adminPanel(player) {
     .button(`§0Softlock check ${stuck ? `§4(${stuck})` : "§2(ok)"}\n§8Stuck players: diagnose + recover`, "textures/items/compass_item")
     .button("§0Roles & construction\n§8DEV, BUILD, construction zones", "textures/items/diamond")
     .button(`§0Ice Boat Racing ${iceTrackReady() ? "§2(ready)" : "§4(not built)"}\n§8${iceRacerCount()} racing · rebuild track, send racers home`, "textures/items/boat_oak")
-    .button(`§0Custom Kits ${ckPending ? `§c(${ckPending} NEW)` : "§8(inbox)"}\n§8Approve / edit / deny proposals, codes`, "textures/items/book_enchanted");
+    .button(`§0Custom Kits ${ckPending ? `§c(${ckPending} NEW)` : "§8(inbox)"}\n§8Approve / edit / deny proposals, codes`, "textures/items/book_enchanted")
+    .button("§0Death Note §8(ADMIN item)\n§8Get the note · action log", "textures/items/book_written");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -131,6 +133,12 @@ export async function adminPanel(player) {
     case 14: {
       // V2.12 Custom Kits: the ADMIN approval inbox
       const r = await adminKitInbox(player, () => guard(player));
+      if (r === "back") return adminPanel(player);
+      return;
+    }
+    case 15: {
+      // V2.12 ADMIN Death Note: hand the item to the admin / show the log
+      const r = await deathNoteAdminMenu(player, () => guard(player));
       if (r === "back") return adminPanel(player);
       return;
     }

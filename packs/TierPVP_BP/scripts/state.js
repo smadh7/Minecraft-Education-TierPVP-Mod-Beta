@@ -48,6 +48,7 @@
  * @property {string} [maceVariant]  V2.4: variant of the kit given last (perma | fireworks | noely); V2.4.1: Mace or Spear
  * @property {number[]} [lifeKillTicks] V2.4: ticks of the kills in this arena life (quests: chains / streaks)
  * @property {number} [flashUntil]   V2.4: inside a Victory Flash until this tick (protected, frozen)
+ * @property {number} [dnUntil]  V2.12: hit by the ADMIN Death Note until this tick (that death is unrated)
  * @property {{kitId:string, variant?:string, since:number}} [layoutEdit] V2.4: kit layout editor open
  * @property {number} [titleBusyUntil] V2.4: a real title is on screen until this tick (quest tracker waits)
  * @property {string} [flashFx] V2.10: Victory Flash overlay on screen at this intensity ("full"|"soft"|"off")

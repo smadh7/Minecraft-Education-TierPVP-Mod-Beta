@@ -341,6 +341,16 @@ export const CONFIG = {
     /** V2.12: always MODERATOR (can't be removed in game). Admins add more with /dev add <name> mod. */
     mod: [],
   },
+
+  // ---------------------------------------------------------------------------
+  //  V2.12 ADMIN Death Note (deathnote.js). Damage in health points (2 = one heart).
+  // ---------------------------------------------------------------------------
+  deathNote: {
+    enabled: true,
+    minDamage: 1,
+    maxDamage: 40,
+    defaultDamage: 20,
+  },
   // ---------------------------------------------------------------------------
   //  V2.8 features
   // ---------------------------------------------------------------------------
@@ -385,7 +395,9 @@ export const CONFIG = {
     minPlayers: 2,
     retrySeconds: 30,
     /** Relative chance of each event (0 = never). */
-    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1, og_netherite: 1, red_blue: 1, american: 1, war: 1, chaos: 1, huss: 1, rlgl: 1, zombies: 1, elo_rain: 0 },
+    weights: { nuke: 1, elo_nuke: 1, murderer: 1, sniper: 1, lava: 1, warden: 1, bounty: 1, cosmic: 1, og_netherite: 1, red_blue: 1, american: 1, war: 1, chaos: 1, huss: 1, rlgl: 1, zombies: 1, elo_rain: 0, death_note: 1 },
+    /** V2.12 DEATH NOTE: one random holder gets a one-use note (fixed damage to one player). Holder kills: holderScale x Elo; every death: -deathLoss Elo. */
+    death_note: { seconds: 90, holderScale: 0.3, deathLoss: 2, noteDamage: 14 },
     // ---- V2.8 events (rewards are paid once per event, to players still in the arena) ----
     /** Two balanced teams, no friendly fire; the team with more kills wins (+winReward Elo each). */
     red_blue: { seconds: 90, winReward: 3 },

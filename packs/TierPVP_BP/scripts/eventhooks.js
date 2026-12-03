@@ -9,6 +9,8 @@
  * @property {boolean} [unrated]     no Elo for anybody (a death is still counted)
  * @property {number}  [winnerScale] multiplier on the killer's gain
  * @property {number}  [loserScale]  multiplier on the victim's loss
+ * @property {number}  [loserFixed]  V2.12 DEATH NOTE: the victim loses exactly this (rated kills)
+ * @property {number}  [flatLoss]    V2.12 DEATH NOTE: flat Elo loss for an unrated (killer-less) death
  * @property {string}  [note]        shown in the Elo toast / kill message
  * @property {boolean} [noRefill]    killer does not get the kit refill
  * @property {boolean} [noStats]     V2.8: not even the death is counted in the normal / per-kit stats (event-only tally)

@@ -2,6 +2,7 @@
   "resource_pack_name": "tierpvp",
   "texture_name": "atlas.items",
   "texture_data": {
-    "tpvp_cape": { "textures": "textures/tpvp_items/cape_icon" }
+    "tpvp_cape": { "textures": "textures/tpvp_items/cape_icon" },
+    "tierpvp_deathnote": { "textures": "textures/tpvp_items/deathnote_icon" }
   }
 }

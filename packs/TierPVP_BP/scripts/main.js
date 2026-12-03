@@ -54,6 +54,7 @@ import "./roles.js";
 import "./cartpvp.js"; // V2.8 Cart PvP cart cleanup
 import "./mapfog.js"; // V2.8 map fog (The End Dimension)
 import "./iceboat.js"; // 2.9 Ice Boat Racing (isolated attraction)
+import "./deathnote.js"; // V2.12 ADMIN Death Note item
 
 setLobbyCounters({ ffaCount, activeDuels: activeDuelCount, queued: totalQueued, practicing: activePracticeCount });
 // V2.12: a held / watching victim goes home through the central recovery

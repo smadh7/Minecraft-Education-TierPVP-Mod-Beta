@@ -10,7 +10,7 @@ import { MAPS } from "./maps.js";
 import { applyKit, heal } from "./kitapply.js";
 import { msg, now, teleport, actionbar, sound, fmtDelta, dist2, isValid, healthFraction, heldItemId } from "./util.js";
 import { emitV24 } from "./v24hooks.js";
-import { recordResult, recordUnratedDeath } from "./ranking.js";
+import { recordResult, recordUnratedDeath, adjustElo } from "./ranking.js";
 import { leaveQueue } from "./duels.js";
 import { profileOf } from "./data.js";
 import { tierOf } from "./tiers.js";
@@ -115,8 +115,10 @@ export function onFfaDeath(victim, killer, opts = {}) {
   let rule = eventKillRule(victim, killer) ?? {};
   // V2.12: Custom Kits are unrated (new, ADMIN-balanced kits never move Elo or per-kit stats).
   if (isCustomKitId(kitId) || isCustomKitId(ks?.kitId)) rule = { ...rule, unrated: true, noStats: true, note: rule.note ?? "§dCUSTOM KIT" };
+  // V2.12: an ADMIN Death Note death is never rated (no Elo / stats for anyone).
+  if (typeof vs.dnUntil === "number" && now() <= vs.dnUntil) rule = { ...rule, unrated: true, noStats: true, noRefill: true, note: "§0DEATH NOTE" };
   if (killer && ks && killerIn !== undefined && killerIn === vs.arenaId && !rule.unrated) {
-    const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "" });
+    const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "", loserFixed: rule.loserFixed });
     const kt = profileBadge(profileOf(killer), tierOf(profileOf(killer)));
     const vt = profileBadge(profileOf(victim), tierOf(profileOf(victim)));
     const farmNote = (r.farm < 1 ? " §8(repeat kill: 3rd on the same player within 60 s - no Elo)" : "") + (rule.note ? ` §8(${rule.note}§8)` : "");
@@ -141,6 +143,8 @@ export function onFfaDeath(victim, killer, opts = {}) {
   } else {
     // V2.8: OG NETHERITE deaths are event-only (its own tally in events.js).
     if (!rule.noStats) recordUnratedDeath(victim.id, victim.name, kitId);
+    // V2.12 DEATH NOTE event: a death without a killer still costs the flat amount (once per death: deathtrack dedupes).
+    if (rule.flatLoss > 0) adjustElo(victim.id, victim.name, -rule.flatLoss, rule.note ?? "");
     if (killer && rule.unrated && ks?.mode === "ffa" && ks.arenaId === vs.arenaId) {
       for (const p of ffaPlayers(vs.arenaId)) p.sendMessage(`§c${victim.name} §7was killed by §a${killer.name} §8(${rule.note ?? "event"}§8: no Elo)`);
       if (isValid(killer) && !rule.noRefill && !down) {

@@ -206,6 +206,8 @@ export function validateConfig(raw) {
     if (!mat) return { ok: false, why: `Armour ${slot}: '${a.id}' is not a ${PIECE[slot]} this server allows.` };
     const why = checkEnch(a.ench, ARMOR_ENCH[slot], [PROT_TYPES], `Armour ${slot}`);
     if (why) return { ok: false, why };
+    // same house rule as the built-in kits (tools/validate.mjs): netherite armour is never enchanted
+    if (mat === "netherite" && a.ench && Object.keys(a.ench).length) return { ok: false, why: `Armour ${slot}: netherite armour can't be enchanted on this server.` };
     kit.armor[slot] = a.ench && Object.keys(a.ench).length ? { id, ench: { ...a.ench } } : { id };
   }
   // items

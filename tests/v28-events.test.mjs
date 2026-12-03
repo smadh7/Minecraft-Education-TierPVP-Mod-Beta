@@ -498,7 +498,7 @@ const CL = await import("../packs/TierPVP_BP/scripts/chaoslogic.js");
 
 test("V2.9.1 CHAOS rules: every other kind exactly once, no recursion, no clashing pair, fits the watchdog; lava half height + 3 s hold; one kill rule", () => {
   const kinds = CL.chaosKinds();
-  assert.deepEqual([...kinds].sort(), L.EVENT_KINDS.filter((k) => k !== "chaos").sort(), "every registry event except CHAOS, once");
+  assert.deepEqual([...kinds].sort(), L.EVENT_KINDS.filter((k) => k !== "chaos" && !CL.CHAOS_EXCLUDED.includes(k)).sort(), "every registry event except CHAOS (and the V2.12 standalone DEATH NOTE), once");
   assert.ok(!kinds.includes("chaos"), "no recursive CHAOS");
   assert.deepEqual(CL.planProblems(CL.CHAOS_PHASES, L.EVENT_KINDS), []);
   assert.ok(CL.planProblems([{ id: "x", kinds: ["lava", "nuke"] }], ["lava", "nuke"]).length, "the checker catches a clash");
@@ -655,4 +655,92 @@ test("V2.9.1 simulated CHAOS kill: the kill rule goes through the live children 
     assert.equal(m.winnerScale, E.murderer.killScale, "the murderer's own scale, not x1.25 on top");
   }
   EV.stopEvent();
+});
+
+// -----------------------------------------------------------------------------
+//  V2.12 DEATH NOTE event (eventlogic.js + events.js deathNoteEvent).
+// -----------------------------------------------------------------------------
+test("V2.12 DEATH NOTE event: one holder, one use, no self-target; holder kills 0.3x; every death -2; normal Elo after", async () => {
+  if (EV.eventStatus().state !== "idle") EV.stopEvent();
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  const ps = ["DN1", "DN2", "DN3", "DN4"].map((n) => fakePlayer(n));
+  players = ps;
+  const back = (p) => {
+    session(p).mode = "ffa";
+    session(p).arenaId = arena.id;
+  };
+  const notes = (p) => p.items.filter((it) => it?.typeId === "minecraft:book");
+  start("death_note");
+  const holders = ps.filter((p) => notes(p).length);
+  assert.equal(holders.length, 1, "exactly one note per event");
+  const holder = holders[0];
+  const [a, b, c] = ps.filter((p) => p !== holder);
+  assert.ok(ps.every((p) => p.titles.some((t) => /DEATH NOTE/.test(t))), "everyone is told who holds it");
+  // rated kill by a non-holder: the victim loses exactly 2, the killer gains normally
+  let e = [elo(a), elo(b)];
+  onFfaDeath(b, a);
+  const normalGain = elo(a) - e[0];
+  assert.equal(elo(b), e[1] - E.death_note.deathLoss, "a death costs exactly 2");
+  assert.ok(normalGain > 0);
+  back(b);
+  // holder kill: 0.3x of a normal gain (same Elo pair situation), victim -2
+  e = [elo(holder), elo(c)];
+  onFfaDeath(c, holder);
+  const holderGain = elo(holder) - e[0];
+  assert.ok(holderGain > 0 && holderGain < normalGain, `holder gain ${holderGain} < normal ${normalGain}`);
+  assert.ok(holderGain <= Math.ceil(normalGain * E.death_note.holderScale) + 1);
+  assert.equal(elo(c), e[1] - E.death_note.deathLoss);
+  back(c);
+  // a death with no killer also costs 2 (exactly once)
+  e = [elo(a)];
+  onFfaDeath(a, undefined);
+  assert.equal(elo(a), e[0] - E.death_note.deathLoss);
+  back(a);
+  // the note: pick a target (never the holder) -> confirm -> fixed damage, the note is gone
+  const handler = handlers["before.itemUse"].find((f) => String(f).includes("isEventItem"));
+  globalThis.__forms = [];
+  globalThis.__formAnswers = [0, 0];
+  handler({ itemStack: notes(holder)[0], source: holder, cancel: false });
+  await settle();
+  const listForm = globalThis.__forms[0];
+  assert.ok(!listForm.buttons.some((t) => t.includes(holder.name)), "no self-target");
+  const hit = [a, b, c].filter((p) => p.killed > 0);
+  assert.equal(hit.length, 1, "one target hit, once");
+  assert.equal(notes(holder).length, 0, "consumed");
+  // a second use (e.g. a duplicated stack) is refused
+  globalThis.__formAnswers = [0, 0];
+  handler({ itemStack: { typeId: "minecraft:book", nameTag: "§0§lDEATH NOTE §r§7(event, one use)", getLore: () => [EV.EVENT_LORE] }, source: holder, cancel: false });
+  await settle();
+  assert.equal(hit[0].killed, 1, "never twice");
+  assert.match(holder.msgs.at(-1), /already used/);
+  globalThis.__formAnswers = [];
+  // end: normal Elo again
+  run(E.death_note.seconds * 20 + 10);
+  assert.notEqual(EV.eventStatus().state, "running");
+  e = [elo(b)];
+  back(b);
+  back(c);
+  onFfaDeath(b, c);
+  assert.notEqual(e[0] - elo(b), E.death_note.deathLoss, "the flat -2 only exists while the event runs");
+  assert.ok(ps.every((p) => notes(p).length === 0), "no note survives the event");
+});
+
+test("V2.12 DEATH NOTE rules (pure): fair holder pick, use problems, kill rule", () => {
+  const ps = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  for (let i = 0; i < 20; i++) assert.equal(L.pickNoteHolder(ps, ["a", "b"], Math.random).id, "c", "recent holders go last");
+  assert.ok(L.pickNoteHolder(ps, ["a", "b", "c"], () => 0), "falls back to everyone");
+  assert.equal(L.pickNoteHolder([], [], Math.random), undefined);
+  const st = { kind: "death_note", special: "h", data: { used: false } };
+  assert.equal(L.noteUseProblem(st, "h", "h", true), "You can't write your own name.");
+  assert.match(L.noteUseProblem(st, "x", "a", true), /Only the note holder/);
+  assert.match(L.noteUseProblem(st, "h", "a", false), /not in the arena/);
+  assert.equal(L.noteUseProblem(st, "h", "a", true), "");
+  st.data.used = true;
+  assert.match(L.noteUseProblem(st, "h", "a", true), /already used/);
+  assert.deepEqual(L.resolveKill(st, "v", "h", E), { winnerScale: 0.3, loserFixed: 2, note: "§0DEATH NOTE 0.3x" });
+  assert.equal(L.resolveKill(st, "v", "k", E).loserFixed, 2);
+  assert.deepEqual(L.resolveKill(st, "v", undefined, E), { unrated: true, flatLoss: 2, note: "§0DEATH NOTE -2" });
+  assert.equal(E.weights.death_note > 0, true, "in the random rotation");
 });

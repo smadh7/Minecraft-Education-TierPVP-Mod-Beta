@@ -23,7 +23,9 @@ import { CONFIG } from "./config.js";
 import { session, fightKitId } from "./state.js";
 import { FFA_ARENAS, arenaById, innerBounds, mapOfArena } from "./arenas.js";
 import { ffaPlayers } from "./ffa.js";
-import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport } from "./util.js";
+import { msg, broadcast, actionbar, title, sound, now, dim, playerById, isValid, teleport, showForm } from "./util.js";
+import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
+import { flashBusy } from "./v24hooks.js";
 import { makeItem, applyKit, heal, onBeforeInventoryReset } from "./kitapply.js";
 import { OG_NETHERITE_KIT_ID, fightKit } from "./kits.js";
 import { profileOf, save, onProfileLinked } from "./data.js";
@@ -410,6 +412,7 @@ const BLURB = {
   rlgl: "§7Move on red = out. PvP off.",
   zombies: "§7Survive the zombie waves.",
   elo_rain: "§aElo drops rain from the sky!",
+  death_note: "§7One player gets a one-use note. Deaths cost 2 Elo.",
 };
 
 function loop() {
@@ -557,6 +560,8 @@ setKillRule((victim, killer) => {
     unrated: r.unrated,
     winnerScale: r.winnerScale,
     loserScale: r.loserScale,
+    loserFixed: r.loserFixed, // V2.12 DEATH NOTE
+    flatLoss: r.flatLoss,
     note: r.note,
     noRefill: r.noRefill,
     noStats: r.noStats,
@@ -1319,6 +1324,114 @@ const bounty = {
     }
   },
 };
+
+// =============================================================================
+//  V2.12 DEATH NOTE (event). One fair random holder gets a ONE-USE event note
+//  (a plain book with the event lore - not the ADMIN item, no admin powers).
+//  Using it: pick another player in the arena -> confirm -> a fixed amount of
+//  magic damage from the holder (a kill counts as the holder's kill).
+//  Elo while it runs (eventlogic.resolveKill): the holder's kills earn
+//  holderScale x normal; every death in the arena costs exactly deathLoss.
+//  Normal Elo returns the moment the event ends (the rule only exists while
+//  the event runs). At most one note per event, one successful use.
+// =============================================================================
+const NOTE_NAME = "§0§lDEATH NOTE §r§7(event, one use)";
+/** Last holders (fair pick: recent holders go last). In memory only. */
+const recentNoteHolders = [];
+
+function noteTargets(ev, holder) {
+  return arenaPlayers(ev).filter((p) => p.id !== holder.id && isValid(p) && !flashBusy(p.id));
+}
+
+function dropNote(ev, holder) {
+  try {
+    const inv = holder.getComponent("minecraft:inventory")?.container;
+    if (!inv) return;
+    for (let i = 0; i < inv.size; i++) if (inv.getItem(i)?.nameTag === NOTE_NAME) inv.setItem(i, undefined);
+  } catch {}
+}
+
+const deathNoteEvent = {
+  start(ev, players) {
+    const c = E.death_note;
+    const cands = players.filter((p) => isValid(p) && !flashBusy(p.id));
+    const h = L.pickNoteHolder(cands, recentNoteHolders, rand);
+    if (!h) return false;
+    ev.special = h.id;
+    ev.specialName = h.name;
+    ev.data.used = false;
+    recentNoteHolders.push(h.id);
+    while (recentNoteHolders.length > 3) recentNoteHolders.shift();
+    ev.end = ev.start + ticksOf(c.seconds);
+    setTagLine(h.id, "§0§l✎ §fDEATH NOTE §0§l✎");
+    updateNameTag(h);
+    giveItem(h, eventItem("minecraft:book", 1, NOTE_NAME, ["§7Use: write ONE player's name.", `§7They take ${c.noteDamage / 2} hearts from you.`, "§7One use. Not yourself."]));
+    for (const q of arenaPlayers(ev)) {
+      title(q, "§0§l✎ DEATH NOTE ✎", q.id === h.id ? "§fYou hold the note - one use" : `§f${h.name} §7holds the note`, 5, 60, 10);
+      sound(q, "beacon.deactivate", 0.8);
+    }
+    shout(ev, `§0§l✎ DEATH NOTE §r§7(${c.seconds}s): §f${h.name} §7holds a one-use note. §7Rules while it runs: §fevery death costs ${c.deathLoss} Elo§7, the holder's kills earn §f${c.holderScale}x§7 Elo. Normal Elo returns at the end.`);
+  },
+  tick(ev, t) {
+    const h = playerById(ev.special ?? "");
+    if (h && t % 10 === 0) particle("minecraft:soul_particle", { x: h.location.x, y: h.location.y + 2.3, z: h.location.z });
+    if ((ev.end - t) % 20 < 2) {
+      const left = Math.ceil((ev.end - t) / 20);
+      for (const p of arenaPlayers(ev)) actionbar(p, `§0✎ §fDEATH NOTE §7${left}s §8| ${ev.data.used ? "§8note used" : `§fholder: ${ev.specialName}`} §8| §7death = -${E.death_note.deathLoss} Elo`);
+    }
+  },
+  itemUse(ev, player, item) {
+    if (item?.nameTag !== NOTE_NAME) return;
+    void useEventNote(ev, player);
+  },
+  exit(ev, id) {
+    if (id !== ev.special || ev.data.used) return;
+    ev.data.used = true; // at most one note per event: it is never handed to anybody else
+    shout(ev, `§0✎ §7The note crumbles - §f${ev.specialName} §7left without using it.`);
+    setTagLine(id, undefined);
+  },
+  end(ev, reason) {
+    const h = playerById(ev.special ?? "");
+    if (h) {
+      dropNote(ev, h);
+      setTagLine(h.id, undefined);
+      updateNameTag(h);
+    }
+    if (reason !== "failed") shout(ev, "§0✎ §7DEATH NOTE ended - §fnormal Elo §7again.");
+  },
+};
+
+async function useEventNote(ev, player) {
+  const c = E.death_note;
+  const pre = L.noteUseProblem(ev, player.id, "x", true);
+  if (pre && pre !== "Choose a player.") return msg(player, `§c${pre}`);
+  const list = noteTargets(ev, player);
+  if (!list.length) return msg(player, "§7Nobody else is in the arena.");
+  const f = new ActionFormData().title("§0§lDEATH NOTE §r§8(event)").body(`§7Write one name. They take §f${c.noteDamage / 2} hearts§7 from you. §8One use - the note is gone afterwards.`);
+  for (const p of list) f.button(`§0${p.name}`);
+  f.button("§0Close");
+  const r = await showForm(player, f);
+  if (!r || r.canceled || r.selection === undefined || r.selection >= list.length) return;
+  const target = list[r.selection];
+  const ok = await showForm(player, new MessageFormData().title("§0§lDEATH NOTE").body(`§7Write §f${target.name}§7?\n§8${c.noteDamage / 2} hearts of magic damage from you. This uses the note.`).button1("§4Write it").button2("§0Cancel"));
+  if (!ok || ok.canceled || ok.selection !== 0) return;
+  // Everything again, right now (the event may have ended / the note been used meanwhile).
+  const still = live(ev) && isValid(target) && session(target).arenaId === ev.arenaId && session(target).mode === "ffa" && !flashBusy(target.id);
+  const why = !live(ev) ? "The event is over." : L.noteUseProblem(ev, player.id, target.id, still);
+  if (why) return msg(player, `§c${why}`);
+  ev.data.used = true; // before the damage: never twice
+  dropNote(ev, player);
+  setTagLine(player.id, undefined);
+  updateNameTag(player);
+  particle("minecraft:soul_particle", { x: target.location.x, y: target.location.y + 1.2, z: target.location.z });
+  sound(target, "beacon.deactivate", 1.2);
+  shout(ev, `§0✎ §f${player.name} §7wrote §f${target.name}§7's name.`);
+  try {
+    target.applyDamage(c.noteDamage, { cause: EntityDamageCause.magic, damagingEntity: player });
+  } catch (e) {
+    console.warn(`[TierPvP] death note event: ${e}`);
+  }
+}
 
 // =============================================================================
 //  H. COSMIC TRANSFORMATION
@@ -2230,7 +2343,7 @@ const V28_KINDS = makeV28Kinds({
   pickSpecial,
 });
 /** @type {Record<string, any>} */
-const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic, og_netherite: ogNetherite, ...V28_KINDS };
+const KINDS = { nuke: nukeKind(false), elo_nuke: nukeKind(true), murderer, sniper, lava, warden, bounty, cosmic, og_netherite: ogNetherite, ...V28_KINDS, death_note: deathNoteEvent };
 // V2.9.1: CHAOS = the orchestrator that runs every kind above as child events.
 KINDS.chaos = makeChaos({
   KINDS,

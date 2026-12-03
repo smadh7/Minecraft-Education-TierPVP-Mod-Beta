@@ -23,6 +23,13 @@ function priorPairCount(winnerId, loserId, mode) {
   return recent.filter((r) => r.mode === mode && t - r.tick <= window && ((r.w === winnerId && r.l === loserId) || (mode === "duel" && r.w === loserId && r.l === winnerId))).length;
 }
 
+/** V2.12: replace a computed loss by a fixed one (never below the floor). */
+function fixLoss(res, loserElo, amount) {
+  const newLoser = Math.max(CONFIG.elo.floor, loserElo - Math.max(0, Math.round(amount)));
+  res.loss = loserElo - newLoser;
+  res.newLoser = newLoser;
+}
+
 /**
  * Record a rated result (FFA kill or duel win).
  * @param {object} r
@@ -36,9 +43,11 @@ function priorPairCount(winnerId, loserId, mode) {
  * @param {number} [r.loserScale]  combat log: penalty multiplier (>= 1)
  * @param {string} [r.note]        shown in the Elo toast
  * @param {boolean} [r.combatLog]  counts as a combat-log loss (no kill credited)
+ * @param {number} [r.loserFixed]  V2.12 DEATH NOTE event: the loser loses exactly this (overall + kit), floor respected;
+ *                                 a repeat kill that anti-farm zeroes stays at 0 (never a drain)
  * @returns {{gain:number, loss:number, farm:number, kitGain:number, peakBefore:number}}
  */
-export function recordResult({ winnerId, winnerName, loserId, loserName, mode, kitId, winnerScale = 1, loserScale = 1, note = "", combatLog = false }) {
+export function recordResult({ winnerId, winnerName, loserId, loserName, mode, kitId, winnerScale = 1, loserScale = 1, note = "", combatLog = false, loserFixed = undefined }) {
   const W = getProfile(winnerId, winnerName);
   const L = getProfile(loserId, loserName);
   let farm;
@@ -70,6 +79,7 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const oldWElo = W.elo;
   const oldLElo = L.elo;
   const res = computeElo({ winnerElo: W.elo, loserElo: L.elo, winnerGames: W.games, loserGames: L.games, mode, farm, winnerScale: wScale, loserScale: lScale, loserFarm: combatLog ? 1 : farm });
+  if (typeof loserFixed === "number") fixLoss(res, L.elo, farm > 0 ? loserFixed : 0);
   if (wPlaced) W.elo = res.newWinner;
   else res.gain = 0;
   if (lPlaced) L.elo = res.newLoser;
@@ -80,6 +90,7 @@ export function recordResult({ winnerId, winnerName, loserId, loserName, mode, k
   const wk = kitStats(W, kitId);
   const lk = kitStats(L, kitId);
   const kres = computeElo({ winnerElo: wk.e, loserElo: lk.e, winnerGames: wk.g, loserGames: lk.g, mode, farm, winnerScale: wScale, loserScale: lScale, loserFarm: combatLog ? 1 : farm });
+  if (typeof loserFixed === "number") fixLoss(kres, lk.e, farm > 0 ? loserFixed : 0);
   if (wPlaced) wk.e = kres.newWinner;
   else kres.gain = 0;
   if (lPlaced) lk.e = kres.newLoser;

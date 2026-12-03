@@ -158,6 +158,9 @@ export const CONFLICTS = [
 ];
 
 /** Problems with a phase list (empty = valid). Used by the tests and the orchestrator self-check. */
+/** V2.12: standalone events that are never a CHAOS phase (DEATH NOTE: its fixed-loss Elo rule must not merge with other rules). */
+export const CHAOS_EXCLUDED = Object.freeze(["death_note"]);
+
 export function planProblems(phases, allKinds) {
   const out = [];
   const seen = new Map();
@@ -170,7 +173,7 @@ export function planProblems(phases, allKinds) {
     }
   }
   for (const k of allKinds) {
-    if (k === "chaos") continue;
+    if (k === "chaos" || CHAOS_EXCLUDED.includes(k)) continue;
     const n = seen.get(k) ?? 0;
     if (n !== 1) out.push(`${k}: ${n}x`);
   }

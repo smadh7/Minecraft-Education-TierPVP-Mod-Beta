@@ -34,6 +34,7 @@ export const OWNERS = Object.freeze({
   rankfx: "rankfx",
   cosmic: "cosmic",
   admin: "admin",
+  deathnote: "deathnote", // V2.12 ADMIN Death Note victim scene
 });
 
 /** Default hard expiry when a caller gives none (60 s). */

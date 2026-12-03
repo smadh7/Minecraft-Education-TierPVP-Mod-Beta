@@ -5,7 +5,7 @@
 //  Block ids in this file are checked by tools/validate.mjs.
 // =============================================================================
 
-export const EVENT_KINDS = ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite", "red_blue", "american", "war", "chaos", "huss", "rlgl", "zombies", "elo_rain"];
+export const EVENT_KINDS = ["nuke", "elo_nuke", "murderer", "sniper", "lava", "warden", "bounty", "cosmic", "og_netherite", "red_blue", "american", "war", "chaos", "huss", "rlgl", "zombies", "elo_rain", "death_note"];
 /** V2.8: started by an admin only (never in the random rotation). */
 export const ADMIN_ONLY_EVENTS = ["elo_rain"];
 
@@ -28,6 +28,8 @@ export const EVENT_NAMES = {
   rlgl: "RED LIGHT GREEN LIGHT",
   zombies: "ZOMBIE APOCALYPSE",
   elo_rain: "ELO RAIN",
+  // V2.12
+  death_note: "DEATH NOTE",
 };
 
 // -----------------------------------------------------------------------------
@@ -245,7 +247,7 @@ export function topContributor(damage, exclude = []) {
  * @param {string} victimId
  * @param {string|undefined} killerId
  * @param {Record<string, any>} cfg CONFIG.events
- * @returns {undefined | {unrated?:boolean, winnerScale?:number, loserScale?:number, note?:string, noRefill?:boolean, noStats?:boolean, slowKiller?:boolean, bonus?:{id:string, scale:number}, cosmicKilled?:boolean}}
+ * @returns {undefined | {unrated?:boolean, winnerScale?:number, loserScale?:number, loserFixed?:number, flatLoss?:number, note?:string, noRefill?:boolean, noStats?:boolean, slowKiller?:boolean, bonus?:{id:string, scale:number}, cosmicKilled?:boolean}}
  */
 export function resolveKill(st, victimId, killerId, cfg) {
   const flag = st.deathFlags?.[victimId];
@@ -269,6 +271,14 @@ export function resolveKill(st, victimId, killerId, cfg) {
   if (flag === "rlgl") return { unrated: true, note: "§cRED LIGHT" };
   if (flag === "huss") return { unrated: true, note: "§6HUSSED" };
   if (st.kind === "zombies" && !killerId) return { unrated: true, note: "§2ZOMBIES" };
+  // V2.12 DEATH NOTE: the note holder earns only a fraction of normal kill
+  // Elo; every death in the arena costs a flat, small amount (killer or not).
+  if (st.kind === "death_note") {
+    const c = cfg.death_note ?? { holderScale: 0.3, deathLoss: 2 };
+    if (killerId && killerId === st.special) return { winnerScale: c.holderScale, loserFixed: c.deathLoss, note: `§0DEATH NOTE ${c.holderScale}x` };
+    if (killerId) return { loserFixed: c.deathLoss, note: `§0DEATH NOTE -${c.deathLoss}` };
+    return { unrated: true, flatLoss: c.deathLoss, note: `§0DEATH NOTE -${c.deathLoss}` };
+  }
   if (st.kind === "american" && killerId) {
     const s = cfg.american?.killScale ?? 1.25;
     return { winnerScale: s, note: `§9FREEDOM ${s}x` };
@@ -624,4 +634,35 @@ export function clampPool(v, c) {
   const n = Math.round(Number(v));
   if (!Number.isFinite(n)) return c.pool;
   return Math.max(c.minPool ?? 1, Math.min(c.maxPool, n));
+}
+
+// -----------------------------------------------------------------------------
+//  V2.12 DEATH NOTE event
+// -----------------------------------------------------------------------------
+/**
+ * Fair holder pick: someone in the arena who is not busy, preferring players
+ * who did not hold the note in the recent events (falls back to everyone).
+ * @template {{id:string, name?:string}} T
+ * @param {T[]} candidates eligible players
+ * @param {string[]} recent ids of the last holders
+ * @param {() => number} rand
+ * @returns {T|undefined}
+ */
+export function pickNoteHolder(candidates, recent, rand) {
+  if (!candidates.length) return undefined;
+  const fresh = candidates.filter((p) => !recent.includes(p.id));
+  return pickOne(fresh.length ? fresh : candidates, rand);
+}
+
+/**
+ * Can `holderId` write `targetId` now? ("" = yes)
+ * @param {{special?:string, data:{used?:boolean}}} st
+ */
+export function noteUseProblem(st, holderId, targetId, targetOk) {
+  if (!st || st.special !== holderId) return "Only the note holder can use it.";
+  if (st.data?.used) return "The note was already used.";
+  if (!targetId) return "Choose a player.";
+  if (targetId === holderId) return "You can't write your own name.";
+  if (!targetOk) return "That player is not in the arena any more.";
+  return "";
 }
