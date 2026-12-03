@@ -11,6 +11,9 @@ on:
       tag:
         description: "Existing tag to (re)build and attach assets to, e.g. v2.0.0"
         required: true
+      source:
+        description: "Optional commit / branch to build the assets from (default: the tag itself)"
+        required: false
 
 permissions:
   contents: write
@@ -21,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.inputs.tag || github.ref }}
+          ref: ${{ github.event.inputs.source || github.event.inputs.tag || github.ref }}
 
       - uses: actions/setup-node@v5
         with:
