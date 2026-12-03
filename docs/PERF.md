@@ -4,6 +4,7 @@
 - **No extra API traffic.** At 20 players over 120 s of mixed play, V2.12.0 (`git archive v2.12.0`) and V2.13.0 make identical calls per second: getComponent 245.6, getItem 100.5, world.setDynamicProperty 0.7. Both run the same 52 repeating timers. Script time is 0.083 vs 0.078 ms per tick (mock engine, noise).
 - **Soaks with events**, 6 simulated minutes at 1 / 2 / 5 / 10 / 15 / 20 players: 0 script errors, 0 invariant violations.
 - **TEMP SUBSTITUTE ADMIN:** no timers. One record read when needed, a one-time binding on join.
+- **Victory Flash polish:** 33 extra frame images (RP +0.47 MB). The same single title per frame change, no new timers. Title updates per flash went from 14–21 to 15–23 (a gap that is filled exactly costs no update).
 - **Quest Elo:** paid inside the existing quest feed and the join check, in the same profile save, with no extra writes.
 
 ## V2.12.0

@@ -86,17 +86,17 @@ export const FX_VICTIM_POV = Object.freeze(["jesus"]);
  * bright frames, saturated red full-screen frames - see the stats fixture).
  */
 const KINDS = {
-  spark: [["wipe", "wipe"], ["charge", "over"], ["ready", "scene"], ["hit", "hit"], ["lines", "over"], ["launch", "scene"], ["burst", "hit"], ["fin", "fin"]],
-  blitz: [["wipe", "wipe", 1], ["after1", "scene"], ["after2", "scene"], ["after3", "scene"], ["slashes", "over"], ["hit", "hit"], ["launch", "scene"], ["fin", "fin"]],
-  clash: [["wipe", "wipe"], ["aura", "scene"], ["stance", "scene"], ["eyes", "over"], ["sever", "hit"], ["split", "scene"], ["hit", "hit"], ["fin", "fin"]],
-  domain: [["wipe", "wipe"], ["dome1", "over"], ["dome2", "over"], ["dome3", "over"], ["shatter", "hit"], ["shards", "over"], ["hit", "hit"], ["fin", "fin"]],
-  ratio: [["wipe", "wipe"], ["measure", "over"], ["mark", "scene", 1], ["crit", "hit"], ["split", "scene"], ["fin", "fin"]],
-  collapse: [["wipe", "wipe"], ["rise", "scene"], ["dive", "over"], ["hit", "hit"], ["crack", "over"], ["bury", "over"], ["fin", "fin"]],
-  four_black: [["wipe", "wipe", 1], ["hit1", "hit"], ["hit2", "hit"], ["hit3", "hit"], ["hit4", "hit"], ["spark", "over"], ["fin", "fin"]],
-  train_choke: [["wipe", "wipe"], ["grab", "hit"], ["lift", "scene"], ["hold", "scene"], ["glare", "scene"], ["slam", "hit"], ["fin", "fin"]],
-  jesus: [["wipe", "wipe"], ["smack1", "hit"], ["smack2", "hit"], ["slipper", "scene"], ["slap", "hit"], ["stars", "over"], ["wake", "over"], ["jesus", "scene"], ["fin", "fin"]],
-  cape_aura: [["wipe", "wipe"], ["rise", "scene"], ["stomp", "hit"], ["perch", "scene"], ["swish", "over"], ["aura", "over"], ["fin", "fin"]],
-  button: [["wipe", "wipe", 1], ["reveal", "scene", 1], ["press", "hit"], ["panic", "scene"], ["confetti", "scene", 1], ["party", "over"], ["fin", "fin"]],
+  spark: [["wipe", "wipe"], ["charge", "over"], ["ready", "scene"], ["hit", "hit"], ["lines", "over"], ["launch", "scene"], ["burst", "hit"], ["fin", "fin"], ["gather", "scene"], ["dash", "scene"], ["rise", "scene"]],
+  blitz: [["wipe", "wipe", 1], ["after1", "scene"], ["after2", "scene"], ["after3", "scene"], ["slashes", "over"], ["hit", "hit"], ["launch", "scene"], ["fin", "fin"], ["streak", "over"], ["converge", "scene"]],
+  clash: [["wipe", "wipe"], ["aura", "scene"], ["stance", "scene"], ["eyes", "over"], ["sever", "hit"], ["split", "scene"], ["hit", "hit"], ["fin", "fin"], ["draw", "scene"], ["focus", "scene"], ["glint", "over"], ["recoil", "over"], ["topple", "scene"]],
+  domain: [["wipe", "wipe"], ["dome1", "over"], ["dome2", "over"], ["dome3", "over"], ["shatter", "hit"], ["shards", "over"], ["hit", "hit"], ["fin", "fin"], ["crack", "over"], ["drift", "over"]],
+  ratio: [["wipe", "wipe"], ["measure", "over"], ["mark", "scene", 1], ["crit", "hit"], ["split", "scene"], ["fin", "fin"], ["tick", "over"], ["line", "over"], ["drop", "over"]],
+  collapse: [["wipe", "wipe"], ["rise", "scene"], ["dive", "over"], ["hit", "hit"], ["crack", "over"], ["bury", "over"], ["fin", "fin"], ["plunge", "over"], ["settle", "over"], ["dust", "over"]],
+  four_black: [["wipe", "wipe", 1], ["hit1", "hit"], ["hit2", "hit"], ["hit3", "hit"], ["hit4", "hit"], ["spark", "over"], ["fin", "fin"], ["wind", "over"], ["wind2", "over"], ["after", "over"]],
+  train_choke: [["wipe", "wipe"], ["grab", "hit"], ["lift", "scene"], ["hold", "scene"], ["glare", "scene"], ["slam", "hit"], ["fin", "fin"], ["settle", "over"]],
+  jesus: [["wipe", "wipe"], ["smack1", "hit"], ["smack2", "hit"], ["slipper", "scene"], ["slap", "hit"], ["stars", "over"], ["wake", "over"], ["jesus", "scene"], ["fin", "fin"], ["reel", "over"], ["glimpse", "over"], ["swing", "scene"], ["dawn", "scene"]],
+  cape_aura: [["wipe", "wipe"], ["rise", "scene"], ["stomp", "hit"], ["perch", "scene"], ["swish", "over"], ["aura", "over"], ["fin", "fin"], ["leap", "scene"], ["land", "scene"], ["flick", "over"], ["glow", "over"]],
+  button: [["wipe", "wipe", 1], ["reveal", "scene", 1], ["press", "hit"], ["panic", "scene"], ["confetti", "scene", 1], ["party", "over"], ["fin", "fin"], ["zoom", "over"], ["oops", "over"], ["streamers", "over"]],
 };
 
 const ALPHA = { wipe: 1, scene: 1, over: 1, hit: 0.95, fin: 1 };
@@ -136,19 +136,24 @@ export const FX_FRAMES = (() => {
  *   jesus       (victim POV) impacts 5/12, wind-up 16, SLIPPER 30, stars 33,
  *               wake 46, the flying figure 58, finish 80
  *   cape_aura   jump 10, lands on the head 14, cape swish 34-44, aura 48+, finish 68
+ * V2.13 polish: in-between frames fill the short gaps between key frames
+ * (pose-interpolated silhouettes at the same place, with a ghost trail), and
+ * the old 1-tick gaps (a one-tick flicker back to the world) are closed by
+ * holding the key frame a tick longer. Hit ticks, flash lengths and the
+ * TRAIN window are unchanged. The longer gaps still show the real 3D action.
  */
 export const FX_STORY = Object.freeze({
-  spark: [[1, "wipe", 2], [4, "charge", 8], [14, "ready", 8], [24, "hit", 2], [26, "lines", 5], [31, "launch", 5], [38, "burst", 2], [40, "fin", 10]],
-  blitz: [[1, "wipe", 2], [6, "after1", 3], [14, "after2", 3], [24, "after3", 3], [30, "slashes", 10], [44, "hit", 2], [46, "launch", 5], [52, "fin", 14]],
-  clash: [[1, "wipe", 2], [6, "aura", 6], [14, "stance", 6], [22, "eyes", 8], [32, "sever", 3], [37, "split", 5], [44, "hit", 2], [50, "fin", 18]],
-  domain: [[1, "wipe", 2], [6, "dome1", 7], [14, "dome2", 7], [22, "dome3", 8], [38, "shatter", 3], [41, "shards", 10], [57, "hit", 2], [60, "fin", 16]],
-  ratio: [[1, "wipe", 2], [8, "measure", 12], [22, "mark", 4], [33, "crit", 2], [35, "split", 8], [50, "fin", 18]],
-  collapse: [[1, "wipe", 2], [9, "rise", 4], [13, "dive", 6], [21, "hit", 2], [23, "crack", 8], [34, "bury", 10], [46, "fin", 18]],
-  four_black: [[1, "wipe", 2], [13, "hit1", 2], [15, "spark", 4], [29, "hit2", 2], [31, "spark", 4], [45, "hit3", 2], [47, "spark", 4], [61, "hit4", 2], [63, "spark", 5], [70, "fin", 14]],
-  train_choke: [[1, "wipe", 2], [6, "grab", 3], [10, "lift", 7], [18, "hold", 7], [26, "glare", 8], [88, "slam", 3], [98, "fin", 12]],
-  jesus: [[1, "wipe", 2], [5, "smack1", 2], [12, "smack2", 2], [16, "slipper", 12], [30, "slap", 3], [33, "stars", 10], [46, "wake", 10], [58, "jesus", 18], [80, "fin", 14]],
-  cape_aura: [[1, "wipe", 2], [6, "rise", 6], [14, "stomp", 3], [19, "perch", 12], [34, "swish", 10], [48, "aura", 16], [68, "fin", 16]],
-  button: [[1, "wipe", 2], [6, "reveal", 4], [22, "press", 4], [30, "panic", 10], [46, "confetti", 4], [50, "party", 8], [62, "fin", 18]],
+  spark: [[1, "wipe", 2], [3, "charge", 9], [12, "gather", 2], [14, "ready", 8], [22, "dash", 2], [24, "hit", 2], [26, "lines", 5], [31, "launch", 5], [36, "rise", 2], [38, "burst", 2], [40, "fin", 10]],
+  blitz: [[1, "wipe", 2], [6, "after1", 3], [14, "after2", 3], [24, "after3", 3], [27, "streak", 3], [30, "slashes", 10], [40, "converge", 4], [44, "hit", 2], [46, "launch", 6], [52, "fin", 14]],
+  clash: [[1, "wipe", 2], [6, "aura", 6], [12, "draw", 2], [14, "stance", 6], [20, "focus", 2], [22, "eyes", 8], [30, "glint", 2], [32, "sever", 3], [35, "recoil", 2], [37, "split", 5], [42, "topple", 2], [44, "hit", 2], [50, "fin", 18]],
+  domain: [[1, "wipe", 2], [6, "dome1", 8], [14, "dome2", 8], [22, "dome3", 8], [34, "crack", 4], [38, "shatter", 3], [41, "shards", 10], [51, "drift", 3], [57, "hit", 3], [60, "fin", 16]],
+  ratio: [[1, "wipe", 2], [8, "measure", 12], [20, "tick", 2], [22, "mark", 4], [30, "line", 3], [33, "crit", 2], [35, "split", 8], [43, "drop", 3], [50, "fin", 18]],
+  collapse: [[1, "wipe", 2], [9, "rise", 4], [13, "dive", 6], [19, "plunge", 2], [21, "hit", 2], [23, "crack", 8], [31, "settle", 3], [34, "bury", 10], [44, "dust", 2], [46, "fin", 18]],
+  four_black: [[1, "wipe", 2], [13, "hit1", 2], [15, "spark", 4], [26, "wind", 3], [29, "hit2", 2], [31, "spark", 4], [42, "wind2", 3], [45, "hit3", 2], [47, "spark", 4], [58, "wind", 3], [61, "hit4", 2], [63, "spark", 5], [68, "after", 2], [70, "fin", 14]],
+  train_choke: [[1, "wipe", 2], [6, "grab", 3], [9, "lift", 8], [17, "hold", 8], [25, "glare", 9], [88, "slam", 3], [91, "settle", 7], [98, "fin", 12]],
+  jesus: [[1, "wipe", 2], [5, "smack1", 2], [7, "reel", 5], [12, "smack2", 2], [14, "glimpse", 2], [16, "slipper", 12], [28, "swing", 2], [30, "slap", 3], [33, "stars", 10], [46, "wake", 10], [56, "dawn", 2], [58, "jesus", 18], [80, "fin", 14]],
+  cape_aura: [[1, "wipe", 2], [6, "rise", 6], [12, "leap", 2], [14, "stomp", 3], [17, "land", 2], [19, "perch", 12], [31, "flick", 3], [34, "swish", 10], [44, "glow", 4], [48, "aura", 16], [68, "fin", 16]],
+  button: [[1, "wipe", 2], [6, "reveal", 4], [14, "zoom", 8], [22, "press", 4], [26, "oops", 4], [30, "panic", 10], [46, "confetti", 4], [50, "party", 8], [58, "streamers", 4], [62, "fin", 18]],
 });
 
 /** TRAIN CHOKE: the real train is on screen from here - no overlay frame may cover it. */

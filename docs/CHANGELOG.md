@@ -1,6 +1,6 @@
 # Changelog
 
-## v2.13.0 "Temp Substitute Admin, Quest Elo"
+## v2.13.0 "Temp Substitute Admin, Quest Elo & Victory Flash Polish"
 
 Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used. Every stat, Elo, tier, quest, title, vow, cosmetic, role, setting and record is kept.
 
@@ -77,13 +77,30 @@ All of this is in **`/tsa`** (or `/tpvp:tsa`).
 - Both ledgers are carried, but only for claimed quests and only with sane amounts.
 - A merge keeps every paid key from either side, so nothing is paid twice.
 
+### Victory Flash polish (after the first V2.13.0 upload; same version, assets replaced)
+**What a "frame" is here:** Minecraft can't play video. A Victory Flash is the real 3D scene (camera, actors, particles, the real TRAIN) with full-screen pre-rendered resource-pack images cut in through the title HUD. "More frames" therefore means more pre-rendered images and a tighter storyboard. The 3D scene itself is unchanged.
+- **In-between frames: 33 new, 117 frame images in total** (previously 84).
+  - Each sits in a short gap between two key frames of the same flash. The silhouettes start where the previous key frame left them, and their pose is **interpolated** toward the next key pose (same palette, rim, size and place), with a short ghost trail for motion.
+  - Silhouette continuity: SPARK's dash into the hit; BLITZ's afterimages converging; CLASH's blade draw, eye focus, edge glint, cut and topple; COLLAPSE's plunge; CAPE AURA's leap and landing on the head; the JESUS slipper swing on twos.
+  - Effect-only in-betweens: DOMAIN's hairline cracks before the shatter; RATIO's ticks closing on 7:3 and the taut line; BLACK FLASH's fist wind-up with black lightning before strikes 2–4; the dust, smoke, streamer and embers settles after impacts.
+- **No more 1-tick flicker:** where a frame ended one tick before the next (SPARK, BLITZ, DOMAIN, TRAIN CHOKE's build-up), the key frame is now held a tick longer instead of flashing back to the world for 1/20 s.
+- **Finish cards:** each has a slanted accent slash in that flash's own colours under the title.
+- **Unchanged:**
+  - every flash length (none got longer), every hit tick, BLACK FLASH's four strikes (13/29/45/61), the TRAIN window (no overlay over the real train);
+  - JESUS stays victim-POV only, including its in-betweens;
+  - the photosensitivity budget (new frames are dim and never count as flashes; ≤3 flashes/s, measured by the stats fixture);
+  - FULL / SOFT / OFF (SOFT shows the in-betweens at 40–50%, OFF shows none), preferences, SKIP grace and skip behaviour, unskippable cutscenes, Flash Elo, and the HUD / camera / input restore after finishing, skipping, death, disconnect or interruption (`flash.js` is untouched).
+  - Existing token codes are unchanged; the new frames were appended.
+- **Cost:** no new timers and no per-tick loop. Title updates per flash went from 14–21 to 15–23; a gap that is filled exactly costs no extra update. RP textures +0.47 MB (PNG).
+- **Not possible with stable APIs** (so not faked): true video-like animation, camera shake (needs `@minecraft/server` 2.9+), reading player skins (the silhouettes are generic), or a motion-blur pass on the real 3D view.
+
 ### 3. Save-data and permission safety
 - New world property `tpvp:tsa`: written only by the ADMIN or on the one-time binding, with unknown fields kept. A damaged value is backed up (`tpvp:bak:damaged:tpvp:tsa`) and never overwritten.
 - New optional profile fields `quests.elo` and `quests.eloDue` are only written when a reward is earned. Existing profiles load unchanged, and unknown fields are kept (tested with a representative V2.12 profile: vows, pact, capes, `vowAsk`, quests and an unknown field).
 - Role changes go through the owner-only `manageTsa`. Binding happens once, and a bound record never re-binds by itself.
 
 ### Tests and performance
-- New file **`v213-tsa-quests`** with 13 tests:
+- New file **`v213-tsa-quests`** with 15 tests (13 TSA / quest Elo, 1 flash polish, 1 full export/import round trip):
   - TSA rules and identity (impostor with the same name);
   - every Elo reset / edit route against CHIANG_O: the commands `/setelo`, `/addelo`, `/resetstats`, `/import`, `/export`, `/event`, `/admin`; the handlers `confirmEloEdit`, `confirmReset`, `adminPanel`, `eventsMenu`, `importMenu`, `exportMenu`, called directly even with a scripted confirmation;
   - no roles, kits, Custom Kit approval, Death Note or TSA management;

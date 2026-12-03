@@ -1,4 +1,4 @@
-# Tier PvP v2.13.0 "Temp Substitute Admin, Quest Elo"
+# Tier PvP v2.13.0 "Temp Substitute Admin, Quest Elo & Victory Flash Polish"
 
 **Install:** download **`TierPVP-v2.13.0.mcaddon`** and double-click it, then open your existing world. The pack UUIDs are the same as before.
 - **Install BOTH packs.**
@@ -18,5 +18,6 @@
   - Quests finished before V2.13 give nothing (no free Elo on update).
   - Rewards earned during placement are paid once you are placed.
   - Shown in the quest book, `/quest` and the completion message.
+- **Victory Flash polish:** 33 new in-between frames (pose-interpolated silhouettes with motion trails between the key frames) and no more one-tick flicker. Each finish card gets its own accent slash. No flash got longer; FULL / SOFT / OFF, SKIP, unskippable cutscenes and Flash Elo are unchanged.
 
-Simulation tests only (717 tests, soak runs from 1 to 20 players). **Not tested in Minecraft Education yet.** See the in-game checklist in [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.13.0/docs/CHANGELOG.md).
+Simulation tests only (719 tests, soak runs from 1 to 20 players). **Not tested in Minecraft Education yet.** See the in-game checklist in [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.13.0/docs/CHANGELOG.md).

@@ -351,6 +351,10 @@ def finish_frame(bg_layer, accent, accent2, title, pose="win", sub=None):
     over(img, bg_layer)
     corners(img, accent)
     figure(img, pose, CX, 150, 3.3, rim=accent2, rim_w=3)
+    # V2.13: a slanted accent slash under the title (each flash's own colours)
+    d = ImageDraw.Draw(img)
+    d.polygon([(CX - 150, 238), (CX + 170, 230), (CX + 160, 236), (CX - 160, 244)], fill=rgba(accent, 200))
+    d.polygon([(CX - 120, 246), (CX + 130, 240), (CX + 124, 243), (CX - 126, 249)], fill=rgba(accent2, 170))
     text(img, title, CX, 212, 5 if len(title) <= 10 else 4, WHITE)
     if sub:
         text(img, sub, CX, 250, 2, accent2, skew=0.2)
@@ -962,6 +966,282 @@ def art_shared():
     return f
 
 
+# -----------------------------------------------------------------------------
+#  V2.13 in-between frames ("tweens").
+#  Each one sits in a short gap BETWEEN two key frames of the same flash: the
+#  silhouettes start where the previous key frame left them and the pose is
+#  interpolated toward the next key frame (same palette, same rim, same
+#  position), with a short ghost trail for the motion. This is real
+#  in-betweening of the pre-rendered frames; the 3D scene in the world is not
+#  changed. Kept dim (never a photosensitivity "flash"), mostly transparent
+#  overlays so the real action stays readable.
+# -----------------------------------------------------------------------------
+def blend_pose(a, b, t):
+    key = f"{a}>{b}@{t:.2f}"
+    if key not in POSES:
+        PA, PB = POSES[a], POSES[b]
+        POSES[key] = {k: PA[k] + (PB[k] - PA[k]) * t for k in PA}
+    return key
+
+
+def lerp2(p0, p1, t):
+    return (p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t)
+
+
+def tween(img, a, b, p0, p1, u0, u1, rim, trail, at=0.55, face=1, n=3, rim_w=3, trail_alpha=150):
+    """Solid figure at `at` along p0->p1 (pose a->b), ghost trail behind it."""
+    for i in range(n):
+        t = at * i / n
+        q = lerp2(p0, p1, t)
+        ghost(img, blend_pose(a, b, t), q[0], q[1], u0 + (u1 - u0) * t, trail, alpha=int(trail_alpha * (i + 1) / (n + 1)), face=face)
+    q = lerp2(p0, p1, at)
+    figure(img, blend_pose(a, b, at), q[0], q[1], u0 + (u1 - u0) * at, rim=rim, rim_w=rim_w, face=face)
+
+
+def dim(img, color, alpha):
+    over(img, canvas(color, alpha))
+
+
+def tw_spark():
+    NAVY, GOLD, AMBER, CREAM = (10, 14, 40), (255, 205, 40), (255, 140, 20), (255, 245, 200)
+    f = {}
+    g = vgrad(NAVY, (24, 24, 66))  # charge -> ready: the fighters step into place
+    ImageDraw.Draw(g).ellipse([CX - 20, 158, CX + 150, 226], outline=rgba(GOLD, 120), width=3)
+    tween(g, "stand", "crouch", (CX - 170, 210), (CX - 120, 205), 3.4, 3.6, GOLD, AMBER, at=0.7)
+    figure(g, "stand", CX + 70, 196, 3.6, rim=CREAM, face=-1)
+    f["gather"] = g
+    d = vgrad(NAVY, (30, 30, 80))  # ready -> hit: the dash itself
+    par_lines(d, 0, GOLD, n=30, alpha=120, seed=21, edges_only=True)
+    tween(d, "crouch", "dash", (CX - 120, 205), (CX + 20, 200), 3.6, 3.8, GOLD, AMBER, at=0.75, n=4)
+    figure(d, "stagger", CX + 70, 196, 3.6, rim=CREAM, face=-1)
+    f["dash"] = d
+    r = vgrad((20, 20, 60), NAVY)  # launch -> burst: the target shrinks into the sky
+    ImageDraw.Draw(r).polygon([(CX - 9, H), (CX + 9, H), (CX + 4, 0), (CX - 4, 0)], fill=rgba(GOLD, 170))
+    glow(r, (CX, 100), 40, CREAM, 120)
+    tween(r, "launch", "fall", (CX, 110), (CX, 96), 3.4, 2.4, CREAM, GOLD, at=0.8, face=-1)
+    f["rise"] = r
+    return f
+
+
+def tw_blitz():
+    CRIM, VIO, INK, PALE = (200, 20, 40), (130, 50, 210), (8, 4, 12), (240, 210, 255)
+    f = {}
+    b = canvas()  # after3 -> slashes: the streak of the last afterimage
+    par_lines(b, -12, VIO, n=34, alpha=150, seed=31)
+    par_lines(b, -12, PALE, n=10, w=(1, 2), alpha=120, seed=32)
+    f["streak"] = b
+    c = vgrad((30, 4, 16), INK)  # slashes -> hit: every afterimage converges on the target
+    for i in range(5):
+        ang = i / 5 * math.tau + 0.4
+        x, y = CX + math.cos(ang) * 150, 200 + math.sin(ang) * 50
+        tween(c, "dash", "strike", (x, y), (CX - 30, 200), 3.0, 3.2, VIO, VIO, at=0.6, n=2, face=1 if math.cos(ang) < 0 else -1, rim_w=2, trail_alpha=110)
+    figure(c, "stagger", CX + 10, 196, 3.8, rim=CRIM, face=-1)
+    f["converge"] = c
+    return f
+
+
+def tw_clash():
+    TEAL, MOSS, ABYSS, ICE = (40, 220, 210), (20, 70, 50), (4, 16, 14), (210, 255, 250)
+    f = {}
+    a = vgrad(ABYSS, (6, 36, 30))  # aura -> stance: the blade comes up
+    glow(a, (CX, 200), 120, MOSS, 90)
+    tween(a, "stand", "slash", (CX + 70, 200), (CX - 20, 230), 5.0, 5.4, TEAL, MOSS, at=0.5, face=1)
+    f["draw"] = a
+    fo = canvas((4, 12, 10), 230)  # stance -> eyes: the frame narrows onto the eyes
+    d = ImageDraw.Draw(fo)
+    d.rectangle([0, CY - 40, W, CY + 40], fill=rgba((6, 36, 30), 255))
+    d.line([(0, CY - 40), (W, CY - 40)], fill=rgba(TEAL, 200), width=2)
+    d.line([(0, CY + 40), (W, CY + 40)], fill=rgba(TEAL, 200), width=2)
+    f["focus"] = fo
+    gl = canvas()  # eyes -> sever: the glint along the edge
+    blade(gl, 40, 220, W - 40, 70, ICE, 3)
+    glow(gl, (CX + 60, 120), 26, TEAL, 140)
+    f["glint"] = gl
+    rc = canvas()  # sever -> split: the cut line opens
+    blade(rc, 0, 230, W, 50, TEAL, 6)
+    par_lines(rc, -20, ICE, n=14, alpha=110, seed=41)
+    f["recoil"] = rc
+    tp = vgrad(ABYSS, (6, 30, 26))  # split -> hit: the target topples
+    tween(tp, "stagger", "fall", (CX + 80, 210), (CX + 30, 175), 3.8, 4.2, ICE, TEAL, at=0.6, face=-1)
+    f["topple"] = tp
+    return f
+
+
+def tw_domain():
+    VOID, MAG, VIO, STAR = (6, 2, 14), (230, 60, 200), (110, 50, 230), (235, 220, 255)
+    f = {}
+    c = canvas()  # dome3 -> shatter: hairline cracks race over the dome
+    cracks(c, (CX, 60), MAG, n=9, length=200, seed=51, width=2)
+    cracks(c, (CX, 60), STAR, n=4, length=120, seed=52, width=1)
+    f["crack"] = c
+    dr = canvas()  # shards -> hit: the last shards drift away
+    shards(dr, [VIO, MAG], n=14, seed=53, spread=1.5, size=(8, 22), alpha=150, hole=150)
+    f["drift"] = dr
+    return f
+
+
+def tw_ratio():
+    HAZ, INK, PAPER, GREY = (255, 214, 0), (10, 10, 10), (230, 228, 218), (90, 90, 90)
+    f = {}
+    t = canvas()  # measure -> mark: the ticks close in on the 7:3 point
+    d = ImageDraw.Draw(t)
+    x73 = int(W * 0.7)
+    for i in range(1, 6):
+        for s in (-1, 1):
+            x = x73 + s * i * 26
+            d.line([(x, CY - 18 + i * 2), (x, CY + 18 - i * 2)], fill=rgba(HAZ, 220 - i * 30), width=2)
+    d.line([(x73, CY - 60), (x73, CY + 60)], fill=rgba(HAZ, 240), width=3)
+    f["tick"] = t
+    ln = canvas()  # mark -> crit: one taut line across the frame
+    d = ImageDraw.Draw(ln)
+    d.line([(0, CY + 30), (W, CY - 30)], fill=rgba(INK, 200), width=7)
+    d.line([(0, CY + 30), (W, CY - 30)], fill=rgba(HAZ, 230), width=3)
+    f["line"] = ln
+    dp = canvas()  # split -> finish: the halves drift apart
+    d = ImageDraw.Draw(dp)
+    d.polygon([(0, 0), (W, 0), (W, CY - 60), (0, CY - 10)], fill=rgba(INK, 110))
+    d.polygon([(0, CY + 24), (W, CY - 26), (W, H), (0, H)], fill=rgba(INK, 110))
+    d.line([(0, CY + 7), (W, CY - 43)], fill=rgba(HAZ, 200), width=2)
+    f["drop"] = dp
+    return f
+
+
+def tw_collapse():
+    DUST, ROCK, EMBER, SKY, SAND = (60, 44, 30), (110, 100, 92), (255, 120, 30), (70, 50, 40), (190, 160, 110)
+    f = {}
+    p = canvas()  # dive -> hit: the plunge, closer and faster
+    speed_lines(p, (CX + 10, 230), SAND, n=40, inner=110, seed=61, alpha=150)
+    tween(p, "dive", "dive", (CX + 20, 90), (CX + 10, 190), 3.6, 4.2, EMBER, SAND, at=0.7)
+    f["plunge"] = p
+    s = canvas()  # crack -> bury: dust rises out of the crater
+    blocks(s, [ROCK, DUST, SAND], n=18, seed=62, area=(CX - 160, 180, CX + 160, 262), size=(6, 16), alpha=200)
+    glow(s, (CX, 250), 120, DUST, 120)
+    f["settle"] = s
+    du = canvas()  # bury -> finish: the dust clears
+    glow(du, (CX, 260), 200, DUST, 90)
+    blocks(du, [DUST, ROCK], n=8, seed=63, area=(CX - 200, 200, CX + 200, 262), size=(4, 10), alpha=140)
+    f["dust"] = du
+    return f
+
+
+def tw_four_black():
+    RED, INK, BLOOD, PALE = (230, 20, 30), (0, 0, 0), (120, 0, 10), (255, 225, 225)
+    f = {}
+    for k, face in (("wind", 1), ("wind2", -1)):  # the fist pulls back before the next strike
+        w = vignette(INK, 0.35, 235)
+        cx = CX - 90 if face == 1 else CX + 90
+        tween(w, "stand", "strike", (cx - 30 * face, 214), (cx, 214), 3.2, 3.4, PALE, BLOOD, at=0.45, face=face)
+        d = ImageDraw.Draw(w)
+        r = random.Random(71 if face == 1 else 72)
+        for _ in range(5):  # black lightning gathering on the fist
+            x, y = cx + 24 * face, 172
+            pts = [(x, y)]
+            for _ in range(4):
+                x += r.uniform(-16, 16)
+                y += r.uniform(-14, 14)
+                pts.append((x, y))
+            d.line(pts, fill=rgba(BLOOD, 230), width=2)
+        f[k] = w
+    a = vignette(INK, 0.5, 200)  # last spark -> finish: embers fall
+    blocks(a, [BLOOD, (60, 0, 6)], n=10, seed=73, area=(0, 30, W, H - 30), size=(3, 6), alpha=200)
+    f["after"] = a
+    return f
+
+
+def tw_train():
+    STEEL, SODIUM, NIGHT, BEAM, IRON = (70, 96, 130), (255, 150, 40), (6, 10, 22), (255, 244, 200), (40, 46, 58)
+    f = {}
+    s = canvas()  # slam -> finish: smoke and sodium glow settle over the real blast
+    glow(s, (CX, 230), 180, IRON, 150)
+    glow(s, (CX, 250), 90, SODIUM, 70)
+    blocks(s, [IRON, STEEL], n=12, seed=81, area=(CX - 220, 200, CX + 220, 262), size=(5, 12), alpha=170)
+    f["settle"] = s
+    return f
+
+
+def tw_jesus():
+    DUSK, GOLD, SKY, CREAM, ROSE, SOLE = (24, 14, 30), (255, 200, 80), (130, 190, 250), (255, 246, 220), (230, 110, 90), (60, 120, 220)
+    f = {}
+    b = canvas()  # (victim POV) smack2 -> slipper: eyelids flutter
+    d = ImageDraw.Draw(b)
+    d.rectangle([0, 0, W, 70], fill=rgba(DUSK, 235))
+    d.rectangle([0, H - 70, W, H], fill=rgba(DUSK, 235))
+    f["glimpse"] = b
+    r = vignette(DUSK, 0.45, 220)  # smack1 -> smack2: the head still reels
+    par_lines(r, 8, CREAM, n=14, alpha=90, seed=91, edges_only=True)
+    f["reel"] = r
+    s = vgrad((60, 42, 70), DUSK)  # slipper -> slap: the swing on twos
+    tween(s, "slash", "strike", (CX - 10, 250), (CX + 10, 246), 6.2, 6.4, GOLD, ROSE, at=0.6, face=-1)
+    for i in range(3):
+        ImageDraw.Draw(s).arc([CX - 210 + i * 14, 40 + i * 10, CX + 150 - i * 14, 300 - i * 10], 200, 300, fill=rgba(SOLE, 150 - i * 40), width=6)
+    f["swing"] = s
+    dw = vgrad((90, 120, 170), (60, 40, 70))  # wake -> the flying figure: first light
+    glow(dw, (CX, 40), 160, GOLD, 120)
+    f["dawn"] = dw
+    return f
+
+
+def tw_cape_aura():
+    DUSK, VIOLET, MINT, CLOTH, MOSS = (20, 12, 34), (150, 90, 220), (120, 230, 170), (240, 238, 230), (40, 70, 50)
+    f = {}
+    lp = vgrad((50, 32, 80), DUSK)  # rise -> stomp: over the head
+    tween(lp, "dash", "kneel", (CX - 20, 160), (CX + 110, 150), 4.2, 4.2, MINT, VIOLET, at=0.6)
+    figure(lp, "stand", CX + 120, 250, 4.2, rim=(90, 90, 110), face=-1)
+    f["leap"] = lp
+    ld = vgrad((90, 60, 130), (30, 20, 40))  # stomp -> perch: settling on the head, cape flares
+    figure(ld, "stagger", CX, 262, 3.4, rim=(90, 90, 110), face=-1)
+    tween(ld, "kneel", "aurafarm", (CX, 150), (CX, 132), 3.4, 3.4, MINT, VIOLET, at=0.5)
+    ImageDraw.Draw(ld).polygon([(CX - 6, 96), (CX - 70, 150), (CX - 40, 160), (CX - 4, 120)], fill=rgba(CLOTH, 210))
+    f["land"] = ld
+    fl = canvas()  # perch -> swish: the cape starts to move
+    ImageDraw.Draw(fl).arc([CX - 180, 40, CX + 180, 300], 190, 250, fill=rgba(CLOTH, 170), width=8)
+    f["flick"] = fl
+    gw = vignette(VIOLET, 0.5, 170)  # swish -> aura: the aura gathers
+    glow(gw, (CX, 150), 90, MINT, 70)
+    f["glow"] = gw
+    return f
+
+
+def tw_button():
+    PINK, RED, CANDY, MINT, LEMON, SKY = (255, 170, 205), (220, 30, 50), (255, 90, 160), (110, 230, 190), (255, 230, 90), (120, 190, 255)
+    f = {}
+    z = vignette((20, 8, 16), 0.3, 240)  # approach -> press: spotlight on the button
+    glow(z, (CX, CY + 20), 60, LEMON, 90)
+    d = ImageDraw.Draw(z)
+    d.ellipse([CX - 34, CY + 4, CX + 34, CY + 36], fill=rgba(RED, 230), outline=rgba((40, 10, 16)), width=3)
+    f["zoom"] = z
+    o = canvas()  # press -> panic: the click ripples out
+    d = ImageDraw.Draw(o)
+    for i in range(4):
+        rr = 40 + i * 36
+        d.ellipse([CX - rr, CY + 20 - rr * 0.45, CX + rr, CY + 20 + rr * 0.45], outline=rgba(LEMON, 200 - i * 40), width=4)
+    f["oops"] = o
+    st = canvas()  # party -> finish: streamers drift down
+    d = ImageDraw.Draw(st)
+    r = random.Random(101)
+    for i in range(14):
+        x = r.uniform(0, W)
+        c = [CANDY, MINT, LEMON, SKY][i % 4]
+        d.line([(x, 26), (x + r.uniform(-30, 30), r.uniform(80, 200))], fill=rgba(c, 200), width=4)
+    f["streamers"] = st
+    return f
+
+
+TWEENS = {
+    "spark": tw_spark,
+    "blitz": tw_blitz,
+    "clash": tw_clash,
+    "domain": tw_domain,
+    "ratio": tw_ratio,
+    "collapse": tw_collapse,
+    "four_black": tw_four_black,
+    "train_choke": tw_train,
+    "button": tw_button,
+    "jesus": tw_jesus,
+    "cape_aura": tw_cape_aura,
+}
+
+
 ARTS = {
     "spark": art_spark,
     "blitz": art_blitz,
@@ -1076,6 +1356,7 @@ def main():
     sheet_rows = []
     for fid, fn in ARTS.items():
         frames = fn()
+        frames.update(TWEENS[fid]())  # V2.13 in-betweens
         row = []
         for name, img in frames.items():
             tex = f"{fid}_{name}"

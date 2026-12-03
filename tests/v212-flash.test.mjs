@@ -22,7 +22,9 @@ test("JESUS: a real flash with its own code, storyboard, sky, crimson and art", 
   const segs = FX.fxSegments("jesus", def.ticks).map((s) => s.frame);
   // beginning -> impacts -> the slipper -> wake up -> the flying figure -> finish
   const order = ["jesus_wipe", "jesus_smack1", "jesus_smack2", "jesus_slipper", "jesus_slap", "jesus_stars", "jesus_wake", "jesus_jesus", "jesus_fin"];
-  assert.deepEqual(segs, order);
+  // V2.13: the key beats still play in this order; the extra frames are the V2.13 in-betweens
+  assert.deepEqual(segs.filter((f) => order.includes(f)), order);
+  assert.deepEqual(segs.filter((f) => !order.includes(f)), ["jesus_reel", "jesus_glimpse", "jesus_swing", "jesus_dawn"]);
   assert.equal(FX.FX_FRAMES.jesus_slap.flash, true, "the slap counts against the photosensitivity budget");
   assert.ok(FX.FX_CRIMSON_AT.jesus);
 });

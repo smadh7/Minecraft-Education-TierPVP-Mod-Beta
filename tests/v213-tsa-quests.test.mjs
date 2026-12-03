@@ -444,3 +444,91 @@ test("quest Elo: export / import carries the ledgers, merges without paying twic
   assert.equal(Q.settleQuestElo(p, true).total, 10, "only the reward never paid anywhere");
   assert.equal(Q.settleQuestElo(p, true).total, 0);
 });
+
+// ---------------------------------------------------------------------------
+// V2.13 Victory Flash polish (pure storyboard / frame checks; the runtime
+// skip / restore / FULL-SOFT-OFF / interrupt paths are covered by v210-v212)
+// ---------------------------------------------------------------------------
+test("V2.13 flash polish: in-betweens, no 1-tick flicker, same lengths / hits / tokens, gentle in SOFT, nothing in OFF", async () => {
+  const FX = await import("../packs/TierPVP_BP/scripts/flashfx.js");
+  const { FLASHES, FLASH_IDS } = await import("../packs/TierPVP_BP/scripts/cosmetics.js");
+  // lengths unchanged from V2.12 - no flash got longer
+  const V212_TICKS = { spark: 54, blitz: 70, clash: 72, domain: 80, ratio: 72, collapse: 68, four_black: 88, train_choke: 112, jesus: 100, cape_aura: 90, button: 84 };
+  const V212_FRAMES = { spark: 8, blitz: 8, clash: 8, domain: 8, ratio: 6, collapse: 7, four_black: 7, train_choke: 7, jesus: 9, cape_aura: 7, button: 7 };
+  const V212_UPDATES = { spark: 16, blitz: 18, clash: 18, domain: 19, ratio: 14, collapse: 15, four_black: 20, train_choke: 18, jesus: 21, cape_aura: 18, button: 16 };
+  assert.equal(FLASH_IDS.length, 11);
+  for (const id of FLASH_IDS) {
+    const T = FLASHES[id].ticks;
+    assert.equal(T, V212_TICKS[id], `${id}: same length`);
+    const own = Object.keys(FX.FX_FRAMES).filter((n) => FX.FX_FRAMES[n].flashId === id && !n.endsWith("_soft"));
+    assert.ok(own.length > V212_FRAMES[id] && own.length <= 13, `${id}: more frames (${own.length}), within the token space`);
+    const segs = FX.fxSegments(id, T);
+    assert.equal(segs.length, FX.FX_STORY[id].length, `${id}: nothing clipped`);
+    for (let i = 1; i < segs.length; i++) {
+      const gap = segs[i].t - (segs[i - 1].t + segs[i - 1].dur);
+      assert.ok(gap === 0 || gap >= 2, `${id}: no 1-tick flicker gap before ${segs[i].frame}`);
+    }
+    const ups = FX.fxUpdates(id, T).length;
+    assert.ok(ups <= 24 && ups <= V212_UPDATES[id] + 3, `${id}: still a handful of title updates (${ups})`);
+    // the new frames: never a photosensitivity flash, gentle in SOFT, gone in OFF
+    const added = own.slice(V212_FRAMES[id]);
+    assert.ok(added.length >= 1);
+    for (const n of added) {
+      const f = FX.FX_FRAMES[n];
+      assert.equal(f.flash, false, `${n}: not a flash`);
+      assert.ok(["scene", "over"].includes(f.kind), n);
+      assert.ok(FX.FX_FRAMES[f.soft].alpha <= 0.6, `${n}: soft variant`);
+      assert.equal(FX.frameFor(n, "off"), null);
+      assert.ok(segs.some((s) => s.frame === n), `${n}: used in the storyboard`);
+    }
+  }
+  // existing token codes kept (new frames were appended)
+  assert.equal(FX.FX_FRAMES.spark_hit.code, "1§3");
+  assert.equal(FX.FX_FRAMES.train_choke_fin.code, "8§6");
+  assert.equal(FX.FX_FRAMES.jesus_fin.code, "a§8");
+  assert.equal(FX.FX_FRAMES.button_fin.code, "9§6");
+  // TRAIN: nothing over the real train; JESUS in-betweens stay victim-only
+  for (const s of FX.fxSegments("train_choke", 112)) assert.ok(s.t + s.dur <= FX.TRAIN_WINDOW.from || s.t >= FX.TRAIN_WINDOW.to, s.frame);
+  const sw = FX.fxUpdates("jesus", 100).find((u) => u.frame === "jesus_swing");
+  assert.ok(!FX.fxTitle(sw, "full", "", false).includes(FX.FX_FRAMES.jesus_swing.code), "killer never sees the victim POV in-between");
+  assert.ok(FX.fxTitle(sw, "full", "", true).includes(FX.FX_FRAMES.jesus_swing.code));
+  // Flash Elo / skip timing untouched
+  assert.equal(FX.SKIP_GRACE, 20);
+  assert.equal(FX.WATCHED_TICKS, 20);
+});
+
+test("V2.13 final save export/import: full book pipeline keeps a V2.13 profile (Elo, quests + reward ledgers, vows, settings); no double pay after import", async () => {
+  const T = await import("../packs/TierPVP_BP/scripts/transfer.js");
+  const QL = await import("../packs/TierPVP_BP/scripts/questlogic.js");
+  const { CONFIG, ADDON_VERSION } = await import("../packs/TierPVP_BP/scripts/config.js");
+  const { migrateProfile, applyV22Defaults } = await import("../packs/TierPVP_BP/scripts/migrate.js");
+  const ENV = { migrate: (r) => { const p = migrateProfile(r, CONFIG.elo).profile; applyV22Defaults(p); return p; }, eloCfg: CONFIG.elo };
+  const src = {
+    id: "-4294967295", name: "CHIANG_O", elo: 1405, peak: 1460, kills: 220, deaths: 140, wins: 18, losses: 11, games: 389, streak: 2, bestStreak: 9,
+    kits: { sword: { e: 1400, k: 200, d: 130, w: 18, l: 11, g: 359 } }, settings: { hints: false, hud: true, flashFx: "soft" }, schema: 2, placed: true, bestRank: 7,
+    quests: { active: "toji_2", prog: { toji_2: 3 }, done: ["first_blood", "duelist", "toji_1"], claimed: ["first_blood", "duelist", "toji_1"], started: { toji_2: 1700000000000 }, elo: { first_blood: 5, toji_1: 10 }, eloDue: { duelist: 5 } },
+  };
+  const exp = T.buildExport({ profiles: [src], playtime: { [src.id]: 36000 }, settings: {}, id: "v213x", app: ADDON_VERSION, schema: 2, label: "V2.13 check", by: "MADHUP", at: "2026-11-26T10:00:00.000Z" });
+  const { payload, parts } = T.encodeExport(exp, 120);
+  const st = T.addToStage(undefined, T.parseParts(parts.join(" ")).parts).stage;
+  assert.equal(T.assemble(st), payload, "book parts reassemble exactly");
+  const dec = T.decodePayload(payload);
+  assert.ok(dec.ok);
+  const v = T.validateExport(dec.data, ENV);
+  assert.ok(v.ok, JSON.stringify(v.errors));
+  const plan = T.planImport(v.export, { profiles: [], playtime: {} }, { policy: "skip", eloCfg: CONFIG.elo });
+  const item = plan.items.find((i) => i.incoming.name === "CHIANG_O");
+  assert.equal(item.action, "new");
+  const w = T.profileToWrite(item, "v213x", "t");
+  for (const k of ["elo", "peak", "kills", "deaths", "wins", "losses", "bestStreak"]) assert.equal(w[k], src[k], k);
+  assert.equal(w.settings.flashFx, "soft", "flash preference survives");
+  assert.deepEqual([...w.quests.claimed].sort(), ["duelist", "first_blood", "toji_1"]);
+  assert.deepEqual(w.quests.elo, { first_blood: 5, toji_1: 10 });
+  assert.deepEqual(w.quests.eloDue, { duelist: 5 });
+  // after import: settling pays only the waiting reward, once; paid ones never again
+  const before = w.elo;
+  QL.settleQuestElo(w, true);
+  assert.equal(w.elo, before + 5);
+  QL.settleQuestElo(w, true);
+  assert.equal(w.elo, before + 5, "never twice");
+});

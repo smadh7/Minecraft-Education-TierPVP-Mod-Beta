@@ -17,11 +17,17 @@
   "lum": 0.0105,
   "red": 0.0037
  },
+ "blitz_converge": {
+  "bright": 0.0,
+  "cover": 1.0,
+  "lum": 0.0055,
+  "red": 0.002
+ },
  "blitz_fin": {
-  "bright": 0.015,
-  "cover": 0.3646,
-  "lum": 0.0314,
-  "red": 0.0337
+  "bright": 0.0141,
+  "cover": 0.3691,
+  "lum": 0.0318,
+  "red": 0.0377
  },
  "blitz_hit": {
   "bright": 0.0,
@@ -41,6 +47,12 @@
   "lum": 0.0023,
   "red": 0.015
  },
+ "blitz_streak": {
+  "bright": 0.0,
+  "cover": 0.0138,
+  "lum": 0.0016,
+  "red": 0.0
+ },
  "blitz_wipe": {
   "bright": 0.0116,
   "cover": 0.9605,
@@ -54,10 +66,16 @@
   "red": 0.0049
  },
  "button_fin": {
-  "bright": 0.0087,
-  "cover": 0.3281,
-  "lum": 0.0645,
-  "red": 0.0018
+  "bright": 0.008,
+  "cover": 0.3349,
+  "lum": 0.0672,
+  "red": 0.0014
+ },
+ "button_oops": {
+  "bright": 0.0,
+  "cover": 0.0212,
+  "lum": 0.0165,
+  "red": 0.0
  },
  "button_panic": {
   "bright": 0.0001,
@@ -83,11 +101,23 @@
   "lum": 0.3251,
   "red": 0.0382
  },
+ "button_streamers": {
+  "bright": 0.0,
+  "cover": 0.0318,
+  "lum": 0.0169,
+  "red": 0.0
+ },
  "button_wipe": {
   "bright": 0.0205,
   "cover": 0.9605,
   "lum": 0.5951,
   "red": 0.0
+ },
+ "button_zoom": {
+  "bright": 0.0,
+  "cover": 0.3399,
+  "lum": 0.0049,
+  "red": 0.0084
  },
  "cape_aura_aura": {
   "bright": 0.0078,
@@ -96,9 +126,33 @@
   "red": 0.0
  },
  "cape_aura_fin": {
-  "bright": 0.0201,
-  "cover": 0.3362,
-  "lum": 0.0396,
+  "bright": 0.0191,
+  "cover": 0.3418,
+  "lum": 0.041,
+  "red": 0.0
+ },
+ "cape_aura_flick": {
+  "bright": 0.0056,
+  "cover": 0.0055,
+  "lum": 0.0047,
+  "red": 0.0
+ },
+ "cape_aura_glow": {
+  "bright": 0.0,
+  "cover": 0.2112,
+  "lum": 0.0354,
+  "red": 0.0
+ },
+ "cape_aura_land": {
+  "bright": 0.0074,
+  "cover": 0.998,
+  "lum": 0.0434,
+  "red": 0.0
+ },
+ "cape_aura_leap": {
+  "bright": 0.0,
+  "cover": 1.0,
+  "lum": 0.0194,
   "red": 0.0
  },
  "cape_aura_perch": {
@@ -137,6 +191,12 @@
   "lum": 0.0814,
   "red": 0.0
  },
+ "clash_draw": {
+  "bright": 0.0,
+  "cover": 1.0,
+  "lum": 0.0135,
+  "red": 0.0
+ },
  "clash_eyes": {
   "bright": 0.0,
   "cover": 0.5483,
@@ -144,15 +204,33 @@
   "red": 0.0
  },
  "clash_fin": {
-  "bright": 0.0131,
-  "cover": 0.3498,
-  "lum": 0.0451,
+  "bright": 0.0132,
+  "cover": 0.3556,
+  "lum": 0.0488,
+  "red": 0.0
+ },
+ "clash_focus": {
+  "bright": 0.0,
+  "cover": 0.9269,
+  "lum": 0.0079,
+  "red": 0.0
+ },
+ "clash_glint": {
+  "bright": 0.0024,
+  "cover": 0.014,
+  "lum": 0.0059,
   "red": 0.0
  },
  "clash_hit": {
   "bright": 0.0,
   "cover": 1.0,
   "lum": 0.0758,
+  "red": 0.0
+ },
+ "clash_recoil": {
+  "bright": 0.0,
+  "cover": 0.0188,
+  "lum": 0.0138,
   "red": 0.0
  },
  "clash_sever": {
@@ -171,6 +249,12 @@
   "bright": 0.0001,
   "cover": 1.0,
   "lum": 0.0156,
+  "red": 0.0
+ },
+ "clash_topple": {
+  "bright": 0.0,
+  "cover": 1.0,
+  "lum": 0.0157,
   "red": 0.0
  },
  "clash_wipe": {
@@ -197,10 +281,16 @@
   "lum": 0.0164,
   "red": 0.0
  },
+ "collapse_dust": {
+  "bright": 0.0,
+  "cover": 0.1601,
+  "lum": 0.0017,
+  "red": 0.0
+ },
  "collapse_fin": {
-  "bright": 0.0036,
-  "cover": 0.4423,
-  "lum": 0.0325,
+  "bright": 0.004,
+  "cover": 0.4402,
+  "lum": 0.0345,
   "red": 0.0
  },
  "collapse_hit": {
@@ -209,10 +299,22 @@
   "lum": 0.0525,
   "red": 0.0
  },
+ "collapse_plunge": {
+  "bright": 0.0,
+  "cover": 0.0933,
+  "lum": 0.0206,
+  "red": 0.0
+ },
  "collapse_rise": {
   "bright": 0.0,
   "cover": 1.0,
   "lum": 0.0254,
+  "red": 0.0
+ },
+ "collapse_settle": {
+  "bright": 0.0,
+  "cover": 0.112,
+  "lum": 0.0026,
   "red": 0.0
  },
  "collapse_wipe": {
@@ -225,6 +327,12 @@
   "bright": 0.0,
   "cover": 0.2106,
   "lum": 0.007,
+  "red": 0.0
+ },
+ "domain_crack": {
+  "bright": 0.0,
+  "cover": 0.0136,
+  "lum": 0.0046,
   "red": 0.0
  },
  "domain_dome1": {
@@ -245,10 +353,16 @@
   "lum": 0.0112,
   "red": 0.0
  },
+ "domain_drift": {
+  "bright": 0.0,
+  "cover": 0.0024,
+  "lum": 0.0006,
+  "red": 0.0
+ },
  "domain_fin": {
-  "bright": 0.0084,
-  "cover": 0.3857,
-  "lum": 0.03,
+  "bright": 0.0076,
+  "cover": 0.3912,
+  "lum": 0.0311,
   "red": 0.0
  },
  "domain_hit": {
@@ -275,11 +389,17 @@
   "lum": 0.0916,
   "red": 0.0
  },
+ "four_black_after": {
+  "bright": 0.0,
+  "cover": 0.1968,
+  "lum": 0.0,
+  "red": 0.0
+ },
  "four_black_fin": {
-  "bright": 0.0079,
-  "cover": 0.3747,
-  "lum": 0.0275,
-  "red": 0.0349
+  "bright": 0.0072,
+  "cover": 0.3807,
+  "lum": 0.0295,
+  "red": 0.0404
  },
  "four_black_hit1": {
   "bright": 0.0,
@@ -311,16 +431,40 @@
   "lum": 0.0004,
   "red": 0.0
  },
+ "four_black_wind": {
+  "bright": 0.0,
+  "cover": 0.3213,
+  "lum": 0.006,
+  "red": 0.0001
+ },
+ "four_black_wind2": {
+  "bright": 0.0,
+  "cover": 0.3218,
+  "lum": 0.0059,
+  "red": 0.0001
+ },
  "four_black_wipe": {
   "bright": 0.0116,
   "cover": 0.9605,
   "lum": 0.0442,
   "red": 0.0469
  },
+ "jesus_dawn": {
+  "bright": 0.0,
+  "cover": 1.0,
+  "lum": 0.0955,
+  "red": 0.0
+ },
  "jesus_fin": {
-  "bright": 0.0741,
-  "cover": 0.341,
-  "lum": 0.0849,
+  "bright": 0.0633,
+  "cover": 0.3441,
+  "lum": 0.0846,
+  "red": 0.0
+ },
+ "jesus_glimpse": {
+  "bright": 0.0,
+  "cover": 0.4512,
+  "lum": 0.0027,
   "red": 0.0
  },
  "jesus_jesus": {
@@ -328,6 +472,12 @@
   "cover": 0.8924,
   "lum": 0.5219,
   "red": 0.0039
+ },
+ "jesus_reel": {
+  "bright": 0.0,
+  "cover": 0.2317,
+  "lum": 0.0014,
+  "red": 0.0
  },
  "jesus_slap": {
   "bright": 0.0089,
@@ -359,6 +509,12 @@
   "lum": 0.0073,
   "red": 0.0
  },
+ "jesus_swing": {
+  "bright": 0.0,
+  "cover": 0.9822,
+  "lum": 0.0245,
+  "red": 0.0
+ },
  "jesus_wake": {
   "bright": 0.0,
   "cover": 0.4405,
@@ -377,10 +533,22 @@
   "lum": 0.101,
   "red": 0.0
  },
+ "ratio_drop": {
+  "bright": 0.0,
+  "cover": 0.3836,
+  "lum": 0.0031,
+  "red": 0.0
+ },
  "ratio_fin": {
-  "bright": 0.0082,
-  "cover": 0.3561,
-  "lum": 0.0502,
+  "bright": 0.0084,
+  "cover": 0.3634,
+  "lum": 0.0556,
+  "red": 0.0
+ },
+ "ratio_line": {
+  "bright": 0.0,
+  "cover": 0.0175,
+  "lum": 0.0019,
   "red": 0.0
  },
  "ratio_mark": {
@@ -399,6 +567,12 @@
   "bright": 0.0,
   "cover": 1.0,
   "lum": 0.0145,
+  "red": 0.0
+ },
+ "ratio_tick": {
+  "bright": 0.0,
+  "cover": 0.0042,
+  "lum": 0.0029,
   "red": 0.0
  },
  "ratio_wipe": {
@@ -425,10 +599,22 @@
   "lum": 0.1297,
   "red": 0.0
  },
+ "spark_dash": {
+  "bright": 0.0,
+  "cover": 1.0,
+  "lum": 0.025,
+  "red": 0.0
+ },
  "spark_fin": {
   "bright": 0.0078,
-  "cover": 0.3452,
-  "lum": 0.0424,
+  "cover": 0.3516,
+  "lum": 0.0462,
+  "red": 0.0
+ },
+ "spark_gather": {
+  "bright": 0.0,
+  "cover": 0.997,
+  "lum": 0.0175,
   "red": 0.0
  },
  "spark_hit": {
@@ -455,6 +641,12 @@
   "lum": 0.0228,
   "red": 0.0
  },
+ "spark_rise": {
+  "bright": 0.0,
+  "cover": 0.9925,
+  "lum": 0.0217,
+  "red": 0.0
+ },
  "spark_wipe": {
   "bright": 0.0154,
   "cover": 0.9605,
@@ -462,9 +654,9 @@
   "red": 0.0
  },
  "train_choke_fin": {
-  "bright": 0.0066,
-  "cover": 0.4014,
-  "lum": 0.0316,
+  "bright": 0.0065,
+  "cover": 0.4058,
+  "lum": 0.0338,
   "red": 0.0
  },
  "train_choke_glare": {
@@ -489,6 +681,12 @@
   "bright": 0.0,
   "cover": 1.0,
   "lum": 0.0139,
+  "red": 0.0
+ },
+ "train_choke_settle": {
+  "bright": 0.0,
+  "cover": 0.2824,
+  "lum": 0.0052,
   "red": 0.0
  },
  "train_choke_slam": {
