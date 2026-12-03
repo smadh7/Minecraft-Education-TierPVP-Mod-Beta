@@ -18,7 +18,7 @@
 // =============================================================================
 import { Plan } from "./builder.js";
 import { rng } from "./util.js";
-import { segments, nearest, distToSegment, trackDef, trackPlan, cornerBonus } from "./iceboatlogic.js";
+import { segments, nearest, distToSegment, trackDef, trackPlan, cornerBonus, filletPieces } from "./iceboatlogic.js";
 // V2.9.1: every function takes a track id ("easy" | "medium" | "hard"; the
 // default is "medium" = the original route, built exactly as in V2.9.0).
 
@@ -120,6 +120,18 @@ function cells(id = "medium") {
           dist[k] = d;
           segOf[k] = s.i;
         }
+      }
+  }
+  // V2.12 rounded problem turns: the inside arc is centre line too (distance
+  // only; the cell keeps its original segment, so features / gates / the
+  // nearest-segment logic are unchanged).
+  for (const s of filletPieces(tk)) {
+    const RR = tk.wallHalf + 2;
+    for (let z = Math.max(ICE_AREA.z1, Math.floor(Math.min(s.a.z, s.b.z) - RR)); z <= Math.min(ICE_AREA.z2, Math.ceil(Math.max(s.a.z, s.b.z) + RR)); z++)
+      for (let x = Math.max(ICE_AREA.x1, Math.floor(Math.min(s.a.x, s.b.x) - RR)); x <= Math.min(ICE_AREA.x2, Math.ceil(Math.max(s.a.x, s.b.x) + RR)); x++) {
+        const d = distToSegment(x + 0.5, z + 0.5, s);
+        const k = (z - ICE_AREA.z1) * W + (x - ICE_AREA.x1);
+        if (d < dist[k]) dist[k] = d;
       }
   }
   for (const c of plan) {

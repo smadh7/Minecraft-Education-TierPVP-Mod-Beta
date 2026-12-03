@@ -47,7 +47,7 @@ test("every track's turns are substantially wider; straights, start / finish and
     // same route: points are untouched
     assert.equal(tk.points, id === "medium" ? L.TRACK_POINTS : id === "easy" ? L.EASY_POINTS : L.HARD_POINTS);
   }
-  assert.equal(CONFIG.iceboat.trackVersion, 2, "islands rebuild once with the new geometry");
+  assert.ok(CONFIG.iceboat.trackVersion >= 2, "islands rebuild once with the new geometry"); // V2.12: 3
   assert.deepEqual(L.TRACK_IDS.map((id) => L.trackDef(id).boardKey), ["iceboatpb_easy", "iceboatpb", "iceboatpb_hard"], "records stay where they were");
 });
 

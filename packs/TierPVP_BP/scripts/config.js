@@ -697,7 +697,7 @@ export const CONFIG = {
     enabled: true,
     autoBuild: true,
     center: { x: -1500, y: 140, z: 0 },
-    trackVersion: 2, // V2.11: wider turns (rebuilds every island once)
+    trackVersion: 3, // V2.11: wider turns; V2.12: rounded problem turns on MEDIUM + HARD (rebuilds every island once)
     laps: 2,
     gridSlots: 8,
   },

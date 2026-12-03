@@ -351,6 +351,91 @@ export function trackPlan(id) {
   return p;
 }
 
+// -----------------------------------------------------------------------------
+//  V2.12 rounded problem turns (MEDIUM + HARD). The V2.11 widening is radial
+//  round the waypoint, so a sharp turn was still a sharp kink with a blob of
+//  extra ice. Now every sharp turn also gets an inside FILLET: a circular arc
+//  tangent to both legs; road cells within roadHalf of the arc are road too.
+//  The boat can carry a real curve through the corner. The waypoints, every
+//  gate (segment middles), the start / finish, the checkpoints and the records
+//  are unchanged:
+//    * the tangent length is at most 40 % of the shorter leg, so the arc never
+//      reaches a gate (segment middle) and two arcs never meet;
+//    * a radius is reduced (1-block steps) until the arc keeps 2 x wallHalf + 2
+//      blocks from every NON-adjacent part of the loop (walls between
+//      different parts of the circuit always stay - no shortcuts);
+//    * turns next to the tunnel / underwater tube / bridge keep their shape
+//      (their builders follow the straight centre line).
+//  EASY is unchanged (its oval is already made of gentle arcs).
+// -----------------------------------------------------------------------------
+/** @type {Record<string, {minAngle:number, rMax:number, rMin:number}>} */
+export const TURN_FILLET = {
+  medium: { minAngle: 60, rMax: 10, rMin: 4 },
+  hard: { minAngle: 45, rMax: 7, rMin: 3 },
+};
+
+/**
+ * Per waypoint: undefined (kept) or {i, r, pts} - the arc as a short polyline
+ * from the incoming tangent point to the outgoing one. Pure + deterministic.
+ * @returns {({i:number, r:number, angle:number, pts:{x:number,z:number}[]}|undefined)[]}
+ */
+export function filletPlan(tk) {
+  const cfg = TURN_FILLET[tk.id];
+  const segs = segments(tk.points);
+  const n = segs.length;
+  if (!cfg) return segs.map(() => undefined);
+  const special = new Set([tk.seg.tunnel, tk.seg.underwater, tk.seg.bridge].filter((x) => x >= 0));
+  return segs.map((_, i) => {
+    const sin = segs[(i - 1 + n) % n];
+    const sout = segs[i];
+    if (special.has(sin.i) || special.has(sout.i)) return undefined;
+    const angle = turnAngle(segs, i);
+    if (angle < cfg.minAngle || angle > 170) return undefined;
+    const half = (angle * Math.PI) / 360; // half the deflection
+    const tanH = Math.tan(half);
+    const near = new Set([(i - 2 + n) % n, (i - 1 + n) % n, i, (i + 1) % n]);
+    const others = segs.filter((s) => !near.has(s.i));
+    const V = sout.a;
+    let r = Math.min(cfg.rMax, Math.floor((0.4 * Math.min(sin.len, sout.len)) / tanH));
+    for (; r >= cfg.rMin; r--) {
+      const t = r * tanH;
+      const T1 = { x: V.x - sin.d.x * t, z: V.z - sin.d.z * t };
+      // centre: from T1, perpendicular to the incoming leg, towards the inside of the turn
+      const cross = sin.d.x * sout.d.z - sin.d.z * sout.d.x; // > 0 = turning one way, < 0 the other
+      const nx = cross > 0 ? -sin.d.z : sin.d.z;
+      const nz = cross > 0 ? sin.d.x : -sin.d.x;
+      const C = { x: T1.x + nx * r, z: T1.z + nz * r };
+      const a0 = Math.atan2(T1.z - C.z, T1.x - C.x);
+      const sweep = ((cross > 0 ? 1 : -1) * angle * Math.PI) / 180;
+      const k = Math.max(4, Math.ceil(angle / 15));
+      const pts = [];
+      for (let j = 0; j <= k; j++) {
+        const a = a0 + (sweep * j) / k;
+        pts.push({ x: C.x + Math.cos(a) * r, z: C.z + Math.sin(a) * r });
+      }
+      const ok = pts.every((p) => others.every((s) => distToSegment(p.x, p.z, s) >= 2 * tk.wallHalf + 2));
+      if (ok) return { i, r, angle: Math.round(angle), pts };
+    }
+    return undefined;
+  });
+}
+
+/** The arc pieces of a track as segment-like objects (for distance maps). */
+export function filletPieces(tk) {
+  /** @type {{a:{x:number,z:number}, b:{x:number,z:number}, len:number, d:{x:number,z:number}}[]} */
+  const out = [];
+  for (const f of filletPlan(tk)) {
+    if (!f) continue;
+    for (let j = 0; j + 1 < f.pts.length; j++) {
+      const a = f.pts[j];
+      const b = f.pts[j + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1e-9;
+      out.push({ a, b, len, d: { x: (b.x - a.x) / len, z: (b.z - a.z) / len } });
+    }
+  }
+  return out;
+}
+
 /** Minecraft yaw for a horizontal direction (0 = +z / south, -90 = +x / east). */
 export function yawOf(d) {
   return (Math.atan2(-d.x, d.z) * 180) / Math.PI;
