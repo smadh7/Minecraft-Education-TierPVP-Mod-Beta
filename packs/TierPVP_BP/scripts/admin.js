@@ -34,6 +34,7 @@ import { exportMenu, importMenu } from "./transferui.js";
 import { eventStatus, forceEvent, stopEvent, setEventsEnabled } from "./events.js";
 import { EVENT_KINDS, EVENT_NAMES, ADMIN_ONLY_EVENTS, clampPool } from "./eventlogic.js";
 import { softlockMenu, issuesOf } from "./softlock.js";
+import { adminKitInbox, pendingCount } from "./customkits.js";
 import { rolesMenu } from "./roles.js";
 import { iceBoatAdminMenu, iceRacerCount, iceTrackReady, leaveIceBoat } from "./iceboat.js";
 import { readJsonProp } from "./safestore.js";
@@ -65,6 +66,7 @@ export async function adminPanel(player) {
   const st = settings();
   const online = world.getAllPlayers().length;
   const stuck = stuckCount();
+  const ckPending = pendingCount(); // V2.12 Custom Kits inbox
   const form = new ActionFormData()
     .title(`§l${adminBadge(0)} §r§lPanel`)
     .body(`§7Welcome, ${profileBadge(profileOf(player), tierOf(profileOf(player)))} §f${player.name}§7.\n§7Online: §f${online} §8| §7Duels: §f${activeDuelCount()} §8| §7Practice: §f${activePracticeCount()}`)
@@ -81,7 +83,8 @@ export async function adminPanel(player) {
     .button(`§0Events ${onOff(st.eventsEnabled)}\n§8FFA minigame events: start / stop`, "textures/items/fireworks")
     .button(`§0Softlock check ${stuck ? `§4(${stuck})` : "§2(ok)"}\n§8Stuck players: diagnose + recover`, "textures/items/compass_item")
     .button("§0Roles & construction\n§8DEV, BUILD, construction zones", "textures/items/diamond")
-    .button(`§0Ice Boat Racing ${iceTrackReady() ? "§2(ready)" : "§4(not built)"}\n§8${iceRacerCount()} racing · rebuild track, send racers home`, "textures/items/boat_oak");
+    .button(`§0Ice Boat Racing ${iceTrackReady() ? "§2(ready)" : "§4(not built)"}\n§8${iceRacerCount()} racing · rebuild track, send racers home`, "textures/items/boat_oak")
+    .button(`§0Custom Kits ${ckPending ? `§c(${ckPending} NEW)` : "§8(inbox)"}\n§8Approve / edit / deny proposals, codes`, "textures/items/book_enchanted");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !guard(player)) return;
   switch (res.selection) {
@@ -122,6 +125,12 @@ export async function adminPanel(player) {
     case 13: {
       // 2.9 Ice Boat Racing (isolated attraction)
       const r = await iceBoatAdminMenu(player, () => guard(player));
+      if (r === "back") return adminPanel(player);
+      return;
+    }
+    case 14: {
+      // V2.12 Custom Kits: the ADMIN approval inbox
+      const r = await adminKitInbox(player, () => guard(player));
       if (r === "back") return adminPanel(player);
       return;
     }

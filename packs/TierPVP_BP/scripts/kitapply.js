@@ -1,7 +1,7 @@
 // =============================================================================
 //  Giving kits and lobby items.
 // =============================================================================
-import { pactKitItems } from "./vowlogic.js";
+import { pactKitItems, pactKitArmor } from "./vowlogic.js";
 import { ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
 import { cmd } from "./util.js";
 import { session } from "./state.js";
@@ -194,8 +194,9 @@ export function applyKit(player, kitId, opts = {}) {
 
   if (kit.armor && eq) {
     const map = { head: EquipmentSlot.Head, chest: EquipmentSlot.Chest, legs: EquipmentSlot.Legs, feet: EquipmentSlot.Feet };
+    const kitArmor = pactKitArmor(kit.armor, profile, kit.id); // V2.12 HEAVY SACRIFICE: legs + boots Protection IV
     for (const [k, slot] of Object.entries(map)) {
-      const a = kit.armor[k];
+      const a = kitArmor[k];
       if (a) eq.setEquipment(slot, makeItem(a.id, 1, a.ench));
     }
   }

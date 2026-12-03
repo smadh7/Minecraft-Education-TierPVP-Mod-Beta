@@ -219,7 +219,7 @@ test("developer role: DEV panel + build tools, and NO admin capability; only adm
   assert.match(kid.msgs.at(-1), /Only admins/, "no self-promotion");
   DP.devCommand(dev, undefined);
   assert.match(dev.msgs.at(-1) ?? "", /DEV only/, "not a developer yet");
-  DP.devCommand(admin, "add", "NewDev");
+  DP.devCommand(admin, "add", "NewDev", "dev"); // V2.12: no role -> DEV/MODERATOR menu
   assert.equal(RT.isDev(dev), true);
   assert.match(dev.msgs.at(-1), /CREATIVE MIND/);
   assert.equal(DP.canDev(dev), true);

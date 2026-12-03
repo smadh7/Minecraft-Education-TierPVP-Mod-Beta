@@ -23,7 +23,10 @@
 export const ROLES_KEY = "tpvp:roles";
 export const ZONES_KEY = "tpvp:buildzones";
 /** Roles that can be granted in game. "admin" is deliberately NOT here. */
-export const GRANTABLE = Object.freeze(["dev", "build"]);
+export const GRANTABLE = Object.freeze(["dev", "build", "mod"]);
+/** V2.12: the two STAFF roles (one at a time per player). BUILD is separate and can be combined. */
+export const STAFF_ROLES = Object.freeze(["dev", "mod"]);
+export const ROLE_LABEL = Object.freeze({ dev: "DEV", mod: "MODERATOR", build: "BUILD", admin: "ADMIN" });
 export const MAX_ROLE_ENTRIES = 50;
 export const MAX_ZONES = 8;
 
@@ -38,6 +41,10 @@ export const DEV_PERMS = Object.freeze({
   buildInZones: true,
   buildPanel: true,
   exclusiveTitles: true,
+  proposeCustomKits: true, // V2.12
+  approveCustomKits: false,
+  publishCustomKits: false,
+  deathNote: false,
   adminPanel: false,
   editElo: false,
   managePlayerData: false,
@@ -51,6 +58,39 @@ export const DEV_PERMS = Object.freeze({
   resetStats: false,
   events: false,
   softlockTools: false,
+});
+
+/**
+ * V2.12: what a MODERATOR may do - player management (recover stuck players,
+ * send to the lobby without Elo change), build tools, propose Custom Kits.
+ * Fewer development tools than DEV (no diagnostics / entity census) and,
+ * like DEV, nothing that belongs to the ADMIN.
+ */
+export const MOD_PERMS = Object.freeze({
+  modPanel: true,
+  recoverPlayers: true,
+  sendToLobby: true,
+  staffList: true,
+  buildInZones: true,
+  buildPanel: true,
+  proposeCustomKits: true,
+  devPanel: false,
+  diagnostics: false,
+  adminPanel: false,
+  editElo: false,
+  managePlayerData: false,
+  bans: false,
+  backups: false,
+  manageRoles: false,
+  addAdmins: false,
+  selfPromote: false,
+  manageZones: false,
+  setupRebuild: false,
+  resetStats: false,
+  events: false,
+  approveCustomKits: false,
+  publishCustomKits: false,
+  deathNote: false,
 });
 
 /**
@@ -84,12 +124,21 @@ export function normName(name) {
 
 /**
  * @typedef {{n:string, by:string, at:number}} RoleEntry  n = display name as typed / seen
- * @typedef {{v:number, dev:RoleEntry[], build:RoleEntry[]}} RoleState
+ * @typedef {{v:number, dev:RoleEntry[], build:RoleEntry[], mod:RoleEntry[], extra?:Record<string, any>}} RoleState
+ *   extra = unknown top-level fields of the stored value (V2.12: kept and written back, never dropped)
  */
 
 /** @returns {RoleState} */
 export function emptyRoles() {
-  return { v: 1, dev: [], build: [] };
+  return { v: 1, dev: [], build: [], mod: [] };
+}
+
+/** A copy that can be changed (the old state stays untouched). */
+function cloneRoles(st) {
+  /** @type {RoleState} */
+  const next = { v: 1, dev: [...(st.dev ?? [])], build: [...(st.build ?? [])], mod: [...(st.mod ?? [])] };
+  if (st.extra && Object.keys(st.extra).length) next.extra = { ...st.extra };
+  return next;
 }
 
 /** Parse the stored JSON; anything damaged is dropped, never guessed. */
@@ -103,6 +152,8 @@ export function parseRoles(raw) {
     return out;
   }
   if (!o || typeof o !== "object") return out;
+  // V2.12: fields this version does not know are kept (written back as they were).
+  for (const [k, val] of Object.entries(o)) if (k !== "v" && !GRANTABLE.includes(k)) (out.extra ??= {})[k] = val;
   for (const role of GRANTABLE) {
     const seen = new Set();
     for (const e of Array.isArray(o[role]) ? o[role] : []) {
@@ -116,7 +167,45 @@ export function parseRoles(raw) {
 }
 
 export function serializeRoles(st) {
-  return JSON.stringify({ v: 1, dev: st.dev, build: st.build });
+  return JSON.stringify({ ...(st.extra ?? {}), v: 1, dev: st.dev ?? [], build: st.build ?? [], mod: st.mod ?? [] });
+}
+
+/** V2.12: the staff role of `name` ("dev" | "mod" | ""), config or stored. DEV wins if both were ever set. */
+export function staffRoleOf(st, cfg, name) {
+  if (holdsRole(st, cfg, "dev", name)) return "dev";
+  if (holdsRole(st, cfg, "mod", name)) return "mod";
+  return "";
+}
+
+/** V2.12: everyone with a staff role, with the role. */
+export function staffList(st, cfg) {
+  return [...roleList(st, cfg, "dev").map((e) => ({ ...e, role: "dev" })), ...roleList(st, cfg, "mod").map((e) => ({ ...e, role: "mod" }))];
+}
+
+/**
+ * V2.12: give / change the STAFF role (DEV <-> MODERATOR). One staff role per
+ * player: changing removes the other one in the same step. Admins only.
+ * @returns {{ok:boolean, state?:RoleState, msg?:string, why?:string}}
+ */
+export function setStaffRole(st, cfg, name, role, actorName, actorIsAdmin, at = 0) {
+  if (!actorIsAdmin) return { ok: false, why: "Only admins can manage staff." };
+  if (!STAFF_ROLES.includes(role)) return { ok: false, why: `Unknown staff role '${role}' (dev or mod).` };
+  const k = normName(name);
+  if (!k) return { ok: false, why: "That is not a valid player name." };
+  const other = role === "dev" ? "mod" : "dev";
+  if (holdsRole(st, cfg, role, name)) return { ok: false, why: `${String(name).trim()} is already ${ROLE_LABEL[role]}.` };
+  if (isFixed(cfg, other, name)) return { ok: false, why: `${String(name).trim()} is ${ROLE_LABEL[other]} in config.js - change it there.` };
+  let cur = st;
+  let changed = false;
+  if (listed(cur, other, name)) {
+    const r = revokeRole(cur, cfg, other, name, true);
+    if (!r.ok || !r.state) return { ok: false, why: r.why };
+    cur = r.state;
+    changed = true;
+  }
+  const g = grantRole(cur, cfg, role, name, actorName, true, at);
+  if (!g.ok) return g;
+  return { ok: true, state: g.state, msg: changed ? `${String(name).trim()} is now ${ROLE_LABEL[role]} (was ${ROLE_LABEL[other]}).` : `${String(name).trim()} is now ${ROLE_LABEL[role]}.` };
 }
 
 /** Is `name` in the stored list of `role`? */
@@ -155,11 +244,16 @@ export function grantRole(st, cfg, role, name, actorName, actorIsAdmin, at = 0) 
   if (!GRANTABLE.includes(role)) return { ok: false, why: `Unknown role '${role}'.` };
   const k = normName(name);
   if (!k) return { ok: false, why: "That is not a valid player name." };
-  if (holdsRole(st, cfg, role, name)) return { ok: false, why: `${name} already has ${role.toUpperCase()}.` };
+  if (holdsRole(st, cfg, role, name)) return { ok: false, why: `${name} already has ${ROLE_LABEL[role] ?? role.toUpperCase()}.` };
+  // V2.12: one staff role at a time (DEV or MODERATOR) - changing goes through setStaffRole.
+  if (STAFF_ROLES.includes(role)) {
+    const other = role === "dev" ? "mod" : "dev";
+    if (holdsRole(st, cfg, other, name)) return { ok: false, why: `${String(name).trim()} is ${ROLE_LABEL[other]} - change the role instead (/dev role ${String(name).trim()} ${role}).` };
+  }
   if ((st[role] ?? []).length >= MAX_ROLE_ENTRIES) return { ok: false, why: `Too many ${role.toUpperCase()} entries (max ${MAX_ROLE_ENTRIES}).` };
-  const next = { v: 1, dev: [...st.dev], build: [...st.build] };
+  const next = cloneRoles(st);
   next[role] = [...next[role], { n: String(name).replace(/§./g, "").trim(), by: String(actorName ?? "?").slice(0, 32), at }];
-  return { ok: true, state: next, msg: `${String(name).trim()} is now ${role.toUpperCase()}.` };
+  return { ok: true, state: next, msg: `${String(name).trim()} is now ${ROLE_LABEL[role] ?? role.toUpperCase()}.` };
 }
 
 /**
@@ -173,7 +267,7 @@ export function revokeRole(st, cfg, role, name, actorIsAdmin) {
   if (isFixed(cfg, role, name)) return { ok: false, why: `${name} has ${role.toUpperCase()} from config.js - it can't be removed in game.` };
   if (!listed(st, role, name)) return { ok: false, why: `${name} does not have ${role.toUpperCase()}.` };
   const k = normName(name);
-  const next = { v: 1, dev: [...st.dev], build: [...st.build] };
+  const next = cloneRoles(st);
   next[role] = next[role].filter((e) => normName(e.n) !== k);
   return { ok: true, state: next, msg: `${String(name).trim()} is no longer ${role.toUpperCase()}.` };
 }

@@ -172,7 +172,7 @@ test("DEV: /dev add|remove|list are admin-only, apply at once, persist across a 
   RT.devCommand(kid, "add", "Steve");
   assert.match(kid.msgs.at(-1), /Only admins/);
   assert.equal(RT.isDev(kid), false, "a player can't make themself DEV");
-  RT.devCommand(admin, "add", "DevDan");
+  RT.devCommand(admin, "add", "DevDan", "dev"); // V2.12: no role -> DEV/MODERATOR menu
   assert.equal(RT.isDev(dev), true, "applies immediately");
   assert.match(dev.msgs.at(-1), /now a .*DEV/);
   RT.devCommand(admin, "list");
@@ -216,7 +216,7 @@ test("DEV / ADMIN: no code path adds an admin at runtime", () => {
     assert.doesNotMatch(src(f), /admin\.names\s*\.push|admin\.names\s*=|names\.push\(/, `${f} never edits the admin list`);
   }
   assert.match(src("commands.js"), /def\("dev"/);
-  assert.match(src("commands.js"), /tpvp:devaction", \["add", "remove", "list"\]/);
+  assert.match(src("commands.js"), /tpvp:devaction", \["add", "remove", "list", "role"\]/); // V2.12: + role
   assert.match(src("admin.js"), /rolesMenu\(player, \(\) => guard\(player\)\)/, "Admin Panel > Roles re-checks admin after every form");
 });
 

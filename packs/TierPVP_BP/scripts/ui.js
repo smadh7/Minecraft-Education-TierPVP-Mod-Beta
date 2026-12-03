@@ -2,7 +2,7 @@
 //  Menus (server-ui forms): Duels, FFA, profile, leaderboards, help/settings.
 // =============================================================================
 import { ogStatsLine } from "./events.js";
-import { vowsMenu } from "./vows.js";
+import { vowsMenu, kitVowStep } from "./vows.js";
 import { world } from "@minecraft/server";
 import { ActionFormData, MessageFormData } from "@minecraft/server-ui";
 import { CONFIG } from "./config.js";
@@ -33,6 +33,7 @@ import { clutchMenu, trainMenu, clutchProfileLine } from "./clutch.js";
 import { parkourMenu, parkourTimesText } from "./annex.js";
 import { cosmeticsMenu } from "./v24ui.js";
 import { iceBoatMenu } from "./iceboat.js";
+import { publishedKitDefs } from "./customkits.js";
 
 export async function openLobbyMenu(player, action) {
   switch (action) {
@@ -121,7 +122,7 @@ export async function pickAnimal(player) {
 async function kitDetail(player, k) {
   const form = new MessageFormData()
     .title(`§l${k.name}`)
-    .body(`§e${k.role ?? ""}\n§7${k.desc}${k.perk && PERKS[k.perk] ? `\n\n§2Perk: §a${PERKS[k.perk].name} §7- ${PERKS[k.perk].desc}` : ""}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}${k.rules.cart ? "\n\n§6How to cart: §7place a rail, put a TNT minecart on it, then light it - shoot it with the Flame bow, roll it over a powered activator rail (redstone torch next to it) or hit it. The blast is credited to you. Unused carts are cleared after a minute." : ""}`)
+    .body(`§e${k.role ?? ""}\n§7${k.desc}${k.perk && PERKS[k.perk] ? `\n\n§2Perk: §a${PERKS[k.perk].name} §7- ${PERKS[k.perk].desc}` : ""}\n\n§f${kitPreview(k)}\n\n${kitContents(k)}${k.custom ? "\n\n§dCustom Kit §7(approved by the ADMIN): FFA only, §fno Elo change§7 and no stats - kills and deaths with it are unrated." : ""}${k.rules.trapper ? "\n\n§7Pistons & observers only in Duels and Practice (those arenas are rebuilt). Everything you place or mine is restored when you die or leave." : ""}${k.rules.cart ? "\n\n§6How to cart: §7place a rail, put a TNT minecart on it, then light it - shoot it with the Flame bow, roll it over a powered activator rail (redstone torch next to it) or hit it. The blast is credited to you. Unused carts are cleared after a minute." : ""}`)
     .button1(`§aPick ${k.name}`)
     .button2("§8« Back");
   const r = await showForm(player, form);
@@ -136,7 +137,7 @@ async function kitDetail(player, k) {
  * @returns {Promise<string|undefined>} kit id
  */
 export async function pickKit(player, titleText, kits = KITS, extra = (k) => "") {
-  const groups = ["main", "extra"].filter((g) => kits.some((k) => kitGroup(k) === g));
+  const groups = ["main", "extra", "custom"].filter((g) => kits.some((k) => kitGroup(k) === g));
   for (;;) {
     let group = groups[0];
     if (groups.length > 1) {
@@ -176,9 +177,11 @@ async function pickKitIn(player, titleText, kits, extra, withBack) {
       // V2.4: the Mace kit asks for its variant (saved; Back = choose again).
       // V2.4.1: the Spear kit too (same picker, its own saved choice).
       if (hasVariants(k) && !(await pickKitVariant(player, k.id))) continue;
+      // V2.12: kits with a Binding Vow pact offer it here (optional; Back = choose again).
+      if (!(await kitVowStep(player, k))) continue;
       // V2.7: kits with a perk show what the perk does first (Back = choose again).
       // V2.8: so do the V2.8 kits (Cart PvP explains how carts are lit).
-      if ((k.perk || k.since === "2.8.0") && !(await kitDetail(player, k))) continue;
+      if ((k.perk || k.since === "2.8.0" || k.custom) && !(await kitDetail(player, k))) continue; // V2.12: custom kits show their contents first
       return k.id;
     }
     const k = pages[res.selection - normal.length];
@@ -277,7 +280,7 @@ export async function ffaMenu(player) {
   const preferred = FFA_KITS.filter((k) => k.rules.preferMap === map);
   const rest = FFA_KITS.filter((k) => k.rules.preferMap !== map);
   const ordered = [...preferred, ...rest];
-  const kit = await pickKit(player, `§l${MAPS[map].name} FFA`, ordered, (k) => (k.rules.preferMap === map ? " §2*" : ""));
+  const kit = await pickKit(player, `§l${MAPS[map].name} FFA`, [...ordered, ...publishedKitDefs()], (k) => (k.rules.preferMap === map ? " §2*" : ""));
   if (!kit) return;
   joinFfa(player, map, kit);
 }

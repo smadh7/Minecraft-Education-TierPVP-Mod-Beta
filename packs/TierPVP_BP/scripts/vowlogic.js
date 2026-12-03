@@ -80,9 +80,9 @@ export const PACTS = {
     name: "HEAVY SACRIFICE",
     kit: "spear",
     desc: "Trade the Spear kit's edge for endurance.",
-    effect: "Spear kit only: your hunger (saturation, then food) drains 2.5x slower, and your Netherite Spear is replaced by a Diamond Spear with Sharpness one level lower (III -> II).",
-    benefits: "Food and saturation drain 2.5x slower (sprinting, jumping, fighting) while you use the Spear kit. NOTE: the Spear kit also gives permanent Saturation, so in a normal fight your food bar already stays full - the benefit shows wherever that Saturation is not active.",
-    drawbacks: "Main spear: Diamond instead of Netherite, Sharpness II instead of III (Lunge / Unbreaking unchanged).",
+    effect: "Spear kit only: your leggings and boots get Protection IV (instead of III), hunger drains 2.5x slower, and your Netherite Spear is replaced by a Diamond Spear with Sharpness one level lower (IV -> III).",
+    benefits: "V2.12: leggings + boots Protection IV (full Protection IV set: about 18 % less damage taken than the normal Spear kit). Also food and saturation drain 2.5x slower (mostly hidden by the kit's permanent Saturation).",
+    drawbacks: "Main spear: Diamond instead of Netherite, Sharpness III instead of IV (Lunge / Unbreaking unchanged).",
     requirements: "None to accept. Only does anything while you use the Spear kit (every variant, your own layout).",
     reward: "The effect itself (no title, no Elo).",
     duration: "Permanent: stays on after death, refills and restarts until you renounce it in this menu.",
@@ -167,6 +167,27 @@ export function renouncePact(p) {
   return true;
 }
 
+/** V2.12: pacts that belong to a kit (the kit picker offers them; data-driven - a new pact with `kit` gets the step automatically). */
+export function kitPacts(kitId) {
+  return PACT_IDS.filter((id) => PACTS[id].kit === kitId);
+}
+
+/** V2.12: should picking `kitId` show the vow step? (kit has a pact and the player did not turn the prompt off) */
+export function kitVowPrompt(p, kitId) {
+  if (!kitPacts(kitId).length) return false;
+  const ask = p?.settings?.vowAsk;
+  return !(ask && typeof ask === "object" && ask[kitId] === false);
+}
+
+/** V2.12: "don't ask again" per kit (lazy field: only written when used; true = ask again). */
+export function setKitVowPrompt(p, kitId, on) {
+  if (!p.settings || typeof p.settings !== "object") p.settings = {};
+  const ask = p.settings.vowAsk && typeof p.settings.vowAsk === "object" ? p.settings.vowAsk : (p.settings.vowAsk = {});
+  if (on) delete ask[kitId];
+  else ask[kitId] = false;
+  if (!Object.keys(ask).length) delete p.settings.vowAsk;
+}
+
 /** Does this profile carry that pact? (never throws) */
 export function hasPact(p, id) {
   const raw = p?.vows?.pact;
@@ -193,6 +214,22 @@ export function pactKitItems(items, profile, kitId) {
     }
     return { ...it, id: "minecraft:diamond_spear", ench };
   });
+}
+
+/**
+ * V2.12 HEAVY SACRIFICE on the Spear kit's armour: leggings + boots get
+ * Protection IV (other enchantments kept). Same array/object when nothing
+ * applies; never mutates the kit definition.
+ * @param {Record<string, {id:string, ench?:Record<string, number>}>|undefined} armor
+ */
+export function pactKitArmor(armor, profile, kitId) {
+  if (!armor || kitId !== PACTS.heavy_sacrifice.kit || !hasPact(profile, "heavy_sacrifice")) return armor;
+  const out = { ...armor };
+  for (const k of ["legs", "feet"]) {
+    const a = armor[k];
+    if (a && typeof a.ench?.protection === "number" && a.ench.protection < 4) out[k] = { ...a, ench: { ...a.ench, protection: 4 } };
+  }
+  return out;
 }
 
 /**

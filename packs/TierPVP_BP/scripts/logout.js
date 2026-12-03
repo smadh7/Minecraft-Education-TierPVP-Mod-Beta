@@ -16,6 +16,7 @@
 //  friends cannot farm each other with logs either.
 // =============================================================================
 import { eventNoStats } from "./eventhooks.js";
+import { isCustomKitId } from "./customkitlogic.js";
 import { world, system, EquipmentSlot } from "@minecraft/server";
 import { CONFIG } from "./config.js";
 import { session } from "./state.js";
@@ -141,6 +142,7 @@ export function handleLogout(playerId, playerName, s) {
   // V2.8: a combat log during OG NETHERITE is not rated and drops no loot
   // (the loan kit must never end up on the floor / in someone's inventory).
   if (s.mode === "ffa" && eventNoStats(s.arenaId)) return true;
+  if (s.mode === "ffa" && isCustomKitId(s.kitId)) return true; // V2.12: Custom Kits are unrated (combat log included)
   if (s.mode === "ffa" && s.lastAttacker) {
     const winner = s.lastAttacker;
     const r = recordResult({

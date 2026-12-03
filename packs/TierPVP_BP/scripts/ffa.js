@@ -18,6 +18,8 @@ import { profileBadge } from "./titles.js";
 import { settings } from "./settings.js";
 import { fireArenaExit } from "./hooks.js";
 import { eventKillRule, eventNoStats } from "./eventhooks.js";
+import { isCustomKitId } from "./customkitlogic.js";
+import { customKitPlayable } from "./customkits.js";
 import { protectSession, protectionTicks } from "./spawnprot.js";
 
 export function ffaPlayers(arenaId) {
@@ -60,6 +62,8 @@ export function joinFfa(player, mapId, kitId) {
   if (s.mode === "ffa" && isTagged(player)) return msg(player, "§cYou can't switch while in combat!");
   const kit = getKit(kitId);
   if (!kit) return msg(player, `§cUnknown kit '${kitId}'.`);
+  // V2.12: a custom kit can only be JOINED while published (a disabled one still refills players already using it).
+  if (kit.custom && !customKitPlayable(kit.id)) return msg(player, `§c${kit.name} is not available right now.`);
   if (kit.rules.ffa === false) return msg(player, `§c${kit.name} is a duels-only kit.`);
   if (!MAPS[mapId]) return msg(player, `§cUnknown map '${mapId}'.`);
   const arena = ffaArena(mapId);
@@ -108,7 +112,9 @@ export function onFfaDeath(victim, killer, opts = {}) {
   // they still killed this victim in this arena.
   const killerIn = ks && (ks.mode === "ffa" ? ks.arenaId : down ? opts.killerArenaId : undefined);
   // V2.3: minigame events can scale (or cancel) the Elo of this kill.
-  const rule = eventKillRule(victim, killer) ?? {};
+  let rule = eventKillRule(victim, killer) ?? {};
+  // V2.12: Custom Kits are unrated (new, ADMIN-balanced kits never move Elo or per-kit stats).
+  if (isCustomKitId(kitId) || isCustomKitId(ks?.kitId)) rule = { ...rule, unrated: true, noStats: true, note: rule.note ?? "§dCUSTOM KIT" };
   if (killer && ks && killerIn !== undefined && killerIn === vs.arenaId && !rule.unrated) {
     const r = recordResult({ winnerId: killer.id, winnerName: killer.name, loserId: victim.id, loserName: victim.name, mode: "ffa", kitId, winnerScale: rule.winnerScale ?? 1, loserScale: rule.loserScale ?? 1, note: rule.note ?? "" });
     const kt = profileBadge(profileOf(killer), tierOf(profileOf(killer)));
@@ -155,6 +161,7 @@ export function onFfaDeath(victim, killer, opts = {}) {
 export function onFfaQuit(playerId, playerName, s) {
   if (!s.lastAttacker || now() - s.lastAttacker.tick >= CONFIG.combat.tagTicks) return;
   if (eventNoStats(s.arenaId)) return; // V2.8: OG NETHERITE - no Elo, no stats
+  if (isCustomKitId(s.kitId)) return; // V2.12: Custom Kits are unrated
   const r = recordResult({
     winnerId: s.lastAttacker.id,
     winnerName: s.lastAttacker.name,

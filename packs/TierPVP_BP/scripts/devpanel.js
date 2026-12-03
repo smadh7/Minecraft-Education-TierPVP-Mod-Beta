@@ -27,6 +27,7 @@ import { activeClutchMatches } from "./clutch.js";
 import { iceRacerCount } from "./iceboat.js";
 import { eventStatus } from "./events.js";
 import { EVENT_NAMES } from "./eventlogic.js";
+import { openKitLab } from "./customkits.js";
 
 /** May open the DEV panel: developers and admins. */
 export function canDev(player) {
@@ -34,9 +35,9 @@ export function canDev(player) {
 }
 
 /** /dev [add|remove|list] [player]: no action = the DEV panel; the rest = admins only (roles.js). */
-export function devCommand(player, action, name) {
+export function devCommand(player, action, name, role = undefined) {
   if (!action) return devHub(player);
-  return roleCommand(player, action, name);
+  return roleCommand(player, action, name, role);
 }
 
 /** The panel. Admins can open it too (to see what developers see). */
@@ -49,6 +50,7 @@ export async function devHub(player) {
     .button("§0Dev utilities\n§8Position, census, night vision", "textures/items/spyglass")
     .button("§0Build tools\n§8Build mode in construction zones", "textures/items/brick")
     .button("§0Roles & status\n§8Who is DEV / BUILD", "textures/items/name_tag")
+    .button("§0Custom Kit Lab\n§8Propose kits (the ADMIN approves)", "textures/items/book_enchanted")
     .button("§0Close");
   const res = await showForm(player, form);
   if (!res || res.canceled || res.selection === undefined || !canDev(player)) return;
@@ -56,6 +58,7 @@ export async function devHub(player) {
   if (res.selection === 1) return utilities(player);
   if (res.selection === 2) return canBuild(player) ? buildPanel(player) : msg(player, "§cBuild tools need the DEV or BUILD role.");
   if (res.selection === 3) return devPanel(player);
+  if (res.selection === 4) return openKitLab(player); // V2.12
 }
 
 /**

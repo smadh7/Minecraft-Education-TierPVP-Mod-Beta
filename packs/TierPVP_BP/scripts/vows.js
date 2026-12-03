@@ -11,7 +11,7 @@ import { profileOf, save } from "./data.js";
 import { grantUnlocks } from "./cosmetics.js";
 import { msg, sound, title, isValid, showForm, playerById } from "./util.js";
 import { session, fightKitId } from "./state.js";
-import { VOWS, VOW_IDS, PACTS, PACT_IDS, vowsOf, bindVow, abandonVow, applyVowEvent, settleVow, acceptPact, renouncePact, hasPact, sacrificeExhaustion, vowBar } from "./vowlogic.js";
+import { VOWS, VOW_IDS, PACTS, PACT_IDS, vowsOf, bindVow, abandonVow, applyVowEvent, settleVow, acceptPact, renouncePact, hasPact, sacrificeExhaustion, vowBar, kitPacts, kitVowPrompt, setKitVowPrompt } from "./vowlogic.js";
 import { announceUnlocks } from "./quests.js";
 
 function announceKept(player, p, r) {
@@ -184,6 +184,10 @@ export async function vowsMenu(player) {
       form.button("§4Abandon my vow");
       entries.push({ kind: "abandon", id: "" });
     }
+    if (p.settings?.vowAsk && Object.keys(p.settings.vowAsk).length) {
+      form.button("§0Show the vow step when picking kits\n§8(you turned it off for some kits)");
+      entries.push({ kind: "ask", id: "" });
+    }
     const res = await showForm(player, form);
     if (!res || res.canceled || res.selection === undefined) return;
     const e = entries[res.selection];
@@ -198,6 +202,12 @@ export async function vowsMenu(player) {
     }
     if (e.kind === "pact") {
       await pactPage(player, e.id);
+      continue;
+    }
+    if (e.kind === "ask") {
+      for (const k of Object.keys(p.settings?.vowAsk ?? {})) setKitVowPrompt(p, k, true);
+      save(p);
+      msg(player, "§7The vow step is shown again when you pick a kit with a pact.");
       continue;
     }
     await vowPage(player, e.id);
@@ -230,20 +240,68 @@ async function pactPage(player, id) {
   const f = new MessageFormData().title(`§5${d.name}`).body(detailText(d, state));
   f.button1(mine ? "§cRenounce the pact" : v.pact ? "§7OK" : "§5Accept the pact").button2("§7Back");
   const res = await showForm(player, f);
-  if (res?.selection !== 0) return;
+  if (res?.selection !== 0) return undefined;
   if (mine) {
     if (renouncePact(p)) {
       save(p);
       trackPact(player);
       msg(player, `§7You renounced §d${d.name}§7. Your next Spear kit has the Netherite Spear again.`);
+      return "renounced";
     }
-    return;
+    return undefined;
   }
-  if (v.pact) return;
+  if (v.pact) return undefined; // never replaces / stacks
   const r = acceptPact(p, id);
-  if (!r.ok) return msg(player, `§c${r.why}`);
+  if (!r.ok) {
+    msg(player, `§c${r.why}`);
+    return undefined;
+  }
   save(p);
   trackPact(player);
-  msg(player, `§5You accepted ${d.name}. §7From your next Spear kit (refill / respawn): Diamond Spear, Sharpness -1, hunger drains 2.5x slower.`);
+  msg(player, `§5You accepted ${d.name}. §7From your next Spear kit (refill / respawn): leggings + boots Protection IV, Diamond Spear with Sharpness -1, hunger drains 2.5x slower.`);
   system.run(() => sound(player, "mob.evocation_illager.prepare_summon", 0.8));
+  return "accepted";
+}
+
+/**
+ * V2.12 kit picker step for kits with a Binding Vow pact (Spear). Choosing the
+ * kit and accepting a vow are separate: "Use the kit" never binds anything,
+ * an active pact / vow is never replaced, closing the form = back to the kit
+ * list. @returns {Promise<boolean>} true = go on with this kit
+ */
+export async function kitVowStep(player, kit) {
+  const p0 = profileOf(player);
+  if (!kitVowPrompt(p0, kit.id)) return true;
+  for (;;) {
+    const p = profileOf(player);
+    const v = vowsOf(p);
+    const pacts = kitPacts(kit.id);
+    const lines = [
+      `§7You picked §f${kit.name}§7. This kit has an optional Binding Vow pact.`,
+      "§8Picking the kit never binds you. Read a pact first; nothing changes unless you press Accept on its page.",
+      "",
+      v.pact ? `§5Your pact: §d${PACTS[v.pact].name}${PACTS[v.pact].kit === kit.id ? " §2(applies to this kit)" : " §8(another kit)"}` : "§7Your pact: §8none",
+      v.active ? `§eBound vow: §6${VOWS[v.active].name} §8(kept as it is)` : "",
+    ];
+    const f = new ActionFormData().title(`§5§l${kit.name} §r§5- Binding Vows`).body(lines.filter(Boolean).join("\n"));
+    for (const id of pacts) f.button(`§5${PACTS[id].name}\n${v.pact === id ? "§2ACTIVE - view / renounce" : v.pact ? "§8view (one pact at a time)" : "§8benefits + drawbacks, accept"}`);
+    f.button(`§2Use ${kit.name}${v.pact && PACTS[v.pact].kit === kit.id ? ` §8(with ${PACTS[v.pact].name})` : " §8(no new vow)"}`);
+    f.button("§8Use it + don't ask again\n§8for this kit (KING OF VOWS turns it back on)");
+    f.button("§8« Back to the kits");
+    const res = await showForm(player, f);
+    if (!res || res.canceled || res.selection === undefined) return false;
+    const i = res.selection;
+    if (i < pacts.length) {
+      await pactPage(player, pacts[i]);
+      continue; // back to this step (Accept / Renounce / Back) - the player then picks "Use"
+    }
+    if (i === pacts.length) return true;
+    if (i === pacts.length + 1) {
+      setKitVowPrompt(p, kit.id, false);
+      save(p);
+      msg(player, `§7The vow step for §f${kit.name} §7is off. §8Turn it back on in KING OF VOWS.`);
+      return true;
+    }
+    return false;
+  }
 }

@@ -52,7 +52,7 @@ test("detail page before accept: viewing never binds; Accept is the only path", 
 test("Spear kit: Netherite Spear by default for everyone; the spare and the rest unchanged", () => {
   const s0 = spear.items.find((i) => i.slot === 0);
   assert.equal(s0.id, "minecraft:netherite_spear");
-  assert.deepEqual(s0.ench, { lunge: 3, sharpness: 3, unbreaking: 3 });
+  assert.deepEqual(s0.ench, { lunge: 3, sharpness: 4, unbreaking: 3 }); // V2.12 buff
   assert.equal(spear.items.find((i) => i.slot === 15).id, "minecraft:diamond_spear", "spare spear unchanged");
   for (const variant of LO.SPEAR_VARIANT_IDS) {
     const items = LO.variantItems(spear, variant);
@@ -70,12 +70,12 @@ test("HEAVY SACRIFICE: Diamond Spear, Sharpness exactly -1, every variant, same 
     const out = VL.pactKitItems(items, p, "spear");
     const s0 = out.find((i) => i.slot === 0);
     assert.equal(s0.id, "minecraft:diamond_spear", variant);
-    assert.deepEqual(s0.ench, { lunge: 3, sharpness: 2, unbreaking: 3 }, `${variant}: Sharpness III -> II only`);
+    assert.deepEqual(s0.ench, { lunge: 3, sharpness: 3, unbreaking: 3 }, `${variant}: Sharpness IV -> III only`);
     assert.deepEqual(out.map((i) => i.slot), items.map((i) => i.slot), "slots unchanged");
     assert.equal(out.length, items.length);
     // applied again (refill / respawn): still exactly one level down - built from the kit, never from the last result
     const again = VL.pactKitItems(LO.variantItems(spear, variant), p, "spear");
-    assert.deepEqual(again.find((i) => i.slot === 0).ench.sharpness, 2);
+    assert.deepEqual(again.find((i) => i.slot === 0).ench.sharpness, 3);
   }
   assert.equal(spear.items.find((i) => i.slot === 0).id, "minecraft:netherite_spear", "kit definition never mutated");
   // other kits are never touched

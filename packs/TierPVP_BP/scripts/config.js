@@ -338,6 +338,8 @@ export const CONFIG = {
     build: ["JIA_E"],
     /** Always DEV (can't be removed in game). Admins add more with /dev add. */
     dev: [],
+    /** V2.12: always MODERATOR (can't be removed in game). Admins add more with /dev add <name> mod. */
+    mod: [],
   },
   // ---------------------------------------------------------------------------
   //  V2.8 features

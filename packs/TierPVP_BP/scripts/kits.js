@@ -97,7 +97,7 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {string} id
  * @property {string} name
  * @property {string} icon     texture path for menus
- * @property {"tier"|"practice"|"special"|"event"} category  V2.8: "event" = event-only loan kit (OG NETHERITE), never listed or rated
+ * @property {"tier"|"practice"|"special"|"event"|"custom"} category  V2.8: "event" = event-only loan kit (OG NETHERITE), never listed or rated
  * @property {"normal"|"trapper"|"animal"} [page]  which kit-menu page lists it
  * @property {string} [role]   archetype label shown in menus
  * @property {string} desc
@@ -107,7 +107,8 @@ const SAT = { id: "saturation", amp: 0, dur: INF };
  * @property {{id:string,amp:number,dur:number}[]} [effects]
  * @property {string} [perk]   V2.7: passive perk id (kitperks.js)
  * @property {string} [since]  V2.7: version the kit was added in (menus show NEW)
- * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean, event?:boolean, cart?:boolean}} rules
+ * @property {boolean} [custom] V2.12: an ADMIN-approved Custom Kit (customkits.js; FFA only, unrated)
+ * @property {{ffa?:boolean, build?:boolean, sumo?:boolean, boxing?:boolean, soup?:boolean, noDamage?:boolean, preferMap?:string, water?:boolean, trapper?:boolean, animal?:boolean, elytra?:boolean, maceVariants?:boolean, spearVariants?:boolean, event?:boolean, cart?:boolean, custom?:boolean}} rules
  */
 
 /** Elytra handed out by the Mace kit (V2.4: full durability; the variant decides how it wears - see loadout.js / kitrules.js). */
@@ -598,11 +599,15 @@ export const KITS = [
     category: "practice",
     role: "Lancer",
     desc: "Lunge in with the spear, ride wind charges, finish with the sword.",
-    armor: armor("diamond", P(3)),
+    // V2.12 buff (see docs/CHANGELOG.md "Spear kit"): EPF 12 -> 14 (helmet + chest
+    // Protection IV, legs + boots III) and Feather Falling IV for the wind-charge
+    // play; spear + sword Sharpness III -> IV. Still below the Sharpness V /
+    // EPF 16 kits (Mace, Diamond SMP, Gapple) - the reach + lunge is its edge.
+    armor: { ...armor("diamond", P(4), P(3)), feet: { id: "minecraft:diamond_boots", ench: { protection: 3, feather_falling: 4, unbreaking: 3 } } },
     offhand: { id: "minecraft:shield", ench: { unbreaking: 3 } },
     items: [
-      it(0, "netherite_spear", 1, { lunge: 3, sharpness: 3, unbreaking: 3 }), // V2.11: Netherite (HEAVY SACRIFICE turns it back into Diamond, Sharpness II)
-      it(1, "diamond_sword", 1, { sharpness: 3, unbreaking: 3 }),
+      it(0, "netherite_spear", 1, { lunge: 3, sharpness: 4, unbreaking: 3 }), // V2.11: Netherite (HEAVY SACRIFICE: Diamond, Sharpness -1)
+      it(1, "diamond_sword", 1, { sharpness: 4, unbreaking: 3 }),
       it(2, "golden_apple", 16),
       it(3, "ender_pearl", 8),
       it(4, "wind_charge", 32),
@@ -1026,7 +1031,13 @@ export const NETHOP_OG = {
  * @returns {Kit|undefined}
  */
 export function getKit(id) {
-  return ALL_KITS.find((k) => k.id === id);
+  return ALL_KITS.find((k) => k.id === id) ?? (typeof id === "string" && id.startsWith("ck_") ? customResolver?.(id) : undefined);
+}
+
+/** V2.12 Custom Kits: customkits.js registers the lookup of ADMIN-approved kits (no import cycle). */
+let customResolver;
+export function setCustomKitResolver(fn) {
+  customResolver = fn;
 }
 
 /**
@@ -1049,14 +1060,16 @@ export const FFA_KITS = ALL_KITS.filter((k) => k.rules.ffa !== false);
  * ladder); EXTRA KITS = every other kit (practice styles, V2.7 role kits,
  * V2.8 kits, Trapper, Animal). Ids, ratings and saved data are unchanged.
  * @param {Kit} k
- * @returns {"main"|"extra"}
+ * @returns {"main"|"extra"|"custom"}
  */
 export function kitGroup(k) {
-  return k.category === "tier" ? "main" : "extra";
+  return k.category === "tier" ? "main" : k.category === "custom" ? "custom" : "extra";
 }
 export const KIT_GROUPS = {
   main: { label: "§6§lMain Kits", sub: "§8MCTiers gamemodes (tier ladder)", icon: "textures/items/diamond_sword" },
   extra: { label: "§2§lExtra Kits", sub: "§8Practice, role kits, Trapper, Animal...", icon: "textures/items/blaze_rod" },
+  // V2.12: ADMIN-approved custom kits (FFA, unrated)
+  custom: { label: "§d§lCustom Kits", sub: "§8Approved by the ADMIN · FFA · no Elo", icon: "textures/items/book_enchanted" },
 };
 /** V2.8: the kits added in V2.8. */
 export const V28_KIT_IDS = ALL_KITS.filter((k) => k.since === "2.8.0").map((k) => k.id);

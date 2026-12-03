@@ -86,9 +86,58 @@ export function isDev(player) {
 export function isBuilder(player) {
   return !!player && R.holdsRole(roleState(), CONFIG, "build", player.name);
 }
-/** Build Panel + build mode: builders, developers (V2.9.1 approved build tools) and admins. */
+/** V2.12: MODERATOR (staff role; config or stored). */
+export function isMod(player) {
+  return !!player && R.holdsRole(roleState(), CONFIG, "mod", player.name);
+}
+/** V2.12: DEV or MODERATOR. */
+export function isStaff(player) {
+  return isDev(player) || isMod(player);
+}
+/** V2.12: who may create / edit Custom Kit PROPOSALS (never approve or publish - admin only). */
+export function canProposeKits(player) {
+  return isStaff(player) || isAdminPlayer(player);
+}
+/** Build Panel + build mode: builders, developers (V2.9.1 approved build tools), moderators (V2.12) and admins. */
 export function canBuild(player) {
-  return isBuilder(player) || isDev(player) || isAdminPlayer(player);
+  return isBuilder(player) || isDev(player) || isMod(player) || isAdminPlayer(player);
+}
+
+/** Save a new role state (never on top of a failed read) + tell the target. */
+function commitRoles(actor, r, role, op, name) {
+  try {
+    persistRoles(r.state);
+  } catch (e) {
+    console.warn(`[TierPvP] roles: could not save: ${e}`);
+    return { ok: false, text: "Could not save the change (world storage error) - nothing changed." };
+  }
+  console.log(`[TierPvP] roles: ${actor?.name} ${op} ${R.ROLE_LABEL[role] ?? role} ${name}`);
+  const k = R.normName(name);
+  const target = world.getAllPlayers().find((p) => R.normName(p.name) === k);
+  if (target) {
+    try {
+      updateNameTag(target);
+    } catch {}
+    if (op !== "removed") msg(target, role === "dev" ? "§bYou are now a §lDEV§r§b (developer). §7Equip §d§lCREATIVE MIND§r§7 or DEV in Cosmetics > Titles. §8/dev opens the DEV panel (Custom Kit Lab), /build the build tools." : role === "mod" ? "§3You are now a §lMODERATOR§r§3. §8/mod opens the moderator panel (player recovery, Custom Kit Lab), /build the build tools." : "§aYou can now build. §7Use §f/build §7to open the Build Panel.");
+    else {
+      msg(target, `§7Your ${R.ROLE_LABEL[role] ?? role} role was removed. §8Your stats and progress are unchanged.`);
+      if (session(target).mode === "build" && !canBuild(target)) exitBuild(target, "role removed");
+    }
+  }
+  return { ok: true, text: r.msg };
+}
+
+/**
+ * V2.12: make `name` DEV or MODERATOR (changes the other staff role in one
+ * step). Admins only - checked here, server-side.
+ * @returns {{ok:boolean, text:string}}
+ */
+export function changeStaffRole(actor, name, role) {
+  const st = roleState();
+  if (!loaded) return { ok: false, text: "Could not read the saved roles yet (world storage error) - nothing changed. Try again in a moment." };
+  const r = R.setStaffRole(st, CONFIG, name, role, actor?.name, isAdminPlayer(actor), Date.now());
+  if (!r.ok) return { ok: false, text: r.why ?? "Nothing changed." };
+  return commitRoles(actor, r, role, "made", name);
 }
 
 /**
@@ -102,27 +151,8 @@ export function changeRole(actor, op, role, name) {
   if (!loaded) return { ok: false, text: "Could not read the saved roles yet (world storage error) - nothing changed. Try again in a moment." };
   const admin = isAdminPlayer(actor);
   const r = op === "add" ? R.grantRole(st, CONFIG, role, name, actor?.name, admin, Date.now()) : R.revokeRole(st, CONFIG, role, name, admin);
-  if (!r.ok) return { ok: false, text: r.why };
-  try {
-    persistRoles(r.state);
-  } catch (e) {
-    console.warn(`[TierPvP] roles: could not save: ${e}`);
-    return { ok: false, text: "Could not save the change (world storage error) - nothing changed." };
-  }
-  console.log(`[TierPvP] roles: ${actor?.name} ${op === "add" ? "gave" : "removed"} ${role.toUpperCase()} ${op === "add" ? "to" : "from"} ${name}`);
-  const k = R.normName(name);
-  const target = world.getAllPlayers().find((p) => R.normName(p.name) === k);
-  if (target) {
-    try {
-      updateNameTag(target);
-    } catch {}
-    if (op === "add") msg(target, role === "dev" ? "§bYou are now a §lDEV§r§b (developer). §7Equip §d§lCREATIVE MIND§r§7 or DEV in Cosmetics > Titles. §8/dev opens the DEV panel, /build the build tools." : "§aYou can now build. §7Use §f/build §7to open the Build Panel.");
-    else {
-      msg(target, `§7Your ${role.toUpperCase()} role was removed. §8Your stats and progress are unchanged.`);
-      if (session(target).mode === "build" && !canBuild(target)) exitBuild(target, "role removed");
-    }
-  }
-  return { ok: true, text: r.msg };
+  if (!r.ok) return { ok: false, text: r.why ?? "Nothing changed." };
+  return commitRoles(actor, r, role, op === "add" ? "gave" : "removed", name);
 }
 
 // -----------------------------------------------------------------------------
@@ -361,17 +391,45 @@ export async function devPanel(player) {
   await showForm(player, new ActionFormData().title("§b§lDev panel").body(body).button("§0OK"));
 }
 
-/** /dev add|remove|list [player] - admins only (checked server-side). */
-export function devCommand(player, action, name) {
+/**
+ * /dev add <player> [dev|mod] | /dev role <player> <dev|mod> | /dev remove <player> | /dev list
+ * Admins only (checked server-side). V2.12: `add` without a role asks DEV or MODERATOR.
+ */
+export function devCommand(player, action, name, role = undefined) {
   if (!action) return devPanel(player);
-  if (!isAdminPlayer(player)) return msg(player, "§cOnly admins can manage developers.");
+  if (!isAdminPlayer(player)) return msg(player, "§cOnly admins can manage staff.");
   if (action === "list") {
-    const l = R.roleList(roleState(), CONFIG, "dev");
-    return msg(player, l.length ? `§bDEV (${l.length}): §f${l.map((e) => `${e.n}${e.fixed ? " §8(config)§f" : ""}`).join("§7, §f")}` : "§7No developers yet. §8/dev add <player>");
+    const l = R.staffList(roleState(), CONFIG);
+    return msg(player, l.length ? `§bSTAFF (${l.length}): §f${l.map((e) => `${e.n} ${e.role === "dev" ? "§b[DEV]" : "§3[MODERATOR]"}${e.fixed ? " §8(config)" : ""}§f`).join("§7, §f")}` : "§7No staff yet. §8/dev add <player> dev|mod");
   }
-  if (typeof name !== "string" || !name.trim()) return msg(player, `§cUsage: /dev ${action} <player>`);
-  const r = changeRole(player, action === "add" ? "add" : "remove", "dev", name.trim());
+  if (typeof name !== "string" || !name.trim()) return msg(player, `§cUsage: /dev ${action} <player>${action === "remove" ? "" : " dev|mod"}`);
+  const who = name.trim();
+  const want = role === "mod" || role === "moderator" ? "mod" : role === "dev" ? "dev" : "";
+  if (action === "add" || action === "role") {
+    if (!want) return pickStaffRole(player, who);
+    const r = changeStaffRole(player, who, want);
+    return msg(player, r.ok ? `§a${r.text}` : `§c${r.text}`);
+  }
+  // remove: whichever staff role they have
+  const cur = R.staffRoleOf(roleState(), CONFIG, who);
+  if (!cur) return msg(player, `§c${who} is not DEV or MODERATOR.`);
+  const r = changeRole(player, "remove", cur, who);
   msg(player, r.ok ? `§a${r.text}` : `§c${r.text}`);
+}
+
+/** V2.12: the admin picks DEV or MODERATOR for `name` (form). */
+async function pickStaffRole(admin, name) {
+  const cur = R.staffRoleOf(roleState(), CONFIG, name);
+  const f = new ActionFormData()
+    .title(`§lStaff role: ${name}`)
+    .body(`§7Now: ${cur ? R.ROLE_LABEL[cur] : "§8no staff role"}\n\n§bDEV§7: DEV panel (diagnostics, dev utilities), build tools, Custom Kit Lab.\n§3MODERATOR§7: moderator panel (recover stuck players, send to lobby), build tools, Custom Kit Lab.\n§8Neither gets ADMIN: no approving / publishing kits, no Elo or data tools, no Death Note.`)
+    .button("§bDEV", "textures/items/diamond")
+    .button("§3MODERATOR", "textures/items/iron_sword")
+    .button("§0Cancel");
+  const res = await showForm(admin, f);
+  if (!res || res.canceled || res.selection === undefined || res.selection > 1 || !isAdminPlayer(admin)) return;
+  const r = changeStaffRole(admin, name, res.selection === 0 ? "dev" : "mod");
+  msg(admin, r.ok ? `§a${r.text}` : `§c${r.text}`);
 }
 
 /** Admin Panel > Roles & construction. `guard` re-checks admin after every form. */
@@ -379,25 +437,28 @@ export async function rolesMenu(admin, guard = () => true) {
   if (!isAdminPlayer(admin) || !guard()) return;
   const st = roleState();
   const devs = R.roleList(st, CONFIG, "dev");
+  const mods = R.roleList(st, CONFIG, "mod");
   const builders = R.roleList(st, CONFIG, "build");
   const form = new ActionFormData()
     .title("§lRoles & construction")
     .body("§7ADMIN is set in config.js only (never in game).\n§bDEV§7 (developer): titles §d§lCREATIVE MIND§r§7 + DEV, DEV panel, build tools - no admin rights. §aBUILD§7: build in construction zones + Build Panel.\n§8Changes apply at once and are saved in the world.")
-    .button(`§0Developers §8(${devs.length})\n§8CREATIVE MIND - add / remove`, "textures/items/diamond")
+    .button(`§0Developers §8(${devs.length})\n§8CREATIVE MIND - add / remove / change`, "textures/items/diamond")
+    .button(`§0Moderators §8(${mods.length})\n§8MODERATOR - add / remove / change`, "textures/items/iron_sword")
     .button(`§0Builders §8(${builders.length})\n§8Add / remove BUILD`, "textures/items/brick")
     .button(`§0Construction zones §8(${zones().length})\n§8Add here / remove`, "textures/items/map_filled")
     .button("§0Back");
   const res = await showForm(admin, form);
   if (!res || res.canceled || res.selection === undefined || !guard()) return;
   if (res.selection === 0) return roleListMenu(admin, "dev", guard);
-  if (res.selection === 1) return roleListMenu(admin, "build", guard);
-  if (res.selection === 2) return zonesMenu(admin, guard);
+  if (res.selection === 1) return roleListMenu(admin, "mod", guard);
+  if (res.selection === 2) return roleListMenu(admin, "build", guard);
+  if (res.selection === 3) return zonesMenu(admin, guard);
   return "back";
 }
 
 async function roleListMenu(admin, role, guard) {
   const list = R.roleList(roleState(), CONFIG, role);
-  const label = role.toUpperCase();
+  const label = R.ROLE_LABEL[role] ?? role.toUpperCase();
   const form = new ActionFormData().title(`§l${label}`).body(`§7${list.length} player(s). §8(config) entries can't be removed in game.`);
   form.button(`§0Add ${label}...\n§8Online player or a typed name`, "textures/ui/color_plus");
   for (const e of list) form.button(`§0${e.n}${e.fixed ? " §8(config)" : ""}\n§8${e.fixed ? "fixed" : `added by ${e.by} - tap to remove`}`);
@@ -422,8 +483,19 @@ async function roleListMenu(admin, role, guard) {
     msg(admin, `§7${e.n} has ${label} from config.js.`);
     return roleListMenu(admin, role, guard);
   }
-  const ok = await showForm(admin, new ActionFormData().title(`§lRemove ${label}?`).body(`§f${e.n} §7loses ${label}. Their Elo, stats, quests and cosmetics stay exactly as they are.`).button("§4Remove").button("§0Cancel"));
-  if (!ok || ok.canceled || ok.selection !== 0 || !guard()) return roleListMenu(admin, role, guard);
+  const staff = R.STAFF_ROLES.includes(role);
+  const other = role === "dev" ? "mod" : "dev";
+  const cf = new ActionFormData().title(`§l${e.n}`).body(`§f${e.n} §7has ${label}. Removing or changing it never touches their Elo, stats, quests or cosmetics.`).button("§4Remove");
+  if (staff) cf.button(`§0Change to ${R.ROLE_LABEL[other]}`);
+  cf.button("§0Cancel");
+  const ok = await showForm(admin, cf);
+  if (!ok || ok.canceled || ok.selection === undefined || !guard()) return roleListMenu(admin, role, guard);
+  if (staff && ok.selection === 1) {
+    const ch = changeStaffRole(admin, e.n, other);
+    msg(admin, ch.ok ? `§a${ch.text}` : `§c${ch.text}`);
+    return roleListMenu(admin, role, guard);
+  }
+  if (ok.selection !== 0) return roleListMenu(admin, role, guard);
   const out = changeRole(admin, "remove", role, e.n);
   msg(admin, out.ok ? `§a${out.text}` : `§c${out.text}`);
   return roleListMenu(admin, role, guard);

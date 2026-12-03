@@ -27,7 +27,7 @@ const KEY_PREFIX = `${CONFIG.ns}:p:`;
  * @property {number} streak
  * @property {number} bestStreak
  * @property {Record<string, KitStats>} kits
- * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean, flashFx?:string, flashSkip?:boolean}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on); flashFx: V2.10 flash screen effects "full"|"soft"|"off" (absent = full); flashSkip: V2.11 ALLOW SKIPPING VICTORY FLASHES (absent = on)
+ * @property {{hints:boolean, animal?:string, hud?:boolean, questHud?:boolean, watchFlashes?:boolean, flashFx?:string, flashSkip?:boolean, vowAsk?:Record<string,boolean>}} settings  hud: stats HUD shown (V2.2, default on); questHud: V2.4 quest tracker (default on); flashFx: V2.10 flash screen effects "full"|"soft"|"off" (absent = full); flashSkip: V2.11 ALLOW SKIPPING VICTORY FLASHES (absent = on); vowAsk: V2.12 {kitId:false} = skip the kit-pick vow step (absent = ask)
  * @property {number} [combatLogs]
  * @property {number[]} [clTimes]   recent combat-log timestamps (ms)
  * @property {[string, number][]} [rk]  V2.11 recent FFA kills [victimId, ms] (per-pair 60 s repeat window; pruned on every kill)

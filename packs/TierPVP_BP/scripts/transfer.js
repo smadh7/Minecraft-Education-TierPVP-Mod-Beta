@@ -554,6 +554,8 @@ export function validateProfile(raw, eloCfg) {
   if (typeof st.watchFlashes === "boolean") p.settings.watchFlashes = st.watchFlashes;
   if (st.flashFx === "full" || st.flashFx === "soft" || st.flashFx === "off") p.settings.flashFx = st.flashFx; // V2.10
   if (typeof st.flashSkip === "boolean") p.settings.flashSkip = st.flashSkip; // V2.11 ALLOW SKIPPING VICTORY FLASHES
+  const va = cleanVowAsk(st.vowAsk); // V2.12 per-kit "don't ask again" for the vow step
+  if (va) p.settings.vowAsk = va;
   if (typeof st.animal === "string" && /^[a-z0-9_]{1,32}$/.test(st.animal)) p.settings.animal = st.animal;
   if (isCount(raw.combatLogs)) p.combatLogs = raw.combatLogs;
   if (Array.isArray(raw.clTimes)) p.clTimes = raw.clTimes.filter((t) => typeof t === "number" && Number.isFinite(t)).slice(-20);
@@ -816,6 +818,8 @@ export function mergeV24(incoming, existing, policy = "skip") {
   if (e.settings && p.settings) {
     for (const k of ["questHud", "watchFlashes", "flashSkip"]) if (typeof e.settings[k] === "boolean") p.settings[k] = e.settings[k];
     if (e.settings.flashFx === "full" || e.settings.flashFx === "soft" || e.settings.flashFx === "off") p.settings.flashFx = e.settings.flashFx;
+    const va = cleanVowAsk(e.settings.vowAsk);
+    if (va) p.settings.vowAsk = { ...(p.settings.vowAsk ?? {}), ...va };
   }
   if (typeof e.dataVersion === "number") p.dataVersion = Math.max(e.dataVersion, p.dataVersion ?? 0);
   return p;
@@ -1107,4 +1111,12 @@ export function profileToWrite(item, exportId, at) {
 /** Should a player joining with (id, name) take over this imported profile? */
 export function shouldLink(profile, joiningId, joiningName) {
   return !!profile && profile.imp?.link === true && profile.id !== joiningId && typeof profile.name === "string" && profile.name.toLowerCase() === String(joiningName).toLowerCase();
+}
+
+/** V2.12: `settings.vowAsk` = {kitId: false}; anything else is ignored (never trusted). */
+function cleanVowAsk(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) if (v === false && /^[a-z0-9_]{1,32}$/.test(k)) out[k] = false;
+  return Object.keys(out).length ? out : undefined;
 }

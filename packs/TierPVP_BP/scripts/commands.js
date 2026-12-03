@@ -38,6 +38,8 @@ import { inCutscene } from "./rankfx.js";
 import { pendingDeath } from "./deathtrack.js";
 import { buildPanel, exitBuild } from "./roles.js";
 import { devCommand } from "./devpanel.js";
+import { modPanel } from "./modpanel.js";
+import { openKitLab } from "./customkits.js";
 import { skipFlash } from "./flash.js";
 import { skipAllowed } from "./flashfx.js";
 import { leaveIceBoat, iceBoatMenu } from "./iceboat.js";
@@ -395,10 +397,20 @@ export function registerCommands(reg) {
     def("build", "BUILD role: open the Build Panel (build mode, construction zones)."),
     playerCmd((player) => buildPanel(player))
   );
-  reg.registerEnum("tpvp:devaction", ["add", "remove", "list"]);
+  reg.registerEnum("tpvp:devaction", ["add", "remove", "list", "role"]);
+  reg.registerEnum("tpvp:staffrole", ["dev", "mod"]);
   reg.registerCommand(
-    def("dev", "DEV panel (developers, title CREATIVE MIND). Admins: /dev add|remove <player>, /dev list.", { opt: [P("tpvp:devaction", CustomCommandParamType.Enum), P("player", CustomCommandParamType.String)] }),
-    playerCmd((player, action, name) => devCommand(player, action, name))
+    def("dev", "DEV panel. Admins: /dev add <player> [dev|mod], /dev role <player> <dev|mod>, /dev remove <player>, /dev list.", { opt: [P("tpvp:devaction", CustomCommandParamType.Enum), P("player", CustomCommandParamType.String), P("tpvp:staffrole", CustomCommandParamType.Enum)] }),
+    playerCmd((player, action, name, role) => devCommand(player, action, name, role))
+  );
+  // ---- V2.12 staff ---------------------------------------------------------
+  reg.registerCommand(
+    def("mod", "MODERATOR panel: recover stuck players, staff list, build tools, Custom Kit Lab."),
+    playerCmd((player) => modPanel(player))
+  );
+  reg.registerCommand(
+    def("kitlab", "Custom Kit Lab (DEV / MODERATOR / ADMIN): propose kits - only the ADMIN approves."),
+    playerCmd((player) => openKitLab(player))
   );
 
   // ---- V2.9.1: admin effect command that finds players by their real name --
