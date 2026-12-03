@@ -1,5 +1,154 @@
 # Changelog
 
+## v2.12.0 "Staff, Custom Kits and the Death Note"
+
+Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used. Every stat, unlock, setting, vow, pact, staff record and Ice Boat time is kept.
+
+### 1. Softlocks (critical)
+- **Root cause:** after a death, V2.11 only teleported the player home. A freeze, flash state, camera override, hidden HUD or stale match reference from the life that just ended could survive the respawn, leaving a player alive but unable to move or play.
+- **One central recovery** (`recovery.js` `recoverPlayer`) is now used by the respawn path, the watchdog, the admin tools and `/tpvp:recover`. It releases only TierPvP's own input locks (never a teacher's), clears flash / camera / HUD / stale state, and never touches Elo, stats or progress. A live exclusive cutscene keeps playing.
+- **Idempotent deaths** (`deathtrack.js`): each death is handled exactly once (duplicate death events within 100 ticks are ignored), so Elo is never paid twice. A same-tick mutual FFA kill gives each killer their kill once; a duel double KO is a draw.
+- **Watchdog:** two new checks, RESPAWN_STUCK (no respawn within 200 ticks) and FLASH_STATE_STUCK, recover automatically and are logged.
+- **Admin:** `/admin` > Softlock check > a player > **FULL RECOVERY** (also `/tpvp:recover <player>`) makes the player playable again, not just teleported.
+
+### 2. Victory Flash quality
+- A pacing pass gives every flash a clear build-up, impact and conclusion: the anticipation and follow-through frames are held longer, while the hit ticks are unchanged.
+- **TRAIN CHOKE** is re-paced from 90 to 112 ticks, with the **real 3D train** unchanged.
+- FULL / SOFT / OFF, the photosensitivity limits (≤ 3 onsets per second, flash frames 2–4 ticks, bright pixels ≤ 25 %), HUD restore and the skip rules are unchanged and tested. Cutscenes stay unskippable.
+- **JESUS** (new, 100 ticks): plays in the victim's first-person view only. It unlocks at tier LT2 or higher, retroactively for players who already reached it.
+- **CAPE AURA** (new, 90 ticks), plus the **CAPE** cosmetic (`tpvp:cape`, kept on death), the **CAPED AURA** and the Piccolo spot. Quests that grant capes say so, and self-tracking quests show **AUTO**.
+
+### 3. Combo kit (silent nerf)
+- Armour is now helmet + boots Protection IV and chestplate + leggings Protection III, with **4 Enchanted Golden Apples**.
+- **Anti-sustain:** after 3 hits within 10 s that only remove absorption, the next hit reaches real health, leaving the target in the red (never below 1 health from this rule). The kit keeps its identity and its combos.
+
+### 4. Spear kit buff + Binding Vow step on kit choice
+- **Spear:**
+  - armour: helmet + chest Protection IV, legs + boots Protection III; boots add **Feather Falling IV** (lunges and falls hurt less);
+  - Netherite Spear: **Sharpness IV** with Lunge III; Diamond Sword: Sharpness IV.
+  - This takes protection from 12 to 14 levels. It stays below the strongest melee kits: DiaSMP and Mace have 16 protection levels, Sharpness V and totems.
+- **HEAVY SACRIFICE** now gives legs + boots Protection IV (full Protection IV), a Diamond Spear with Sharpness III, and 2.5× slower hunger.
+- **Vow step:** picking a kit that has a kit pact (today only the Spear) opens a page where you can:
+  - read the pact's benefits and drawbacks;
+  - accept it (only with the Accept button on its page);
+  - use the kit without a vow, or use it and **don't ask again** for that kit (re-enable in KING OF VOWS);
+  - go **Back** to the kit list.
+- Nothing is forced, an active vow or pact is never replaced or stacked, and progress is kept. A future pact with a `kit` gets the step automatically. Export / import keeps the "don't ask" choice.
+
+### 5. Staff roles: DEV and MODERATOR
+- `/dev add <player> [dev|mod]`: without a role, the admin picks DEV or MODERATOR in a menu.
+- `/dev role <player> <dev|mod>` changes the role. `/dev remove <player>` removes either role, and `/dev list` shows the roles.
+- `/admin` > Roles has Developers / Moderators / Builders, with **Change to …** on each entry. One staff role per player.
+- **DEV:** DEV panel (diagnostics, utilities), build tools, Custom Kit Lab.
+- **MODERATOR:** `/mod` panel with:
+  - recover a stuck player (the same central recovery, no Elo);
+  - staff list;
+  - build tools;
+  - Custom Kit Lab.
+- **Neither gets ADMIN:** no approving or publishing kits, no Elo or data tools, no roles, no Death Note. Permissions are re-checked on the server after every form.
+- Existing DEV and BUILD records load unchanged. Unknown fields in the stored role record are kept on every save.
+
+### 6. Custom Kits
+- **Kit Lab** (`/kitlab`, DEV panel, `/mod`, `/admin`) is for DEV, MODERATOR and the ADMIN. You set:
+  - name, description, playstyle and balance notes;
+  - armour (material, one protection type and level, Unbreaking, Feather Falling);
+  - up to 27 item stacks with amounts and enchantments;
+  - up to 4 abilities (whitelisted permanent effects).
+- **Strict validation:** a whitelist of 34 vanilla items with per-item enchantment caps and exclusive groups, whole-kit caps (e.g. 64 golden apples, 8 enchanted), and netherite armour never enchanted (house rule). Admin items, command / structure blocks, TNT, crystals, lava, elytra, totems and any non-vanilla id are always rejected.
+- **ADMIN inbox** (`/admin` > Custom Kits, with a NEW count and a join notice): view the full kit and history, edit, **approve + publish**, **deny with feedback**, disable, enable, remove. Nothing is playable before the ADMIN approves it.
+- **Staff edits always return a kit to PENDING:** a denied kit can be fixed and resubmitted, and staff can't change a published kit. ADMIN edits keep the status.
+- **Kit codes** (`TPK1-…-checksum`) carry the configuration and schema version only, never a status or creator:
+  - importing always creates a **new pending** proposal by the importer;
+  - damaged, tampered, oversized, unknown-version or unsafe codes are rejected with a reason;
+  - any kit can be exported for backup.
+- **Storage:** one world property per kit (`tpvp:ck:<id>`), so there is no shared index to lose. A kit that can't be read is never written over; a damaged one is backed up and skipped. A new kit always gets a new id.
+- **Players:** published kits appear under **Custom Kits** in the FFA kit menu. They are **FFA only and unrated**: no Elo or stats, combat logs included. A disabled kit can't be joined but still refills players already using it.
+
+### 7. ADMIN Death Note (`tierpvp:deathnote`)
+- A fictional ADMIN tool. Get it with `/give @s tierpvp:deathnote` or `/admin` > Death Note.
+- **Book flow:** pick an online player, then a damage amount (or lethal), then a cause, then review and **Confirm** or Cancel. Nothing happens on selection alone.
+- **Causes:** every stable-API damage cause except four (selfDestruct, none, charging, entityExplosion), applied with `applyDamage` so armour and resistance rules apply as normal. Five **styled** causes are documented approximations: a real damage type plus harmless effects (Heartbreak Finale, Cartoon Car Impact, Stylised Lightning, Anvil From the Sky, Confetti Cannon).
+- **Victim-only scenes** (Heartbreak, Car, Storm): titles, sounds and one slow dark fade, with no camera override and no hidden HUD. Movement is held by the owner-based input registry with a hard expiry and **always released before the damage**. If the target leaves, dies or enters another cutscene, the scene stops and nothing is applied. Nobody else's screen is touched.
+- **Targets** must be online, alive and in FFA or practice. Lobby, duels (ranked results can't be forced), Victory Flashes, cutscenes and a target with another entry in progress are excluded. Damage is applied exactly once.
+- **Security:** ADMIN only, re-checked after every form and at Confirm. A copy held by DEV, MOD or anyone else is removed as soon as it enters their inventory (event-driven, no polling) or when they try to use it. Commands, kits and kit codes can't grant it.
+- Deaths from it are **unrated** (no attacker; no Elo or stats for anyone). Every action is logged to its own key, `tpvp:dnlog`, never the Elo edit log.
+
+### 8. DEATH NOTE event
+- **Holder:** one fair random holder in the FFA arena (recent holders go last) gets a **one-use event note**: a plain book with the event lore, with no admin powers.
+- **Using it:** pick another player in the arena (never yourself) and confirm. They take 7 hearts of magic damage from the holder, and the note is gone.
+- **Elo while it runs (90 s):** the holder's kills earn **0.3×** normal Elo, and **every death in the arena costs exactly 2 Elo**, with or without a killer. Anti-farm still applies (a zeroed repeat kill costs nothing), and placement freezes Elo as usual.
+- **Visibility:** everyone sees who holds it (chat announcement with the rules, soul particles above the holder, a countdown action bar with the holder's name).
+- **One note per event:** if the holder dies or leaves without using it, the note crumbles and is never handed on.
+- Normal Elo returns the moment the event ends. The note is stripped at the end, on arena exit and on rejoin.
+- It is in the random rotation and admin-startable, and stands alone (not a CHAOS phase).
+
+### 9. Balance review
+- **Changed:** Combo (silent nerf, section 3), Spear (buff, section 4), HEAVY SACRIFICE (adjusted with the buff).
+- **Reviewed, unchanged:**
+  - Crystal (64 gapples, 11 totems) and Gapple (64 gapples): their identity;
+  - Ranger and Cart: specialised projectile / blast protection by design;
+  - netherite kits: unenchanted armour by house rule;
+  - the 3 vows: cosmetic goals with mild, proportionate drawbacks;
+  - ELO Nuke: exactly 30.
+- **New systems** can't move Elo unfairly: custom kits are unrated, Death Note deaths are unrated, and the event's rules are capped and end with the event.
+- A **balance regression guard** test now pins every kit's armour / weapon enchant levels, golden apples, enchanted apples, totems and pearls, so future changes must be deliberate.
+
+### 10. Other fixes
+- **Ice Boat:** rounded problem turns on MEDIUM and HARD from the real track geometry (fillets at the corners, road half-widths 5.5 / 3.5 / 2.5). Gates and checkpoints are unchanged. `trackVersion` 3 rebuilds the islands once in the background; records are kept.
+- **ELO Nuke:** outside the bunker costs exactly **30** Elo. No other Elo system changed.
+- **Save data:** export / import now copies capes. Every new setting (`vowAsk`) is copied on import and merge. Data audit tests were added.
+
+### Tests and performance
+- **700+ tests.** New files:
+  - `v212-softlock`, `v212-combo-nuke`, `v212-flash`, `v212-cape`, `v212-iceboat`, `v212-data`;
+  - **`v212-spear-roles`** (Spear, vow step, roles, Custom Kits, codes, balance guard);
+  - **`v212-deathnote`**;
+  - DEATH NOTE event cases in `v28-events`.
+- `tools/validate.mjs` also checks the Custom Kit whitelist against vanilla data.
+- At 20 players over 120 s of mixed play, V2.11.0 and V2.12.0 make **identical** API calls per second (getComponent 245.6, getItem 100.5, getAllPlayers 76.6, world.setDynamicProperty 0.7). The new features add no repeating timers.
+- Soak with events, 6 simulated minutes at 1 / 2 / 5 / 10 / 15 / 20 players: 0 script errors, 0 invariant violations.
+
+### Known limitations
+- Everything above is verified only in the simulated engine. **Nothing here proves real Minecraft behaviour.**
+- **Custom kits:**
+  - FFA only and unrated (no duels, no per-kit rating);
+  - abilities are limited to whitelisted permanent effects (no custom mechanics);
+  - at most 40 kits;
+  - long kit codes must be copied from a text field, which some devices make awkward.
+- **Death Note:**
+  - "car" and the other styled causes are approximations (Minecraft has no such damage types);
+  - scenes use titles and a fade, not a camera cutscene;
+  - spawn protection or resistance can block or reduce the damage, and the admin is told the result.
+- The event note is a plain book (no custom item art).
+- JESUS and the cape flashes use generic silhouettes (scripts can't read skins).
+
+### In-game test checklist (Education 26.32 / 26.33, two or three players)
+1. **Softlock:** die in FFA during and right after a Victory Flash, and in a duel countdown. You respawn able to move, with the HUD and camera normal. `/admin` > Softlock check > the player > FULL RECOVERY (or `/tpvp:recover NAME`) on a frozen player makes them playable.
+2. **Flashes:** TRAIN CHOKE shows the real train; JESUS plays only on the victim's screen; CAPE AURA works. Check FULL / SOFT / OFF; nothing strobes; the HUD returns.
+3. **Combo:** 4 enchanted apples. After 3 absorption-only hits, the next hit leaves the target in the red, not dead.
+4. **Spear:** Protection IV/IV/III/III, Feather Falling IV boots, Sharpness IV spear and sword.
+5. **Vow step:** pick the Spear. Back returns to the list; Use gives the kit with no vow; Accept on the pact page gives the Diamond Spear with Sharpness III and Protection IV legs + boots; "don't ask again" skips the step; KING OF VOWS turns it back on. Die, respawn and rejoin: the pact stays.
+6. **Roles:**
+   - `/dev add NAME` shows the DEV / MODERATOR menu; `/dev add NAME mod` works directly; `/dev role NAME dev` switches; `/dev list` shows roles; `/dev remove NAME`.
+   - A moderator gets `/mod` but not `/admin`.
+7. **Custom Kits:**
+   - as DEV or MOD: create a kit in `/kitlab` and submit it; it is not in the FFA menu;
+   - as ADMIN: open the inbox and deny with feedback; the creator edits and resubmits; approve; the kit appears under Custom Kits; a kill with it changes no Elo;
+   - export a code and import it: a new PENDING proposal;
+   - paste a broken code: rejected.
+8. **Death Note:**
+   - as ADMIN, `/give @s tierpvp:deathnote` and use it;
+   - lobby / duel players are not listed; Cancel at review does nothing; Confirm applies the damage once;
+   - Heartbreak: only the victim sees the heart scene and can move again before the damage;
+   - give the item to a non-admin: it disappears.
+9. **DEATH NOTE event:** start it from `/admin` > Events.
+   - One holder is announced. Using the note lists no self; confirm damages one player and the note disappears.
+   - Deaths cost 2 Elo; the holder's kills give about 0.3×.
+   - After the end, normal Elo returns.
+10. **Ice Boat:** after the rebuild (v3/3), MEDIUM and HARD turns are rounded, every checkpoint counts, and records are kept.
+11. **ELO Nuke:** outside the bunker costs exactly 30.
+12. **Data:** export a profile with a pact, "don't ask again", capes and flash settings; import it into another world; everything is there. Restart the world: staff roles and custom kits are kept.
+
 ## v2.11.0 "Victory Flash: every flash its own art, real Water Clutch fix"
 
 Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used.

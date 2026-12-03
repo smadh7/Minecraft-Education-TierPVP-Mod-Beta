@@ -1,4 +1,14 @@
-# Performance notes (V2.10.0, V2.9.2 and V2.9.1 addenda, then V2.9.0)
+# Performance notes (V2.12.0, V2.11.0, V2.10.0, V2.9.2 and V2.9.1 addenda, then V2.9.0)
+
+## V2.12.0
+- **No extra API traffic.** At 20 players over 120 s of mixed play, V2.11.0 (`git archive v2.11.0`) and V2.12.0 make identical calls per second: getComponent 245.6, getEquipment 214, getItem 100.5, getAllPlayers 76.6, spawnParticle 10, world.setDynamicProperty 0.7. Script time is 0.073 vs 0.077 ms per tick (mock engine, noise).
+- **Soaks with events**, 6 simulated minutes at 1 / 2 / 5 / 10 / 15 / 20 players: 0 script errors, 0 invariant violations.
+- **No new repeating timers:**
+  - The ADMIN Death Note removes copies held by non-admins through `world.afterEvents.playerInventoryItemChange`, filtered to `tierpvp:deathnote` (`includeItems`), plus one check 40 ticks after a player's first spawn. **No inventory polling.** A 20-tick inventory sweep was tried first and broke the lobby-purge budget (`getItem` ≤ 700 per minute), so it was replaced.
+  - Death Note scenes and the DEATH NOTE event use one-shot timeouts and the existing event tick.
+  - Custom Kits read their world property only when a menu opens or a kit is given.
+  - The softlock recovery runs once per respawn; the watchdog keeps its V2.9 interval.
+- Death tracking (`deathtrack.js`) is a small map pruned on every death (at most one entry per player).
 
 ## V2.11.0
 - **No extra API traffic.** At 20 players over 120 s of mixed play, V2.10.0 (`git archive v2.10.0`) and V2.11.0 make identical calls per second: getComponent 245.6, getEquipment 214, getAllPlayers 76.6, spawnParticle 10, world.setDynamicProperty 0.7. Script time is 0.08 vs 0.077 ms per tick (mock engine, noise).

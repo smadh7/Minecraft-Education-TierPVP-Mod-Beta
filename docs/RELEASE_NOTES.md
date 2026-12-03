@@ -1,30 +1,37 @@
-# Tier PvP v2.11.0 "Victory Flash: every flash its own art, real Water Clutch fix"
+# Tier PvP v2.12.0 "Staff, Custom Kits and the Death Note"
 
-**Install:** download **`TierPVP-v2.11.0.mcaddon`** and double-click it, then open your existing world. The pack UUIDs are the same as before.
-- **Install BOTH packs** (the resource pack holds the new flash art and particles).
-- **No data migration and nothing is reset.** Every stat, unlock, setting, vow and record is kept. The Ice Boat islands rebuild once in the background (wider turns; records kept).
+**Install:** download **`TierPVP-v2.12.0.mcaddon`** and double-click it, then open your existing world. The pack UUIDs are the same as before.
+- **Install BOTH packs** (the resource pack holds the new flash art, the cape and the Death Note icon).
+- **No data migration and nothing is reset.** Every stat, unlock, setting, vow, pact, staff record and Ice Boat time is kept. The Ice Boat islands rebuild once in the background (rounded turns; records kept).
 - Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0).
 
 ## New
-- **Victory Flashes:** each of the 9 flashes gets its own palette, background, silhouette choreography, manga impact frames and finish.
-  - **TRAIN CHOKE:** builds up with a choke silhouette, then shows the **real in-game train**.
-  - **COLLAPSE:** throws block rubble.
-  - **COSMIC:** the black hole has a dark core and a rotating disc (layered 2D).
-  - **Dark-red impact:** a short, non-gore splat marks the victim's spot (FULL only).
-  - FULL / SOFT / OFF still work everywhere, and nothing strobes.
-- **Flash Elo:** on an eligible kill, watch the flash for 1 s and keep the full gain. If no flash is watched, 1 or 2 points (50/50) come off that kill's gain. It is never an extra loss and never affects the victim.
-- **ALLOW SKIPPING VICTORY FLASHES:** a per-player setting (Flash menu). When it is off, the whole flash plays and JUMP, SNEAK and `/tpvp:skip` are blocked. Cutscenes can never be skipped.
-- **Repeat kills:** the 3rd and later kill of the **same** player within 60 s gives 0 Elo. Nothing else is capped.
-- **Binding Vows:**
-  - easier goals;
-  - a detail page before you accept (viewing never binds);
-  - new **HEAVY SACRIFICE** pact for the Spear kit: Diamond Spear with Sharpness -1, and hunger drains 2.5× slower.
-- **Spear kit:** the main spear is now **Netherite**.
-- **Express Line:** 10 duel wins + one kill with the **Mace or Axe kit**.
-- **Ice Boat:** every turn is wider (no corner cutting, every checkpoint still counts).
+- **Staff roles:** `/dev add NAME` (choose DEV or MODERATOR), `/dev add NAME mod`, `/dev role`, `/dev remove`, `/dev list`.
+  - DEV: build and dev tools.
+  - MODERATOR: the `/mod` panel (recover stuck players, staff list, build).
+  - Both can propose kits. **Neither gets admin powers.**
+- **Custom Kits:**
+  - staff design kits in `/kitlab` (armour, items, enchantments, amounts, abilities, notes), with strict validation;
+  - the ADMIN inbox reviews, edits, approves + publishes, denies with feedback, disables or removes;
+  - published kits appear in FFA under **Custom Kits** (unrated);
+  - kit codes export / import, and an import always becomes a new pending proposal.
+- **ADMIN Death Note** (`/give @s tierpvp:deathnote`), fictional:
+  - pick a player, then damage, then cause, then review and Confirm;
+  - 30+ native damage causes plus 5 styled ones (heart, cartoon car, lightning, anvil, confetti);
+  - some causes play a short, victim-only, non-graphic scene first;
+  - ADMIN only: any other player loses the item, and its deaths are unrated.
+- **DEATH NOTE event** (90 s): one random holder gets a one-use note (7 hearts of damage to another player).
+  - Every death costs 2 Elo, and the holder's kills earn 0.3× Elo.
+  - Normal Elo returns at the end.
+- **Spear kit buff:** Protection IV/IV/III/III, Feather Falling IV, Sharpness IV spear and sword.
+- **Binding Vow step:** picking the Spear lets you read and accept its pact, use the kit without a vow (optionally "don't ask again"), or go back. Nothing is forced or replaced.
+- **Victory Flashes:** a pacing pass on all flashes (TRAIN CHOKE keeps the real train), plus new **JESUS** (LT2, victim-view) and **CAPE AURA**, the **CAPE** cosmetic and the Piccolo spot.
 
 ## Fixed
-- **Water Clutch (root cause):** every pad's centre block is a **sea lantern**, and the bucket code treated it as a waterloggable block. Clicking it (look straight down from the start) made the add-on **refuse the bucket**: dry landing, -20. Full blocks are no longer misread, and one valid cell in your own lane is enough.
-- **Server settings:** a damaged stored value is backed up instead of being overwritten with defaults.
+- **Softlocks (root cause):** respawn only teleported you, so a freeze, flash, camera or HUD state from the previous life could survive. Respawn, the watchdog, `/tpvp:recover` and the admin **FULL RECOVERY** now run one complete recovery. Each death is handled exactly once (no double Elo).
+- **Combo kit:** quietly toned down (mixed Protection IV/III, 4 enchanted apples, absorption can't make you unkillable).
+- **ELO Nuke:** exactly 30 Elo outside the bunker.
+- **Ice Boat:** the problem turns on MEDIUM and HARD are rounded using the real track geometry.
+- **Save data:** export / import now carries capes and the new vow setting.
 
-Simulation tests only (630+ tests, soak runs from 1 to 20 players). **Not tested in Minecraft Education yet.** See the in-game checklist in [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.11.0/docs/CHANGELOG.md).
+Simulation tests only (700+ tests, soak runs from 1 to 20 players). **Not tested in Minecraft Education yet.** See the in-game checklist in [CHANGELOG.md](https://github.com/smadh7/Minecraft-Education-TierPVP-Mod-Beta/blob/v2.12.0/docs/CHANGELOG.md).

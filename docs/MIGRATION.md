@@ -1,3 +1,30 @@
+# Upgrading to V2.12.0
+
+**Short version:** install `TierPVP-v2.12.0.mcaddon` (both packs) over V2.11.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays 28, and no profile is rewritten on load.
+
+## What happens on the first start
+1. **Ice Boat:** `iceboat.trackVersion` 2 → 3. The islands are rebuilt once in the background with rounded MEDIUM and HARD turns. Route, gates and record properties are unchanged, so every time is kept.
+2. **AFK garden:** `afkVersion` 2 adds the Piccolo mountain. Only the AFK garden is rebuilt.
+3. **Staff roles:** the stored `tpvp:roles` record gains a `mod` list the first time a moderator is added. Existing `dev` and `build` entries load unchanged, and unknown fields are written back as they were.
+4. **Kits:** Combo and Spear get their new loadouts the next time anyone receives them. Saved layouts are slot-based and keep working.
+5. **Players who already reached LT2** get JESUS on their next join or kill.
+
+## New data (only written when used)
+- `settings.vowAsk`: `{ "<kitId>": false }` when a player picks "don't ask again" on the vow step. It is carried by `/export` / `/import` and merged on import.
+- `cos.capes` / `cos.cape`: unlocked and equipped capes. Carried by `/export` / `/import`.
+- `tpvp:ck:<id>`: one world property per Custom Kit (proposal, status, creator, history). If one can't be read, it is never written over; a damaged one is copied to a backup.
+- `tpvp:dnlog`: the ADMIN Death Note log (last 60 entries).
+
+## Settings (`config.js`)
+- `deathNote` (ADMIN item: enabled, default damage 20, range 1–40).
+- `events.death_note`: 90 s, holder Elo ×0.3, −2 Elo per death, note damage 14 (`events.weights.death_note` = 1).
+- `events.nuke.eloLossMin` / `eloLossMax` = 30 / 30: ELO NUKE costs exactly 30 (was a 50–100 roll).
+- `roles.mod`: always-MODERATOR names from config (admins add more with `/dev add NAME mod`).
+- `DUP_TICKS` 100 and `RESPAWN_LIMIT_TICKS` 200 are constants in `deathtrack.js`.
+
+## Rolling back
+Install V2.11.0 again. V2.11 ignores `settings.vowAsk`, `cos.capes`, the `mod` role list, `tpvp:ck:*` and `tpvp:dnlog`; the data stays on disk for a later upgrade. Moderators have no role in V2.11. Its Ice Boat `trackVersion` 2 rebuilds the V2.11 turns, and the records stay. Remove any `tierpvp:deathnote` items first, because V2.11 has no definition for them.
+
 # Upgrading to V2.11.0
 
 **Short version:** install `TierPVP-v2.11.0.mcaddon` (both packs) over V2.10.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays 28, and no profile is rewritten on load.

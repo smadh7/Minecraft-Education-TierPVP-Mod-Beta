@@ -427,3 +427,19 @@ test("custom kits (runtime): players can't open the lab; the ADMIN inbox approve
   assert.doesNotMatch(src("modpanel.js"), /adminKitInbox|decide\(/);
   assert.match(src("admin.js"), /adminKitInbox\(player, \(\) => guard\(player\)\)/);
 });
+
+// ---- 17. Balance regression guard ---------------------------------------------------
+// [armour enchant levels, best item enchant levels, golden apples, enchanted
+// golden apples, totems, ender pearls] per kit. V2.12 balance review: only
+// Combo (silent nerf) and Spear (buff) changed. Any other change must be
+// deliberate: update this table AND document it in docs/CHANGELOG.md.
+const BALANCE_V212 = {"sword":[20,5,8,0,0,8],"axe":[20,5,8,0,0,4],"uhc":[23,7,9,0,0,0],"pot":[28,8,0,0,0,16],"nethop":[0,8,12,0,1,8],"smp":[0,8,32,0,4,16],"crystal":[0,8,64,0,11,16],"mace":[28,9,32,0,4,8],"nodebuff":[20,8,0,0,0,16],"debuff":[20,8,0,0,0,16],"builduhc":[12,3,9,0,0,0],"gapple":[28,8,64,0,0,2],"combo":[26,8,16,4,0,2],"sumo":[0,0,0,0,0,0],"boxing":[0,4,0,0,0,0],"archer":[20,8,8,0,0,4],"soup":[16,4,0,0,0,0],"diasmp":[28,8,32,0,3,16],"spear":[30,10,24,0,0,12],"classic":[4,1,4,0,0,0],"assassin":[20,7,10,0,0,12],"paladin":[20,5,10,0,0,2],"berserker":[16,6,12,0,0,8],"tidecaller":[25,8,10,0,0,6],"ranger":[20,9,8,0,0,5],"cart":[23,6,6,0,0,4]};
+test("balance guard: kit power numbers only change on purpose (V2.12: Combo nerf + Spear buff)", () => {
+  const ench = (e) => Object.values(e ?? {}).reduce((s, v) => s + v, 0);
+  const cnt = (k, id) => k.items.filter((i) => i.id === `minecraft:${id}`).reduce((s, i) => s + i.count, 0);
+  const now = {};
+  for (const k of K.KITS) now[k.id] = [Object.values(k.armor ?? {}).reduce((s, a) => s + ench(a.ench), 0), Math.max(0, ...k.items.map((i) => ench(i.ench))), cnt(k, "golden_apple"), cnt(k, "enchanted_golden_apple"), cnt(k, "totem_of_undying"), cnt(k, "ender_pearl")];
+  assert.deepEqual(now, BALANCE_V212);
+  assert.equal(K.KITS.length, 26, "no kit removed");
+  assert.equal(BALANCE_V212.combo[3], 4, "Combo: 4 enchanted golden apples");
+});
