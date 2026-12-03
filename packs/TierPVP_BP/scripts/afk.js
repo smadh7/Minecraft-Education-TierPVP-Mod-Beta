@@ -12,6 +12,8 @@ import { CONFIG } from "./config.js";
 import { session } from "./state.js";
 import { AFK_ARENA, buildAfkArea } from "./arenas.js";
 import { resetPlayer } from "./kitapply.js";
+import { applyCape } from "./cape.js";
+import { profileOf } from "./data.js";
 import { sendToLobby } from "./lobby.js";
 import { leaveQueue } from "./duels.js";
 import { msg, now, teleport, title, sound, isValid, dim } from "./util.js";
@@ -64,6 +66,7 @@ export function toggleAfk(player) {
   s.afkSince = now();
   const sp = AFK_ARENA.ffaSpawns[Math.floor(Math.random() * AFK_ARENA.ffaSpawns.length)] ?? AFK_ARENA.ffaSpawns[0];
   giveAfkItems(player);
+  applyCape(player, profileOf(player)); // V2.12
   try {
     player.setSpawnPoint({ dimension: dim(), x: Math.floor(sp.pos.x), y: Math.floor(sp.pos.y), z: Math.floor(sp.pos.z) });
   } catch {}

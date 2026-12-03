@@ -276,6 +276,42 @@ const SCRIPTS = {
     out.push(p(66, "minecraft:endrod", "a@0,0.8,6", { ring: 1.4, n: 6 }));
     return out;
   },
+  // V2.12 CAPE AURA (quest CAPED AURA): the winner jumps and lands on the
+  // opponent's head, the cape swishes, arms folded - pure aura. The killer
+  // is held up there by one teleport a tick (staged path, put back after).
+  // The 3D killer keeps their fight armour (swapping it mid-fight could lose
+  // items), so the cape itself is drawn in the 2D frames + a white wind line.
+  cape_aura: () => {
+    /** @type {any[]} */
+    const out = [
+      fade(0, BLACK, 0.1, 0.05, 0.3),
+      cam(0, [3.4, -0.6, 1.4], { look: "A" }),
+      sub(2, "§f§lCAPE AURA"),
+      actor(3, "face"),
+      killer(4, "glide", { to: "A@0,-1.2,0", dur: 5 }),
+      s(9, "wind_charge.burst", 1.2),
+      killer(10, "glide", { to: "a@0,0,1.95", dur: 4 }),
+      // The landing on the head.
+      s(14, "mob.irongolem.hit", 0.8),
+      p(14, "minecraft:critical_hit_emitter", "a@0,0,1.9"),
+      actor(14, "shake"),
+      cam(16, [2.6, -1.2, 1.2], { from: "A", look: "a@0,0,2.8", ease: 12, sky: true }),
+      // The cape swish (a soft white wind line behind the winner).
+      s(34, "wind_charge.burst", 0.6),
+      line(34, "minecraft:white_smoke_particle", "a@-0.8,0.4,3.2", "a@0.9,0.6,2.6", 8),
+      line(40, "minecraft:white_smoke_particle", "a@0.9,0.5,3.3", "a@-0.8,0.7,2.7", 8),
+      // Aura.
+      s(48, "beacon.activate", 1.1),
+      s(56, "note.didgeridoo", 0.5),
+      cam(50, [0, -3.6, 1.6], { from: "A", look: "a@0,0,3", ease: 14, sky: true }),
+      actor(60, "stepback"),
+    ];
+    // Hold the winner up there (one short glide after another, same spot).
+    for (let t = 14; t <= 70; t += 8) out.push(killer(t, "glide", { to: "a@0,0,1.95", dur: 8 }));
+    for (let t = 48; t <= 64; t += 8) out.push(p(t, "minecraft:endrod", "a@0,0,2.6", { ring: 0.8, n: 6 }));
+    out.push(killer(72, "pose", { look: "a" }));
+    return out;
+  },
   // Free for everyone: short, but with a real little sequence.
   spark: () => [
     fade(0, BLACK, 0.1, 0.05, 0.3),
@@ -577,6 +613,13 @@ export const LIMBS = {
     [30, "a", "a_whip_l"],
     [36, "a", "a_crumple"],
     [64, "k", "k_send_up"],
+  ],
+  cape_aura: [
+    [4, "k", "k_ready"],
+    [5, "a", "a_surprised"],
+    [14, "a", "a_whip_r"],
+    [22, "a", "a_crumple"],
+    [44, "k", "k_aurafarm"],
   ],
   spark: [
     [3, "k", "k_ready"],

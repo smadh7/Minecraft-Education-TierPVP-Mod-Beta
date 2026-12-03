@@ -24,6 +24,35 @@ import { fmtDuration } from "./format.js";
 import { DIFFICULTIES, DIFFICULTY_IDS } from "./practicedefs.js";
 import { playPendingUnlock, inCutscene } from "./rankfx.js";
 import { fireArenaExit } from "./hooks.js";
+import { nearPiccolo, piccoloAura, applyCape } from "./cape.js";
+import { feedPiccolo } from "./quests.js";
+import { isDone } from "./questlogic.js";
+
+/** V2.12 CAPED AURA: standing next to the Piccolo statue (checked once a second for AFK players). */
+function piccoloCheck(pl, s) {
+  let p;
+  try {
+    p = profileOf(pl);
+    if (isDone(p, "caped_aura")) {
+      s.piccoloDone = true; // never checked again this session
+      return;
+    }
+    if (!nearPiccolo(pl.location)) return;
+  } catch {
+    return;
+  }
+  feedPiccolo(pl); // completes the quest, grants CAPE + CAPE AURA and saves at once
+  if (isDone(p, "caped_aura")) {
+    s.piccoloDone = true;
+    applyCapeSoon(pl);
+  }
+}
+
+function applyCapeSoon(pl) {
+  system.runTimeout(() => {
+    if (isValid(pl)) applyCape(pl, profileOf(pl));
+  }, 2);
+}
 
 const W = CONFIG.world;
 const HOLO_TYPE = "tpvp:hologram";
@@ -637,6 +666,7 @@ system.runInterval(() => {
   const tick = system.currentTick;
   purgeRound++;
   let idx = 0;
+  let afkPlayers = 0;
   for (const pl of world.getAllPlayers()) {
     const s = session(pl);
     if (s.mode === "lobby" || s.mode === "afk") {
@@ -650,6 +680,8 @@ system.runInterval(() => {
       if (tick - (s.purgeSince ?? 0) < PURGE_FAST_TICKS || (purgeRound + idx) % PURGE_EVERY === 0) purgeFightItems(pl);
     } else s.purgeMode = undefined;
     idx++;
+    if (s.mode === "afk") afkPlayers++;
+    if (s.mode === "afk" && !s.piccoloDone) piccoloCheck(pl, s);
     if (s.mode !== "lobby") continue;
     anyone = true;
     const d = hudDecision({ enabled: hudEnabled(pl), mode: s.mode, queued: !!s.queueKit || !!s.wcQueued, cutscene: inCutscene(pl), formsOpen: s.formsOpen, tick, holdUntil: s.hudHoldUntil, slotChanged: false, shownTick: s.hudShownTick });
@@ -662,6 +694,7 @@ system.runInterval(() => {
     }
   }
   if (anyone && lobbyLoaded()) ambient();
+  if (afkPlayers) piccoloAura(tick); // V2.12: 2 particles / s, only while someone is in the garden
   // Admin "glow": a soft sparkle around admins in the lobby while their
   // ADMIN title is equipped (V2.4.1: part of the ADMIN look, not a permission).
   for (const pl of world.getAllPlayers()) {

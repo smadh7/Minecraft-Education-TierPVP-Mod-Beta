@@ -89,6 +89,48 @@
   "lum": 0.5951,
   "red": 0.0
  },
+ "cape_aura_aura": {
+  "bright": 0.0078,
+  "cover": 0.267,
+  "lum": 0.0236,
+  "red": 0.0
+ },
+ "cape_aura_fin": {
+  "bright": 0.0201,
+  "cover": 0.3362,
+  "lum": 0.0396,
+  "red": 0.0
+ },
+ "cape_aura_perch": {
+  "bright": 0.0072,
+  "cover": 1.0,
+  "lum": 0.0605,
+  "red": 0.0
+ },
+ "cape_aura_rise": {
+  "bright": 0.0192,
+  "cover": 1.0,
+  "lum": 0.0509,
+  "red": 0.0
+ },
+ "cape_aura_stomp": {
+  "bright": 0.0055,
+  "cover": 1.0,
+  "lum": 0.0933,
+  "red": 0.0
+ },
+ "cape_aura_swish": {
+  "bright": 0.0,
+  "cover": 0.0258,
+  "lum": 0.0221,
+  "red": 0.0
+ },
+ "cape_aura_wipe": {
+  "bright": 0.0117,
+  "cover": 0.9605,
+  "lum": 0.0958,
+  "red": 0.0
+ },
  "clash_aura": {
   "bright": 0.0001,
   "cover": 1.0,

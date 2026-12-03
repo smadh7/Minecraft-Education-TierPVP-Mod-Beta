@@ -10,6 +10,7 @@ import { CONFIG } from "./config.js";
 import { profileOf } from "./data.js";
 import { variantItems, variantOf, layoutKey, resolveSlots, effectsToKeep, layoutSlotsFor, OFFHAND_SLOT } from "./loadout.js";
 import { eventOwnsEffect } from "./eventhooks.js";
+import { applyCape, isCapeItem } from "./cape.js";
 
 /**
  * V2.6 (bug 10): how many Animal eggs a (re)fill gives. kitrules.js registers
@@ -338,7 +339,8 @@ export function purgeFightItems(player, deep = false) {
     const eq = player.getComponent("minecraft:equippable");
     if (eq) {
       for (const slot of [EquipmentSlot.Head, EquipmentSlot.Chest, EquipmentSlot.Legs, EquipmentSlot.Feet, EquipmentSlot.Offhand]) {
-        if (eq.getEquipment(slot)) {
+        const cur = eq.getEquipment(slot);
+        if (cur && !(slot === EquipmentSlot.Chest && isCapeItem(cur))) {
           eq.setEquipment(slot, undefined);
           removed++;
         }
@@ -370,4 +372,5 @@ export function giveLobbyItems(player) {
   try {
     player.selectedSlotIndex = 0;
   } catch {}
+  applyCape(player, profileOf(player)); // V2.12 cosmetic cape (lobby / AFK only)
 }

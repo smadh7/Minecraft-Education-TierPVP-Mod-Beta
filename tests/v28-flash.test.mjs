@@ -43,7 +43,7 @@ test("TRAIN CHOKE: a real flash (unlockable, inside the cap, killer + victim cho
   const def = FLASHES.train_choke;
   assert.ok(def && !def.free);
   assert.ok(def.ticks <= CONFIG.v24.flash.maxTicks);
-  assert.equal(FLASH_IDS.length, 10); // V2.12: + JESUS
+  assert.equal(FLASH_IDS.length, 11); // V2.12: + JESUS, CAPE AURA
   const q = QUESTS.find((x) => x.id === "express_line");
   assert.deepEqual(q.rewards.flashes, ["train_choke"]);
   const tl = FS.flashTimeline("train_choke");

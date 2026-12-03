@@ -166,9 +166,19 @@ export const FLASHES = {
   // V2.12: an original parody of the "I send you to Jesus" slipper meme (no
   // copyrighted footage, audio or likeness; generic robed figure, 2D art).
   jesus: { id: "jesus", name: "JESUS", desc: "Impact, impact... the SLIPPER. You wake up to a flying robed figure. Fade to black.", ticks: 100, tier: "LT2", how: "Reach tier LT2 (or higher)" },
+  // V2.12 (quest CAPED AURA): the winner lands on their head, cape swishing, pure aura.
+  cape_aura: { id: "cape_aura", name: "CAPE AURA", desc: "You land on their head. The cape swishes. Arms crossed. Pure aura.", ticks: 90, how: "Quest CAPED AURA (Wanderer)" },
   button: { id: "button", name: "OOH A BUTTON", desc: "A red button appears. It must be pressed. Confetti.", ticks: 84, how: "REDACTED" },
 };
 export const FLASH_IDS = Object.keys(FLASHES);
+
+/** V2.12 capes (worn in the lobby / AFK garden only; cape.js). */
+export const CAPES = Object.freeze({ piccolo: { id: "piccolo", name: "CAPE", how: "Quest CAPED AURA (stand next to Piccolo in the AFK garden)" } });
+
+/** Does the profile own a cape? (profile.cos.capes is only created when one is granted.) */
+export function hasCape(p, id = "piccolo") {
+  return Array.isArray(p?.cos?.capes) && p.cos.capes.includes(id);
+}
 
 /**
  * V2.7 trails: one small particle behind a moving player, LOBBY + AFK garden
@@ -353,12 +363,12 @@ export function equipFlash(p, id) {
 /**
  * Add unlocks (idempotent: something already unlocked is never added twice).
  * Live and role titles can never be granted.
- * @param {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[]}} reward
- * @returns {{titles:string[], flashes:string[], companions:string[], trails?:string[], celebrations?:string[]}} what was NEW
+ * @param {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[], capes?:string[]}} reward
+ * @returns {{titles:string[], flashes:string[], companions:string[], trails?:string[], celebrations?:string[], capes?:string[]}} what was NEW
  */
 export function grantUnlocks(p, reward) {
   const c = cosOf(p);
-  /** @type {{titles:string[], flashes:string[], companions:string[], trails?:string[], celebrations?:string[]}} */
+  /** @type {{titles:string[], flashes:string[], companions:string[], trails?:string[], celebrations?:string[], capes?:string[]}} */
   const out = { titles: [], flashes: [], companions: [] };
   // V2.7 trails / celebrations (profile.fx is only created when one is granted;
   // the result only carries these keys when something NEW was unlocked, so
@@ -387,6 +397,13 @@ export function grantUnlocks(p, reward) {
     if (!FLASHES[f] || FLASHES[f].free || c.flashes.includes(f)) continue;
     c.flashes.push(f);
     out.flashes.push(f);
+  }
+  // V2.12 capes (profile.cos.capes only appears once one is granted)
+  for (const id of reward.capes ?? []) {
+    if (!CAPES[id] || hasCape(p, id)) continue;
+    if (!Array.isArray(c.capes)) c.capes = [];
+    c.capes.push(id);
+    (out.capes ??= []).push(id);
   }
   return out;
 }

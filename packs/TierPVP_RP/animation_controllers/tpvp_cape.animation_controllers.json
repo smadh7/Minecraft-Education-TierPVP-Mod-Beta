@@ -1,0 +1,25 @@
+{
+  "format_version": "1.10.0",
+  "animation_controllers": {
+    "controller.animation.tpvp_cape": {
+      "initial_state": "moving",
+      "states": {
+        "moving": {
+          "animations": ["move"],
+          "transitions": [{ "resting": "query.modified_move_speed < 0.02" }],
+          "blend_transition": 0.25
+        },
+        "resting": {
+          "animations": ["rest"],
+          "transitions": [{ "moving": "query.modified_move_speed >= 0.02" }, { "swish": "query.all_animations_finished" }],
+          "blend_transition": 0.25
+        },
+        "swish": {
+          "animations": ["swish"],
+          "transitions": [{ "moving": "query.modified_move_speed >= 0.02" }],
+          "blend_transition": 0.4
+        }
+      }
+    }
+  }
+}

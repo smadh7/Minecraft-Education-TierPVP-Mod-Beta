@@ -242,6 +242,7 @@ POSES = {
     "look_up": {"tilt": -6, "head": -35, "arm_f": 20, "arm_b": -20, "leg_f": 12, "leg_b": -12},
     "press": {"tilt": 22, "head": 10, "arm_f": 60, "arm_b": -20, "leg_f": 10, "leg_b": -10},
     "panic": {"tilt": -8, "head": 14, "arm_f": 170, "arm_b": 165, "leg_f": 22, "leg_b": -22},
+    "aurafarm": {"tilt": -4, "head": -14, "arm_f": 70, "arm_b": 62, "leg_f": 10, "leg_b": -10},
     "spin": {"tilt": -30, "head": 10, "arm_f": 90, "arm_b": 90, "leg_f": 40, "leg_b": -40},
 }
 
@@ -896,6 +897,64 @@ def art_jesus():
     return f
 
 
+def art_cape_aura():
+    """V2.12 CAPE AURA: the winner lands on the opponent's head, cape swishing, aura."""
+    DUSK, VIOLET, MINT, CLOTH, MOSS = (20, 12, 34), (150, 90, 220), (120, 230, 170), (240, 238, 230), (40, 70, 50)
+
+    def cape(img, x, y, u, sway=0.0, face=1, alpha=255):
+        """A long cape from the shoulders (x, y), trailing behind (away from `face`), swaying."""
+        d = ImageDraw.Draw(img)
+        b = -face
+        pts = [(x - 4 * u * face, y - u), (x + 4 * u * face, y - u), (x + b * (2 + 4 * sway) * u, y + 12 * u), (x + b * (15 + 9 * sway) * u, y + 24 * u), (x + b * (6 + 11 * sway) * u, y + 28 * u), (x + b * (-2 + 4 * sway) * u, y + 23 * u)]
+        d.polygon(pts, fill=rgba(CLOTH, alpha))
+        d.line([pts[3], pts[4], pts[5]], fill=rgba(VIOLET, alpha), width=max(2, int(u)))
+        d.ellipse([x - 4.5 * u, y - 2 * u, x - 0.5 * u, y + 2 * u], fill=rgba(CLOTH, alpha))
+        d.ellipse([x + 0.5 * u, y - 2 * u, x + 4.5 * u, y + 2 * u], fill=rgba(CLOTH, alpha))
+
+    def perched(img, cx, ground, u, sway, rim):
+        """Opponent standing (head under the winner's feet) + the winner on top."""
+        figure(img, "stagger", cx, ground - 12 * u, u, rim=(90, 90, 110), face=-1)
+        top = ground - 12 * u - 22 * u  # the opponent's head top = the winner's feet
+        cape(img, cx, top - 23.5 * u, u, sway=sway)
+        figure(img, "aurafarm", cx, top - 12 * u, u, rim=rim)
+
+    f = {"wipe": wipe(DUSK, VIOLET, (40, 110, 80))}
+    ri = vgrad((60, 40, 90), DUSK)
+    speed_lines(ri, (CX + 40, 60), VIOLET, n=40, inner=80, seed=401)
+    cape(ri, CX - 20, 112, 4.2, sway=0.9)
+    figure(ri, "dash", CX - 20, 160, 4.2, rim=MINT)
+    figure(ri, "stand", CX + 120, 250, 4.2, rim=(90, 90, 110), face=-1)
+    f["rise"] = ri
+    st = canvas((18, 10, 26), 255)
+    speed_lines(st, (CX, 150), MINT, n=64, inner=50, seed=402)
+    perched(st, CX, 300, 3.6, 0.2, WHITE)
+    f["stomp"] = st
+    pe = vgrad((110, 70, 150), (30, 20, 40))
+    d = ImageDraw.Draw(pe)
+    d.polygon([(0, H), (W * 0.2, 220), (W * 0.45, 250), (W * 0.7, 200), (W, 236), (W, H)], fill=rgba(MOSS))
+    perched(pe, CX, 300, 3.6, 0.6, MINT)
+    f["perch"] = pe
+    sw = canvas()
+    for j in range(5):  # soft white wind arcs (transparent: the real scene shows)
+        d = ImageDraw.Draw(sw)
+        y0 = 70 + j * 34
+        d.arc([CX - 220, y0 - 30, CX + 220, y0 + 30], 200, 340, fill=rgba(CLOTH, 170), width=3)
+    f["swish"] = sw
+    au = vignette((60, 20, 90), 0.4, 220)
+    r = random.Random(403)
+    d = ImageDraw.Draw(au)
+    for _ in range(26):  # rising aura flames at the edges
+        x = r.choice([r.uniform(0, W * 0.22), r.uniform(W * 0.78, W)])
+        y = r.uniform(120, H)
+        h = r.uniform(18, 46)
+        d.polygon([(x - 7, y), (x + 7, y), (x + r.uniform(-4, 4), y - h)], fill=rgba(r.choice([VIOLET, MINT, CLOTH]), 190))
+    f["aura"] = au
+    fb = vignette(DUSK, 0.45, 230)
+    cape(fb, CX, 150 - 11.5 * 3.3, 3.3, sway=0.5)
+    f["fin"] = finish_frame(fb, VIOLET, MINT, "CAPE AURA", pose="aurafarm")
+    return f
+
+
 def art_shared():
     f = {"solid_black": Image.new("RGBA", (16, 16), (0, 0, 0, 255))}
     # Victim only: a short, stylised dark-crimson vignette at the end (no gore).
@@ -914,6 +973,7 @@ ARTS = {
     "train_choke": art_train,
     "button": art_button,
     "jesus": art_jesus,
+    "cape_aura": art_cape_aura,
 }
 
 

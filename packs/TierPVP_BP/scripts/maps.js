@@ -515,6 +515,10 @@ const afkGarden = {
       if (Math.abs(z - (c.z - 6)) <= 0 && Math.abs(x - c.x) <= 1) continue;
       p.set(x, y + 1, z, flowers[Math.floor(r() * flowers.length)]);
     }
+    // V2.12: a little mountain in the +x/+z corner with the aura-farming
+    // Piccolo statue on top (cape.js PICCOLO = dx 8, dz 8, summit y+3).
+    // Built last, so it covers any flower / the corner lantern under it.
+    piccoloMountain(p, c.x, y, c.z);
   },
 };
 
@@ -1157,6 +1161,35 @@ const thesift = {
  * rows and saved map references ("sift" = the copper map) are unchanged.
  */
 export const MAPS = { colosseum, forest, citadel, sift, ocean, end, thesift };
+/**
+ * V2.12 Piccolo mountain (AFK garden, +x/+z corner, outside the spawn ring):
+ * three grassy terraces of 1 block (walkable in Adventure) and a block
+ * statue - boots, purple gi, blue sash, green arms / head, white turban,
+ * shoulder pads and a long white cape. Blocks only: no entities, no cost.
+ */
+export function piccoloMountain(p, cx, y, cz) {
+  const X = cx + 8;
+  const Z = cz + 8;
+  for (const [lv, from] of [[1, 5], [2, 6], [3, 7]]) {
+    p.box(cx + from, y + 1, cz + from, cx + 10, y + lv, cz + 10, "minecraft:stone");
+    p.box(cx + from, y + lv, cz + from, cx + 10, y + lv, cz + 10, lv === 3 ? "minecraft:moss_block" : "minecraft:grass_block");
+  }
+  p.box(cx + 5, y + 1, cz + 5, cx + 5, y + 1, cz + 5, "minecraft:mossy_cobblestone");
+  const b = y + 4; // statue feet
+  p.set(X, b, Z, "minecraft:brown_concrete");
+  p.set(X, b + 1, Z, "minecraft:purple_concrete");
+  p.set(X, b + 2, Z, "minecraft:light_blue_concrete");
+  p.set(X, b + 3, Z, "minecraft:purple_concrete");
+  p.set(X - 1, b + 3, Z, "minecraft:lime_concrete");
+  p.set(X + 1, b + 3, Z, "minecraft:lime_concrete");
+  p.set(X, b + 4, Z, "minecraft:lime_concrete");
+  p.set(X - 1, b + 4, Z, "minecraft:white_wool");
+  p.set(X + 1, b + 4, Z, "minecraft:white_wool");
+  p.set(X, b + 5, Z, "minecraft:white_concrete");
+  p.set(X, b + 6, Z, "minecraft:purple_carpet");
+  p.box(X - 1, b + 1, Z + 1, X + 1, b + 4, Z + 1, "minecraft:white_wool");
+}
+
 export const AFK_MAP = afkGarden;
 export const SUMO_MAP = sumo;
 export const PRACTICE_MAP = practice;

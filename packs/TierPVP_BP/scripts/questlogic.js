@@ -12,7 +12,7 @@ import { grantUnlocks } from "./cosmetics.js";
 /**
  * @typedef {object} Objective
  * @property {string} key
- * @property {"kill"|"duelWin"|"practiceWin"|"lifeKills"|"chain"|"buttons"|"streak"|"kitVariety"|"flawlessWin"|"clutch"|"parkour"} type
+ * @property {"kill"|"duelWin"|"practiceWin"|"lifeKills"|"chain"|"buttons"|"streak"|"kitVariety"|"flawlessWin"|"clutch"|"parkour"|"piccolo"} type
  * @property {number} n
  * @property {string} desc
  * @property {string} [mode]          kill: only in this mode ("ffa" | "duel")
@@ -31,10 +31,11 @@ import { grantUnlocks } from "./cosmetics.js";
  * @property {string} [line]      questline id
  * @property {string} desc
  * @property {boolean} [secret]   hidden ("REDACTED") until completed; tracks itself
+ * @property {boolean} [auto]     V2.12: visible, but tracks itself (no need to start it)
  * @property {string[]} [requires]
  * @property {"easy"|"medium"|"hard"|"legendary"} [diff] V2.7 difficulty
  * @property {Objective[]} objectives
- * @property {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[]}} rewards
+ * @property {{titles?:string[], flashes?:string[], companions?:string[], trails?:string[], celebrations?:string[], capes?:string[]}} rewards
  */
 
 /** V2.7 difficulty labels (menus / tracker). */
@@ -182,6 +183,8 @@ export const QUESTS = [
     rewards: { titles: ["flawless"], celebrations: ["tidal"] },
   },
   // ---- V2.7: WANDERER (exploration) ----
+  // V2.12: tracks itself - just climb the little mountain in the AFK garden.
+  { id: "caped_aura", name: "CAPED AURA", line: "wanderer", diff: "easy", auto: true, desc: "Go AFK (/afk), climb the little mountain and stand next to the aura-farming Piccolo statue.", objectives: [{ key: "p", type: "piccolo", n: 1, desc: "Stood next to Piccolo" }], rewards: { capes: ["piccolo"], flashes: ["cape_aura"] } },
   { id: "free_runner", name: "Free Runner", line: "wanderer", diff: "easy", desc: "Finish any parkour route in the lobby annex (every jump, no shortcuts).", objectives: [{ key: "p", type: "parkour", n: 1, desc: "Parkour routes finished" }], rewards: { titles: ["free_runner"], trails: ["melody"] } },
   { id: "splashdown", name: "Splashdown", line: "wanderer", diff: "medium", desc: "Land rated Water Clutch drops (training never counts).", objectives: [{ key: "c", type: "clutch", n: 3, desc: "Rated clutch landings" }], rewards: { trails: ["splash"] } },
   {
@@ -301,7 +304,7 @@ export function chainLength(killTicks, window) {
 
 /**
  * @typedef {object} QuestEvent
- * @property {"kill"|"duelWin"|"practiceWin"|"buttons"|"streak"|"clutch"|"parkour"} type
+ * @property {"kill"|"duelWin"|"practiceWin"|"buttons"|"streak"|"clutch"|"parkour"|"piccolo"} type
  * @property {string} [mode]
  * @property {number} [health]      killer health fraction 0..1
  * @property {string} [weapon]      held item type id
@@ -354,6 +357,9 @@ export function objectiveDelta(o, ev) {
       return { add: 1 };
     case "buttons":
       return ev.type === "buttons" ? { max: ev.buttons ?? 0 } : undefined;
+    // V2.12
+    case "piccolo":
+      return ev.type === "piccolo" ? { max: 1 } : undefined;
   }
   return undefined;
 }
@@ -368,7 +374,7 @@ export function objectiveDelta(o, ev) {
 export function applyQuestEvent(p, ev) {
   const q = questsOf(p);
   const res = { changed: false, completed: [], unlocked: { titles: [], flashes: [], companions: [] } };
-  const targets = QUESTS.filter((d) => !q.done.includes(d.id) && (d.secret ? true : q.active === d.id));
+  const targets = QUESTS.filter((d) => !q.done.includes(d.id) && (d.secret || d.auto ? true : q.active === d.id));
   for (const def of targets) {
     const prog = (q.prog[def.id] = isObj(q.prog[def.id]) ? q.prog[def.id] : {});
     for (const o of def.objectives) {
@@ -430,7 +436,7 @@ export function repairRewards(p) {
  * their exact V2.4 shape).
  */
 function addExtras(out, r) {
-  for (const k of ["trails", "celebrations"]) {
+  for (const k of ["trails", "celebrations", "capes"]) {
     if (r?.[k]?.length) (out[k] ??= []).push(...r[k]);
   }
 }

@@ -41,6 +41,7 @@
  * @property {number} [hudHoldUntil] V2.2: stats HUD paused until this tick (a notice / item name is showing)
  * @property {number} [hudSlot]      V2.2: hotbar slot seen by the HUD loop (item-name popup detection)
  * @property {number} [hudShownTick] V2.2: last tick the stats line was sent
+ * @property {boolean} [piccoloDone] V2.12: CAPED AURA done (the AFK proximity check stops)
  * @property {string} [purgeMode]    2.8.1: mode seen by the lobby inventory guard (arrival detection)
  * @property {number} [purgeSince]   2.8.1: tick the player arrived in the lobby / AFK garden
  * @property {number} [formsOpen]    V2.2: server forms currently open for this player

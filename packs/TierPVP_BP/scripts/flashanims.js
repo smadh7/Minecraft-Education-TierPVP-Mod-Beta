@@ -340,6 +340,18 @@ export const FLASH_ANIMS = {
     },
   },
 
+  k_aurafarm: {
+    len: 1.5,
+    who: "k",
+    desc: "Finale (CAPE AURA): arms folded high, chin up, a slow confident sway.",
+    bones: {
+      rightArm: tr(1.5, [0.2, [-80, -40, 0]], [1.3, [-80, -40, 0]]),
+      leftArm: tr(1.5, [0.2, [-75, 40, 0]], [1.3, [-75, 40, 0]]),
+      body: tr(1.5, [0.2, [-4, 0, 2]], [0.7, [-4, 0, -2]], [1.1, [-4, 0, 2]], [1.3, [-4, 0, 0]]),
+      head: tr(1.5, [0.2, [-18, 10, 0]], [0.8, [-18, -6, 0]], [1.3, [-18, 0, 0]]),
+    },
+  },
+
   // ---------------------------------------------------- V2.8 TRAIN CHOKE --
   k_grab: {
     len: 0.5,

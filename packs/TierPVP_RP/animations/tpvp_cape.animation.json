@@ -1,0 +1,19 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.tpvp_cape.move": {
+      "loop": true,
+      "bones": { "tpvp_cape": { "rotation": ["-6 - math.min(query.modified_move_speed * 70, 55)", 0, 0] } }
+    },
+    "animation.tpvp_cape.rest": {
+      "animation_length": 2.0,
+      "loop": "hold_on_last_frame",
+      "bones": { "tpvp_cape": { "rotation": [-5, 0, 0] } }
+    },
+    "animation.tpvp_cape.swish": {
+      "loop": true,
+      "animation_length": 4.0,
+      "bones": { "tpvp_cape": { "rotation": ["-7 - 5 * math.sin(query.anim_time * 90)", "4 * math.sin(query.anim_time * 45)", "2.5 * math.sin(query.anim_time * 90 + 40)"] } }
+    }
+  }
+}

@@ -65,6 +65,7 @@ export const FX_FLASH_CODE = Object.freeze({
   train_choke: "8",
   button: "9",
   jesus: "a", // V2.12
+  cape_aura: "b", // V2.12
 });
 
 /**
@@ -94,6 +95,7 @@ const KINDS = {
   four_black: [["wipe", "wipe", 1], ["hit1", "hit"], ["hit2", "hit"], ["hit3", "hit"], ["hit4", "hit"], ["spark", "over"], ["fin", "fin"]],
   train_choke: [["wipe", "wipe"], ["grab", "hit"], ["lift", "scene"], ["hold", "scene"], ["glare", "scene"], ["slam", "hit"], ["fin", "fin"]],
   jesus: [["wipe", "wipe"], ["smack1", "hit"], ["smack2", "hit"], ["slipper", "scene"], ["slap", "hit"], ["stars", "over"], ["wake", "over"], ["jesus", "scene"], ["fin", "fin"]],
+  cape_aura: [["wipe", "wipe"], ["rise", "scene"], ["stomp", "hit"], ["perch", "scene"], ["swish", "over"], ["aura", "over"], ["fin", "fin"]],
   button: [["wipe", "wipe", 1], ["reveal", "scene", 1], ["press", "hit"], ["panic", "scene"], ["confetti", "scene", 1], ["party", "over"], ["fin", "fin"]],
 };
 
@@ -133,6 +135,7 @@ export const FX_FRAMES = (() => {
  *   button      press 22, confetti 46-53
  *   jesus       (victim POV) impacts 5/12, wind-up 16, SLIPPER 30, stars 33,
  *               wake 46, the flying figure 58, finish 80
+ *   cape_aura   jump 10, lands on the head 14, cape swish 34-44, aura 48+, finish 68
  */
 export const FX_STORY = Object.freeze({
   spark: [[1, "wipe", 2], [4, "charge", 8], [14, "ready", 4], [24, "hit", 2], [26, "lines", 5], [31, "launch", 3], [38, "burst", 2], [40, "fin", 10]],
@@ -144,6 +147,7 @@ export const FX_STORY = Object.freeze({
   four_black: [[1, "wipe", 2], [13, "hit1", 2], [15, "spark", 4], [29, "hit2", 2], [31, "spark", 4], [45, "hit3", 2], [47, "spark", 4], [61, "hit4", 2], [63, "spark", 5], [70, "fin", 14]],
   train_choke: [[1, "wipe", 2], [6, "grab", 3], [10, "lift", 7], [18, "hold", 7], [26, "glare", 8], [88, "slam", 3], [98, "fin", 12]],
   jesus: [[1, "wipe", 2], [5, "smack1", 2], [12, "smack2", 2], [16, "slipper", 12], [30, "slap", 3], [33, "stars", 10], [46, "wake", 10], [58, "jesus", 18], [80, "fin", 14]],
+  cape_aura: [[1, "wipe", 2], [6, "rise", 6], [14, "stomp", 3], [19, "perch", 12], [34, "swish", 10], [48, "aura", 16], [68, "fin", 16]],
   button: [[1, "wipe", 2], [6, "reveal", 4], [22, "press", 4], [30, "panic", 6], [46, "confetti", 4], [50, "party", 8], [62, "fin", 18]],
 });
 
@@ -162,6 +166,7 @@ export const FX_CRIMSON_AT = Object.freeze({
   train_choke: [8, 6],
   button: [58, 6],
   jesus: [31, 6],
+  cape_aura: [15, 6],
 });
 
 /** Last tick with any overlay (the standard end fade is fully black from here on). */

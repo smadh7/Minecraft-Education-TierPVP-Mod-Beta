@@ -1,0 +1,15 @@
+{
+  "format_version": "1.21.40",
+  "minecraft:item": {
+    "description": {
+      "identifier": "tpvp:cape",
+      "menu_category": { "category": "none" }
+    },
+    "components": {
+      "minecraft:icon": { "textures": { "default": "tpvp_cape" } },
+      "minecraft:display_name": { "value": "§fCAPE §7(cosmetic)" },
+      "minecraft:max_stack_size": 1,
+      "minecraft:wearable": { "slot": "slot.armor.chest", "protection": 0 }
+    }
+  }
+}

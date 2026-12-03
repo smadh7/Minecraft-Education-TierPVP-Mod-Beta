@@ -26,6 +26,7 @@ import { MACE_VARIANTS, MACE_VARIANT_IDS, SPEAR_VARIANTS, maceVariantOf, spearVa
 import { editorItems, defaultSlotsOf, offhandSlotsOf, layoutOf, storeLayout, moveItem, slotLabel, startInventoryEdit } from "./layout.js";
 import { resolveSlots, OFFHAND_SLOT } from "./loadout.js";
 import { updateNameTag } from "./lobby.js";
+import { CAPES, hasCape, capeOn, setCapeOn, applyCape } from "./cape.js";
 
 const BACK = "§0« Back";
 const ICON = {
@@ -126,9 +127,22 @@ export async function cosmeticsMenu(player) {
       .button(`§0Victory Flashes\n§8${nFlashes}/${FLASH_IDS.length} unlocked`, ICON.flashes)
       .button(`§0Companions\n§8${nComp}/${COMPANION_IDS.length} unlocked${c.companion ? " - 1 out" : ""}`, ICON.companion)
       .button(`§0Trails & Celebrations\n§8${TRAIL_IDS.filter((id) => hasTrail(p, id)).length + CELEBRATION_IDS.filter((id) => hasCelebration(p, id)).length}/${TRAIL_IDS.length + CELEBRATION_IDS.length} unlocked`, ICON.trail)
+      .button(`§0Cape\n§8${hasCape(p) ? (capeOn(p) ? "ON (lobby + AFK)" : "OFF") : `Locked - ${CAPES.piccolo.how}`.slice(0, 40)}`, ICON.trail)
       .button(BACK);
     const res = await showForm(player, form);
-    if (!res || res.canceled || res.selection === undefined || res.selection > 3) return "";
+    if (!res || res.canceled || res.selection === undefined || res.selection > 4) return "";
+    if (res.selection === 4) {
+      // V2.12 cape toggle (owners only); saved at once, shown / hidden at once.
+      if (!hasCape(p)) {
+        msg(player, `§cLocked. §7${CAPES.piccolo.how}`);
+        continue;
+      }
+      setCapeOn(p, !capeOn(p));
+      save(p);
+      applyCape(player, p);
+      msg(player, capeOn(p) ? "§fCAPE §aON §7(lobby + AFK garden; it swishes when you stand still)" : "§fCAPE §cOFF");
+      continue;
+    }
     if (res.selection === 0) await titlesMenu(player);
     else if (res.selection === 1) {
       if ((await flashesMenu(player)) === "preview") return "preview";

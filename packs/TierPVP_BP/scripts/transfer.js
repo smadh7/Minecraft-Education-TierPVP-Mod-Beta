@@ -23,7 +23,7 @@
 // =============================================================================
 
 import { vowsOf } from "./vowlogic.js";
-import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS, roleTitleHeld } from "./cosmetics.js";
+import { TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS, CAPES, roleTitleHeld } from "./cosmetics.js";
 import { cleanFeats, mergeFeats } from "./streaklogic.js";
 import { getKit } from "./kits.js";
 import { QUESTS } from "./questlogic.js";
@@ -617,6 +617,12 @@ export function cleanV24Fields(raw, name = "?", notes = []) {
       out.cos.companions = companions;
       out.cos.companion = typeof c.companion === "string" && companions.includes(c.companion) ? c.companion : "";
     }
+    // V2.12 capes (only written when the export has one)
+    const capes = uniqStr(c.capes, (x) => !!CAPES[x]);
+    if (capes.length) {
+      out.cos.capes = capes;
+      if (c.cape === "" || (typeof c.cape === "string" && capes.includes(c.cape))) out.cos.cape = c.cape;
+    }
   }
   if (raw.quests && typeof raw.quests === "object" && !Array.isArray(raw.quests)) {
     const q = raw.quests;
@@ -740,7 +746,12 @@ export function mergeV24(incoming, existing, policy = "skip") {
   if (e.cos || p.cos) {
     const ec = e.cos ?? {};
     const ic = p.cos ?? {};
-    p.cos = { title: ec.title || ic.title || "", flash: ec.flash || ic.flash || "", titles: union(ec.titles, ic.titles), flashes: union(ec.flashes, ic.flashes) };
+    // V2.12: start from both objects (existing wins) so no field is ever dropped
+    // (capes / the cape toggle / anything a newer version adds).
+    p.cos = { ...ic, ...ec, title: ec.title || ic.title || "", flash: ec.flash || ic.flash || "", titles: union(ec.titles, ic.titles), flashes: union(ec.flashes, ic.flashes) };
+    const capes = union(ec.capes, ic.capes);
+    if (capes.length) p.cos.capes = capes;
+    if (ec.cape !== undefined || ic.cape !== undefined) p.cos.cape = ec.cape ?? ic.cape;
     // V2.4.1 companions (only written when either side has them, so V2.4.0 data compares unchanged).
     const comps = union(ec.companions, ic.companions);
     if (comps.length || ec.companion !== undefined || ic.companion !== undefined) {
@@ -836,6 +847,7 @@ export function v24Additions(existing, incoming, policy = "skip") {
     merged.cos.title = existing.cos.title ?? "";
     merged.cos.flash = existing.cos.flash ?? "";
     if (merged.cos.companion !== undefined) merged.cos.companion = existing.cos.companion ?? "";
+    if (existing.cos.cape !== undefined) merged.cos.cape = existing.cos.cape; // V2.12
   }
   if (merged.fx && existing.fx) {
     merged.fx.trail = existing.fx.trail ?? "";

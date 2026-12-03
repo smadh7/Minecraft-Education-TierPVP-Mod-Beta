@@ -1,0 +1,19 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:attachable": {
+    "description": {
+      "identifier": "tpvp:cape",
+      "materials": { "default": "armor" },
+      "textures": { "default": "textures/tpvp_items/cape" },
+      "geometry": { "default": "geometry.tpvp_cape" },
+      "animations": {
+        "move": "animation.tpvp_cape.move",
+        "rest": "animation.tpvp_cape.rest",
+        "swish": "animation.tpvp_cape.swish",
+        "ctrl": "controller.animation.tpvp_cape"
+      },
+      "scripts": { "animate": ["ctrl"] },
+      "render_controllers": ["controller.render.armor"]
+    }
+  }
+}

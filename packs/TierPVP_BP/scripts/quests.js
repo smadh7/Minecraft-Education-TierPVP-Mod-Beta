@@ -50,6 +50,7 @@ function announce(player, res) {
   for (const c of res.unlocked.companions ?? []) msg(player, `§7Companion unlocked: §6${COMPANIONS[c].name}§r §8(equip it: book > Cosmetics > Companions)`);
   // V2.7
   for (const t of res.unlocked.trails ?? []) msg(player, `§7Trail unlocked: §b${TRAILS[t].name}§r §8(equip it: book > Cosmetics > Trails & Celebrations)`);
+  for (const _ of res.unlocked.capes ?? []) msg(player, "§7Cosmetic unlocked: §fCAPE§r §8(worn in the lobby + AFK garden; toggle: book > Cosmetics > Cape)");
   for (const c of res.unlocked.celebrations ?? []) msg(player, `§7Celebration unlocked: §e${CELEBRATIONS[c].name}§r §8(equip it: book > Cosmetics > Trails & Celebrations)`);
   if (res.completed.length || res.unlocked.titles.length || res.unlocked.flashes.length) session(player).questHud = undefined; // redraw
 }
@@ -114,6 +115,12 @@ export function feedStreak(player, n) {
 export function feedClutch(player) {
   if (!isValid(player)) return undefined;
   return feed(player, { type: "clutch" });
+}
+
+/** V2.12: standing next to the Piccolo statue (cape.js proximity; only until CAPED AURA is done). */
+export function feedPiccolo(player) {
+  if (!isValid(player)) return undefined;
+  return feed(player, { type: "piccolo" });
 }
 
 /** V2.7: a complete parkour run (annex.js; only real finishes with a time). */

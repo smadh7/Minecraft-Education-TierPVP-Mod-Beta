@@ -231,7 +231,7 @@ export const CONFIG = {
     /** AFK garden: small protected island for /afk. */
     afk: { x: -300, y: 150, z: 0 },
     afkRadius: 9,
-    afkVersion: 1,
+    afkVersion: 2, // V2.12: + the Piccolo mountain (rebuilds only the AFK garden)
     /**
      * V2.5 lobby annex (south of the spawn lobby, through two new gates in
      * its south wall): Water Clutch towers + training tower, spectator
