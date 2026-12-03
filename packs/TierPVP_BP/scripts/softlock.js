@@ -91,7 +91,7 @@ function perm(player, cat) {
 }
 
 /** @returns {import("./softlocklogic.js").LockSnapshot} */
-export function snapshotOf(player, t = now()) {
+export function snapshotOf(player, t = now(), full = true) {
   const s = session(player);
   let arenaOk = false;
   if (s.mode === "ffa") {
@@ -125,7 +125,9 @@ export function snapshotOf(player, t = now()) {
     layoutEdit: !!s.layoutEdit,
     // V2.12
     respawnStuck: respawnIsStuck(player, t),
-    otherInputOff: allInputCategories().filter((c) => c !== InputPermissionCategory.Movement && c !== InputPermissionCategory.Jump && !perm(player, c)).length,
+    // admin-only issue (never auto-repaired): the 1 s watchdog skips these
+    // ~11 permission reads per player (V2.12 perf: 260 -> 40 reads / s at 20 players)
+    otherInputOff: full ? allInputCategories().filter((c) => c !== InputPermissionCategory.Movement && c !== InputPermissionCategory.Jump && !perm(player, c)).length : 0,
     flashStateStuck: flashStateStuck(player.id),
     resistanceAmp: (() => {
       try {
@@ -268,7 +270,7 @@ export function checkPlayer(player, t = now()) {
   if (!isValid(player)) return [];
   let issues;
   try {
-    issues = diagnose(snapshotOf(player, t));
+    issues = diagnose(snapshotOf(player, t, false)); // INPUT_OTHER_OFF is admin-only
   } catch (e) {
     console.warn(`[TierPvP] softlock check failed for ${player.name}: ${e}`);
     return [];

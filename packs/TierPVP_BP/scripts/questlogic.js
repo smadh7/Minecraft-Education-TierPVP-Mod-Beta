@@ -239,11 +239,12 @@ export function isDone(p, id) {
   return questsOf(p).done.includes(id);
 }
 
-/** "done" | "active" | "available" | "locked" | "hidden" */
+/** "done" | "active" | "available" | "locked" | "hidden" | "auto" (V2.12: tracks itself, never started) */
 export function questStatus(p, def) {
   const q = questsOf(p);
   if (q.done.includes(def.id)) return "done";
   if (def.secret) return "hidden";
+  if (def.auto) return "auto";
   if (q.active === def.id) return "active";
   if ((def.requires ?? []).every((r) => q.done.includes(r))) return "available";
   return "locked";
@@ -274,6 +275,7 @@ export function startQuest(p, id, tick = 0) {
   if (!def || def.secret) return { ok: false, error: "Unknown quest." };
   const st = questStatus(p, def);
   if (st === "done") return { ok: false, error: "You already completed that quest." };
+  if (st === "auto") return { ok: false, error: "That quest tracks itself - no need to start it." }; // V2.12: never replaces the active quest
   if (st === "locked") return { ok: false, error: `Locked: finish ${def.requires?.map((r) => questById(r)?.name ?? r).join(", ")} first.` };
   const q = questsOf(p);
   q.active = id;

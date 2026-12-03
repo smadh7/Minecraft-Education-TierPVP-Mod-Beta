@@ -550,3 +550,11 @@ test("wiring: every recovery path goes through recoverPlayer; respawn runs it; h
   assert.match(src("kitapply.js"), /export function heal[\s\S]{0,300}atZeroHealth\(player\)\) return/);
   assert.match(src("combat.js"), /noteDeath\(victim\.id/);
 });
+
+test("perf: the 1 s watchdog skips the admin-only all-category input scan", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../packs/TierPVP_BP/scripts/softlock.js", import.meta.url), "utf8");
+  assert.match(src, /issues = diagnose\(snapshotOf\(player, t, false\)\)/, "checkPlayer (auto) passes full = false");
+  assert.match(src, /otherInputOff: full \?/, "the scan only runs for admin views");
+  assert.match(src, /export function issuesOf\(player\) \{\s*return diagnose\(snapshotOf\(player\)\);/, "admin views keep the full scan");
+});

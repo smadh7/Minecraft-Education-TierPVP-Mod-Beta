@@ -203,3 +203,20 @@ test("save audit: export/import keeps capes + the cape toggle; a merge never dro
   const add = T.v24Additions({ cos: { title: "", flash: "", titles: [], flashes: [], capes: ["piccolo"], cape: "" } }, { cos: { title: "", flash: "", titles: [], flashes: ["jesus"], capes: ["piccolo"], cape: "piccolo" } });
   assert.equal(add.cos.cape, "", "a kept player's own toggle never changes");
 });
+
+test("CAPED AURA reads as AUTO (never started, never replaces the active quest); cape reward listed; cape kept on death", async () => {
+  const QL2 = await import("../packs/TierPVP_BP/scripts/questlogic.js");
+  const def = QL2.questById("caped_aura");
+  const p = { cos: {}, quests: { active: "warm_up", done: [], claimed: [], prog: {}, started: {} } };
+  assert.equal(QL2.questStatus(p, def), "auto");
+  const r = QL2.startQuest(p, "caped_aura");
+  assert.equal(r.ok, false);
+  assert.equal(QL2.questsOf(p).active, "warm_up", "active quest untouched");
+  const { readFileSync: rf } = await import("node:fs");
+  const ui = rf(new URL("../packs/TierPVP_BP/scripts/v24ui.js", import.meta.url), "utf8");
+  assert.match(ui, /def\.rewards\.capes \?\? \[\]/, "quest detail lists the cape reward");
+  assert.match(ui, /auto: "§3AUTO"/);
+  assert.match(ui, /auto: "textures\/items\/compass_item"/);
+  const cape = rf(new URL("../packs/TierPVP_BP/scripts/cape.js", import.meta.url), "utf8");
+  assert.match(cape, /st\.keepOnDeath = true;/, "a lobby death never drops the cape for someone else");
+});

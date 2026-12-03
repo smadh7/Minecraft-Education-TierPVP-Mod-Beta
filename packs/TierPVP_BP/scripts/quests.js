@@ -235,7 +235,7 @@ export function progressText(p) {
 
 /** Short list for /quest. */
 export function questListText(p) {
-  const icon = { done: "§a✔", active: "§e►", available: "§f○", locked: "§8✖", hidden: "§8?" };
+  const icon = { done: "§a✔", active: "§e►", available: "§f○", locked: "§8✖", hidden: "§8?", auto: "§b◎" };
   return QUESTS.map((d) => {
     const st = questStatus(p, d);
     return `${icon[st]} §7${d.secret && st !== "done" ? "§8REDACTED" : `§f${d.name} §8(${d.id})`}`;

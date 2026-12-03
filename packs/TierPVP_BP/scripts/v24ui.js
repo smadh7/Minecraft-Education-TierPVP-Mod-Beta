@@ -47,6 +47,7 @@ const ICON = {
   available: "textures/items/paper",
   locked: "textures/blocks/barrier",
   hidden: "textures/blocks/barrier",
+  auto: "textures/items/compass_item",
 };
 
 const bar = (f, n = 10) => {
@@ -154,7 +155,7 @@ export async function cosmeticsMenu(player) {
 // -----------------------------------------------------------------------------
 //  Quests
 // -----------------------------------------------------------------------------
-const STATUS_TXT = { done: "§2DONE", active: "§6ACTIVE", available: "§1AVAILABLE", locked: "§8LOCKED", hidden: "§8???" };
+const STATUS_TXT = { done: "§2DONE", active: "§6ACTIVE", available: "§1AVAILABLE", locked: "§8LOCKED", hidden: "§8???", auto: "§3AUTO" };
 
 export async function questMenu(player) {
   for (;;) {
@@ -185,6 +186,7 @@ async function questDetail(player, def) {
     ...(def.rewards.companions ?? []).map((c) => `§7Companion: §6${COMPANIONS[c].name}`),
     ...(def.rewards.trails ?? []).map((t) => `§7Trail: §b${TRAILS[t].name}`),
     ...(def.rewards.celebrations ?? []).map((c) => `§7Celebration: §e${CELEBRATIONS[c].name}`),
+    ...(def.rewards.capes ?? []).map((c) => `§7Cosmetic: §a${CAPES[c]?.name ?? c}`),
   ];
   const diff = def.diff && DIFFICULTY[def.diff] ? `${DIFFICULTY[def.diff].color}${DIFFICULTY[def.diff].name}§r` : "";
   const body = [
@@ -199,6 +201,7 @@ async function questDetail(player, def) {
     "",
     "§6Rewards",
     ...(secret ? ["§8REDACTED"] : rewards),
+    st === "auto" ? "\n§3Tracks itself: no need to start it (your active quest stays)." : "",
     def.requires?.length && st === "locked" ? `\n§cRequires: ${def.requires.map((r) => questById(r)?.name ?? r).join(", ")}` : "",
     "",
     "§8Only legit kills count: rated, not farmed, and the same victim at most once every 2 minutes.",

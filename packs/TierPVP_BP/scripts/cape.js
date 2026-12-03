@@ -60,7 +60,7 @@ export function applyCape(player, profile) {
     if (want && !cur) {
       const st = new ItemStack(CAPE_ITEM, 1);
       st.lockMode = ItemLockMode.slot;
-      st.keepOnDeath = false;
+      st.keepOnDeath = true; // V2.12: a lobby / AFK death (void, /kill) never drops it for someone else to pick up; fights clear the chest slot anyway
       eq.setEquipment(EquipmentSlot.Chest, st);
     } else if (!want && isCapeItem(cur)) eq.setEquipment(EquipmentSlot.Chest, undefined);
   } catch {}
