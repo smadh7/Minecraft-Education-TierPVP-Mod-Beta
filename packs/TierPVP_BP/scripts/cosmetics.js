@@ -7,6 +7,7 @@
 //  or likenesses.
 // =============================================================================
 import { CONFIG } from "./config.js";
+import { TIERS, tierForElo, isPlaced } from "./tiers.js";
 import { isAdminName } from "./titles.js";
 import { holdsRole, liveRoles } from "./roleslogic.js";
 
@@ -149,6 +150,7 @@ export const COMPANION_IDS = Object.keys(COMPANIONS);
  * @property {string} desc
  * @property {number} ticks   cinematic length (the killer is protected this long)
  * @property {boolean} [free] unlocked for everybody
+ * @property {string} [tier]  V2.12: unlocked by reaching this tier (grantTierFlashes)
  * @property {string} how
  */
 /** @type {Record<string, FlashDef>} */
@@ -161,6 +163,9 @@ export const FLASHES = {
   collapse: { id: "collapse", name: "COLLAPSE", desc: "One heavy blow and the ground itself gives way.", ticks: 68, how: "CLOCKED OUT - quest 2" },
   four_black: { id: "four_black", name: "FOUR BLACK FLASHES", desc: "Four perfectly timed impacts, each one darker.", ticks: 88, how: "CLOCKED OUT - quest 3 (hardest)" },
   train_choke: { id: "train_choke", name: "TRAIN CHOKE", desc: "Grabbed by the throat, held against a passing express - then thrown.", ticks: 112, how: "Quest EXPRESS LINE (Warpath, hard)" },
+  // V2.12: an original parody of the "I send you to Jesus" slipper meme (no
+  // copyrighted footage, audio or likeness; generic robed figure, 2D art).
+  jesus: { id: "jesus", name: "JESUS", desc: "Impact, impact... the SLIPPER. You wake up to a flying robed figure. Fade to black.", ticks: 100, tier: "LT2", how: "Reach tier LT2 (or higher)" },
   button: { id: "button", name: "OOH A BUTTON", desc: "A red button appears. It must be pressed. Confetti.", ticks: 84, how: "REDACTED" },
 };
 export const FLASH_IDS = Object.keys(FLASHES);
@@ -384,6 +389,21 @@ export function grantUnlocks(p, reward) {
     out.flashes.push(f);
   }
   return out;
+}
+
+/**
+ * V2.12 tier flashes (FLASHES[id].tier): unlocked once the player is placed
+ * and their best rating (current Elo or peak) reaches that tier - so players
+ * already at LT2+ get JESUS retroactively on their next join / kill / the
+ * minute check. Never removed again (a later Elo drop keeps it).
+ * @returns {string[]} newly unlocked flash ids
+ */
+export function grantTierFlashes(p) {
+  if (!p || !isPlaced(p)) return [];
+  const best = Math.max(Number(p.elo) || 0, Number(p.peak) || 0);
+  const rank = tierForElo(best).rank ?? 0;
+  const want = Object.values(FLASHES).filter((f) => f.tier && rank >= (TIERS.find((t) => t.id === f.tier)?.rank ?? Infinity) && !cosOf(p).flashes.includes(f.id)).map((f) => f.id);
+  return want.length ? grantUnlocks(p, { flashes: want }).flashes : [];
 }
 
 /** Achievement titles the player qualifies for and doesn't have yet (granted). */

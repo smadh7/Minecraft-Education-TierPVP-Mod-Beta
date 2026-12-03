@@ -218,7 +218,7 @@ test("titles: frame tokens are unique, SKIP only after the grace, the last updat
     assert.equal(FX.fxTitle(ups.at(-1), "full", "x"), FX.FX_CLEAR);
     for (const u of ups) {
       assert.equal(u.skip, u.t >= FX.SKIP_GRACE && !u.end, `${id}@${u.t}`);
-      const full = FX.fxTitle(u, "full", "SKIPTXT");
+      const full = FX.fxTitle(u, "full", "SKIPTXT", FX.FX_VICTIM_POV.includes(id)); // V2.12 POV flashes: the victim's screen
       const fr = FX.frameFor(u.frame, "full");
       for (const [name, f] of Object.entries(FX.FX_FRAMES)) assert.equal(full.includes(`${FX.FX_MARK}§${f.code}`), name === fr, `${id}@${u.t} ${name}`);
       const off = FX.fxTitle(u, "off", "SKIPTXT");

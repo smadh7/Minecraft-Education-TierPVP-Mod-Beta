@@ -25,6 +25,7 @@ export const FLASH_SKY = {
   four_black: "night",
   button: "gold",
   train_choke: "dusk",
+  jesus: "gold", // V2.12
 };
 
 /** Push the cutscene backdrop for one player (never throws). */

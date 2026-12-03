@@ -500,6 +500,8 @@ function play(run, st) {
         // V2.8: framed - never under the floor, never behind a wall; sky shots look up.
         const shot = frameShot(cameraShot(fr, st), fr.a ?? fr.A, solidAt, !!st.sky);
         for (const p of viewers(run)) {
+          // V2.12: a shot meant for one side only (victim POV / killer view).
+          if ((st.who === "v" && p.id !== run.victimId) || (st.who === "k" && p.id === run.victimId)) continue;
           try {
             p.camera.setCamera("minecraft:free", st.ease > 0 ? { ...shot, easeOptions: { easeTime: st.ease / 20, easeType: EasingType.InOutSine } } : shot);
           } catch {}

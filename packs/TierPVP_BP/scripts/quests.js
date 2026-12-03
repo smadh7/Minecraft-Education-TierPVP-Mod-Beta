@@ -15,7 +15,7 @@ import { onV24, flashBusy } from "./v24hooks.js";
 import { onArenaExit } from "./hooks.js";
 import { msg, title, sound, now, trackerTitle, isValid } from "./util.js";
 import { applyQuestEvent, questsOf, questById, startQuest, cancelQuest, objectiveLine, questName, QUESTS, questStatus, repairRewards } from "./questlogic.js";
-import { grantAchievements, TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS } from "./cosmetics.js";
+import { grantAchievements, grantTierFlashes, TITLES, FLASHES, COMPANIONS, TRAILS, CELEBRATIONS } from "./cosmetics.js";
 import { featsOf, noteKitKill } from "./streaklogic.js";
 import { playtimeSeconds } from "./playtime.js";
 
@@ -65,7 +65,9 @@ export function feed(player, ev) {
   const res = applyQuestEvent(p, ev);
   const ach = grantAchievements(p, achCtx(p.id));
   if (ach.length) res.unlocked.titles.push(...ach);
-  if (res.changed || ach.length) save(p);
+  const tf = grantTierFlashes(p); // V2.12 JESUS at LT2
+  if (tf.length) res.unlocked.flashes.push(...tf);
+  if (res.changed || ach.length || tf.length) save(p);
   announce(player, res);
   return res;
 }
@@ -143,9 +145,10 @@ export function checkAchievements(player) {
   if (!isValid(player)) return [];
   const p = profileOf(player);
   const ach = grantAchievements(p, achCtx(p.id));
-  if (ach.length) {
+  const tf = grantTierFlashes(p);
+  if (ach.length || tf.length) {
     save(p);
-    announce(player, { completed: [], unlocked: { titles: ach, flashes: [], companions: [] } });
+    announce(player, { completed: [], unlocked: { titles: ach, flashes: tf, companions: [] } });
   }
   return ach;
 }
@@ -155,9 +158,10 @@ export function questJoinCheck(player) {
   const p = profileOf(player);
   const r = repairRewards(p);
   const ach = grantAchievements(p, achCtx(p.id));
-  if (r.titles.length || r.flashes.length || (r.companions ?? []).length || ach.length || r.trails?.length || r.celebrations?.length) {
+  const tf = grantTierFlashes(p); // V2.12: retroactive JESUS for players already at LT2+
+  if (r.titles.length || r.flashes.length || (r.companions ?? []).length || ach.length || tf.length || r.trails?.length || r.celebrations?.length) {
     save(p);
-    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: r.flashes, companions: r.companions ?? [], trails: r.trails ?? [], celebrations: r.celebrations ?? [] } });
+    announce(player, { completed: [], unlocked: { titles: [...r.titles, ...ach], flashes: [...r.flashes, ...tf], companions: r.companions ?? [], trails: r.trails ?? [], celebrations: r.celebrations ?? [] } });
   }
   session(player).questHud = undefined;
 }
@@ -168,9 +172,10 @@ system.runInterval(() => {
     try {
       const p = profileOf(pl);
       const ach = grantAchievements(p, achCtx(p.id));
-      if (ach.length) {
+      const tf = grantTierFlashes(p);
+      if (ach.length || tf.length) {
         save(p);
-        announce(pl, { completed: [], unlocked: { titles: ach, flashes: [], companions: [] } });
+        announce(pl, { completed: [], unlocked: { titles: ach, flashes: tf, companions: [] } });
       }
     } catch {}
   }

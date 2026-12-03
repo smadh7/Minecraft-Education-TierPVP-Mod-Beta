@@ -107,7 +107,7 @@ test("crimson vignette: victim only, FULL only, after the grace-free start, shor
 test("tokens: unique two-char codes, nested per flash, never mistaken for the bars / skip / crimson tokens", () => {
   const codes = Object.values(FX.FX_FRAMES).map((f) => f.code);
   assert.equal(new Set(codes).size, codes.length);
-  for (const c of codes) assert.match(c, /^[1-9]§[0-9a-v]$/);
+  for (const c of codes) assert.match(c, /^[1-9a]§[0-9a-v]$/); // V2.12: JESUS = "a"
   for (const c of codes) assert.ok(!/[jukl or]/.test(c.replace("§", "")), c);
   // a frame token never contains another flash's prefix
   for (const [n, f] of Object.entries(FX.FX_FRAMES)) assert.equal(f.code[0], FX.FX_FLASH_CODE[f.flashId], n);

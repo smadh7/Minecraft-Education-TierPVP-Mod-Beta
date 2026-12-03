@@ -320,6 +320,7 @@ FONT = {
     ":": "00000 00100 00100 00000 00100 00100 00000", "!": "00100 00100 00100 00100 00100 00000 00100",
     "?": "01110 10001 00001 00110 00100 00000 00100", " ": "00000 00000 00000 00000 00000 00000 00000",
     "x": "00000 10001 01010 00100 01010 10001 00000",
+    "J": "00111 00010 00010 00010 00010 10010 01100",
 }
 
 
@@ -789,6 +790,112 @@ def art_button():
     return f
 
 
+def art_jesus():
+    """V2.12 JESUS: the victim's own eyes (first person). Original parody art:
+    a generic slipper, a generic robed figure with a halo - no likeness."""
+    DUSK, GOLD, SKY, CREAM, ROSE, SOLE = (24, 14, 30), (255, 200, 80), (130, 190, 250), (255, 246, 220), (230, 110, 90), (60, 120, 220)
+
+    def slipper(img, cx, cy, s, ang=0.0, sole=SOLE, strap=(240, 240, 250)):
+        """A flip-flop seen sole-first: rounded sole + a Y strap."""
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        d.ellipse([cx - s * 0.55, cy - s * 1.15, cx + s * 0.55, cy + s * 0.15], fill=rgba(sole))  # toe end
+        d.ellipse([cx - s * 0.45, cy - s * 0.1, cx + s * 0.45, cy + s * 1.05], fill=rgba(sole))  # heel end
+        d.rectangle([cx - s * 0.47, cy - s * 0.45, cx + s * 0.47, cy + s * 0.5], fill=rgba(sole))
+        d.ellipse([cx - s * 0.42, cy - s * 1.02, cx + s * 0.42, cy + s * 0.05], fill=rgba(mix(sole, WHITE, 0.18)))
+        w = max(3, int(s * 0.1))
+        d.line([(cx, cy - s * 0.75), (cx - s * 0.4, cy + s * 0.15)], fill=rgba(strap), width=w)
+        d.line([(cx, cy - s * 0.75), (cx + s * 0.4, cy + s * 0.15)], fill=rgba(strap), width=w)
+        d.ellipse([cx - w, cy - s * 0.75 - w, cx + w, cy - s * 0.75 + w], fill=rgba(strap))
+        if ang:
+            layer = layer.rotate(ang, center=(cx, cy), resample=Image.BICUBIC)
+        img.alpha_composite(layer)
+
+    def robed(img, cx, cy, u, glow_c=GOLD):
+        """Generic robed figure flying sideways, arms spread, halo."""
+        glow(img, (cx, cy), int(u * 26), glow_c, 120, blur=u * 8)
+        d = ImageDraw.Draw(img)
+        robe = (250, 248, 240)
+        sash = (200, 60, 60)
+        # robe body (horizontal: flying to the right), trailing hem on the left
+        d.polygon([(cx + u * 6, cy - u * 4), (cx + u * 6, cy + u * 4), (cx - u * 14, cy + u * 7), (cx - u * 20, cy + u * 2), (cx - u * 16, cy - u * 3)], fill=rgba(robe))
+        d.polygon([(cx + u * 2, cy - u * 4), (cx + u * 5, cy - u * 4), (cx - u * 8, cy + u * 6), (cx - u * 11, cy + u * 6)], fill=rgba(sash))
+        # arms spread (one up, one forward)
+        d.polygon([(cx + u * 3, cy - u * 3), (cx + u * 6, cy - u * 3), (cx + u * 2, cy - u * 15), (cx - u * 1, cy - u * 14)], fill=rgba(robe))
+        d.polygon([(cx + u * 4, cy + u * 1), (cx + u * 4, cy + u * 4), (cx + u * 17, cy + u * 1), (cx + u * 16, cy - u * 2)], fill=rgba(robe))
+        # head + hair + beard (simple shapes), halo ring
+        hx, hy = cx + u * 10, cy - u * 2
+        d.ellipse([hx - u * 3.4, hy - u * 3.6, hx + u * 3.4, hy + u * 3.2], fill=rgba((240, 200, 160)))
+        d.pieslice([hx - u * 3.8, hy - u * 4.2, hx + u * 3.8, hy + u * 3.6], 150, 330, fill=rgba((110, 70, 40)))
+        d.chord([hx - u * 2.6, hy + u * 0.4, hx + u * 2.6, hy + u * 4.2], 0, 180, fill=rgba((110, 70, 40)))
+        d.ellipse([hx - u * 5.2, hy - u * 7.4, hx + u * 3.2, hy - u * 4.8], outline=rgba(GOLD), width=max(2, int(u * 0.9)))
+
+    def clouds(img, seed, n=9, color=(255, 255, 255), alpha=220, y=(160, 250)):
+        r = random.Random(seed)
+        d = ImageDraw.Draw(img)
+        for _ in range(n):
+            x, yy, w = r.uniform(-20, W), r.uniform(*y), r.uniform(60, 130)
+            for k in range(4):
+                d.ellipse([x + k * w * 0.22, yy - w * 0.18 - (k % 2) * 10, x + k * w * 0.22 + w * 0.5, yy + w * 0.12], fill=rgba(color, alpha))
+
+    f = {"wipe": wipe(DUSK, GOLD, SKY)}
+    # Two impacts in first person: the killer's fist fills the view (dark frames, not bright).
+    for k, (seed, cx) in (("smack1", (301, CX - 60)), ("smack2", (302, CX + 70))):
+        img = canvas((26, 18, 34), 255)
+        speed_lines(img, (cx, CY), (255, 190, 90), n=60, inner=50, seed=seed)
+        d = ImageDraw.Draw(img)
+        d.rectangle([cx - 46, CY - 40, cx + 46, CY + 48], fill=rgba((12, 10, 16)))  # the fist, front on
+        d.rectangle([cx - 46, CY - 40, cx + 46, CY + 48], outline=rgba(GOLD), width=4)
+        for j in range(3):
+            d.line([(cx - 46 + 23 * (j + 1), CY - 40), (cx - 46 + 23 * (j + 1), CY - 10)], fill=rgba(GOLD), width=3)
+        f[k] = img
+    # The wind-up: the killer raises the slipper (third of the screen) - calm, readable.
+    sl = vgrad((70, 50, 80), (24, 14, 30))
+    halftone(sl, ROSE, step=14, rmax=3, origin=(CX, 40), fade=420, alpha=90)
+    figure(sl, "slash", CX - 10, 250, 6.2, rim=GOLD, face=-1)
+    slipper(sl, CX - 92, 70, 44, ang=30)
+    text(sl, "!", CX + 150, 60, 8, GOLD, shadow=BLACK)
+    f["slipper"] = sl
+    # THE SLAP: the sole fills the view, a wide warm (not white) burst.
+    sp = canvas((40, 16, 24), 255)
+    speed_lines(sp, (CX, CY), ROSE, n=72, inner=40, seed=303, w=(4, 12))
+    slipper(sp, CX, CY + 10, 120, ang=-12)
+    text(sp, "SLAP!", CX, 30, 7, GOLD, shadow=BLACK)
+    f["slap"] = sp
+    # Dizzy: dark edges + orbiting stars (transparent middle: the real sky shows).
+    st = vignette((10, 6, 16), 0.3, 240)
+    d = ImageDraw.Draw(st)
+    for j in range(6):
+        a = j / 6 * math.tau
+        x, y = CX + math.cos(a) * 120, 96 + math.sin(a) * 34
+        pts = [(x + math.cos(a + k * math.pi / 5) * (14 if k % 2 == 0 else 6), y + math.sin(a + k * math.pi / 5) * (14 if k % 2 == 0 else 6)) for k in range(10)]
+        d.polygon(pts, fill=rgba(GOLD))
+    f["stars"] = st
+    # Waking up: heavy eyelids, a soft gap where the real sky shows.
+    wk = canvas()
+    px = wk.load()
+    for y in range(H):
+        t = abs(y - CY) / (H / 2)
+        a = 0 if t < 0.35 else min(1.0, (t - 0.35) / 0.4)
+        for x in range(W):
+            px[x, y] = (8, 4, 10, int(250 * a))
+    f["wake"] = wk
+    # The flying robed figure over warm clouds.
+    jz = vgrad(SKY, (255, 214, 150))
+    for j in range(14):  # soft light rays
+        d = ImageDraw.Draw(jz)
+        a = math.radians(-160 + j * 10)
+        d.polygon([(CX + 40, 70), (CX + 40 + math.cos(a) * 600, 70 + math.sin(a) * 600 + 400), (CX + 40 + math.cos(a + 0.06) * 600, 70 + math.sin(a + 0.06) * 600 + 400)], fill=rgba(CREAM, 60))
+    clouds(jz, 304)
+    par_lines(jz, 0, (255, 255, 255), n=18, w=(1, 3), alpha=120, seed=305)
+    robed(jz, CX + 10, 112, 5.2)
+    f["jesus"] = jz
+    fb = vignette((40, 24, 10), 0.45, 230)
+    clouds(fb, 306, n=6, alpha=140, y=(220, 270))
+    f["fin"] = finish_frame(fb, GOLD, SKY, "SENT TO JESUS", pose="win")
+    return f
+
+
 def art_shared():
     f = {"solid_black": Image.new("RGBA", (16, 16), (0, 0, 0, 255))}
     # Victim only: a short, stylised dark-crimson vignette at the end (no gore).
@@ -806,6 +913,7 @@ ARTS = {
     "four_black": art_four_black,
     "train_choke": art_train,
     "button": art_button,
+    "jesus": art_jesus,
 }
 
 

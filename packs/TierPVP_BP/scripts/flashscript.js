@@ -79,6 +79,11 @@ export const COLOR_PARTICLES = new Set([
 
 /** Sound ids used (vanilla Bedrock; checked by tools/validate.mjs against tools/vanilla-sounds.txt). */
 export const FLASH_SOUNDS = new Set([
+  // V2.12 JESUS
+  "game.player.hurt",
+  "mob.slime.big",
+  "random.hurt",
+  "note.chime",
   "note.pling",
   "note.bass",
   "firework.launch",
@@ -144,7 +149,7 @@ export const RAINBOW = [
 ];
 
 /** @param {number} t @param {[number,number,number]} pos @param {object} [o] */
-const cam = (t, pos, o = {}) => ({ t, k: "cam", pos, from: o.from ?? "M", look: o.look ?? "A", ease: o.ease ?? 0, ...(o.sky ? { sky: true } : {}) });
+const cam = (t, pos, o = {}) => ({ t, k: "cam", pos, from: o.from ?? "M", look: o.look ?? "A", ease: o.ease ?? 0, ...(o.sky ? { sky: true } : {}), ...(o.who ? { who: o.who } : {}) });
 const p = (t, id, at = "A", o = {}) => ({ t, k: "p", id, at, off: o.off ?? [0, 0, 1], ring: o.ring ?? 0, n: o.n ?? 1, dome: !!o.dome, ...(o.rgb ? { rgb: o.rgb } : {}), ...(o.rainbow ? { rainbow: true } : {}) });
 const line = (t, id, from, to, n = 12) => ({ t, k: "line", id, from, to, n });
 const s = (t, id, pitch = 1) => ({ t, k: "s", id, pitch });
@@ -219,6 +224,56 @@ const SCRIPTS = {
       killer(96, "pose", { look: "a" }),
       cam(98, [2.2, -0.8, 1.4], { from: "K", look: "K@0,0,1.4", ease: 12 }),
     );
+    return out;
+  },
+  // V2.12 JESUS (LT2): an original parody of the "I send you to Jesus"
+  // slipper meme, told from the VICTIM's eyes. Shots with who:"v" go to the
+  // victim only (a first-person-style camera at their face), who:"k" to the
+  // killer only (a normal third-person view) - the killer never gets the
+  // victim's view. The flying figure is layered 2D art (flashfx.js), lit by
+  // a few real particles high above the victim.
+  jesus: () => {
+    /** @type {any[]} */
+    const out = [
+      fade(0, BLACK, 0.1, 0.05, 0.3),
+      cam(0, [0, -0.35, 1.58], { from: "A", look: "K@0,0,1.5", who: "v" }),
+      cam(0, [3.0, 0, 1.5], { look: "A", who: "k" }),
+      sub(2, "§6§lI SEND YOU TO JESUS"),
+      actor(3, "face"),
+      killer(3, "glide", { to: "A@0,-1.3,0", dur: 6 }),
+      // Two quick impacts...
+      s(5, "mob.irongolem.hit", 1.3),
+      p(5, "minecraft:critical_hit_emitter", "a@0,0,1.5"),
+      s(12, "game.player.hurt", 0.9),
+      p(12, "minecraft:critical_hit_emitter", "a@0,0,1.6"),
+      actor(12, "shake"),
+      // ...the wind-up (slow, readable)...
+      cam(16, [0, -0.6, 1.5], { from: "A", look: "K@0,0,1.7", ease: 12, who: "v" }),
+      cam(16, [2.2, -0.4, 1.3], { look: "A@0,0,1.5", ease: 12, who: "k" }),
+      s(18, "item.trident.throw", 0.6),
+      s(24, "item.trident.throw", 0.8),
+      // ...THE SLIPPER.
+      s(30, "mob.slime.big", 0.6),
+      s(30, "random.hurt", 0.7),
+      p(30, "minecraft:critical_hit_emitter", "a@0,0,1.6"),
+      p(30, "minecraft:knockback_roar_particle", "a"),
+      actor(30, "stepback"),
+      // Knocked flat: the victim's camera tips back to the sky.
+      cam(34, [0, 0.4, 0.4], { from: "A", look: "A@0,0.8,6", ease: 14, sky: true, who: "v" }),
+      s(36, "note.bell", 1.8),
+      s(40, "note.bell", 1.6),
+      // Wake up...
+      s(48, "note.chime", 1.0),
+      // ...and a robed figure flies over (2D frame + a few real lights above).
+      s(58, "beacon.activate", 1.4),
+      cam(58, [0, 0.4, 0.4], { from: "A", look: "A@1.5,1.2,7", ease: 18, sky: true, who: "v" }),
+      cam(60, [2.6, -1, 1.4], { from: "K", look: "K@0,0,1.4", ease: 12, who: "k" }),
+      killer(40, "hop", { h: 0.4, dur: 5 }),
+      killer(62, "pose", { look: "a+up3" }),
+      s(70, "note.chime", 1.4),
+    ];
+    for (let t = 58; t <= 74; t += 8) out.push(p(t, "minecraft:totem_particle", "a@0,0.8,6", { ring: 1, n: 5 }));
+    out.push(p(66, "minecraft:endrod", "a@0,0.8,6", { ring: 1.4, n: 6 }));
     return out;
   },
   // Free for everyone: short, but with a real little sequence.
@@ -514,6 +569,14 @@ export const LIMBS = {
     [84, "a", "a_hurled"],
     [98, "k", "k_dust_hands"],
     [98, "a", "a_crumple"],
+  ],
+  jesus: [
+    [3, "k", "k_ready"],
+    [4, "a", "a_surprised"],
+    [26, "k", "k_slash_r"], // contact 26 + 0.18 s = the slap at 30
+    [30, "a", "a_whip_l"],
+    [36, "a", "a_crumple"],
+    [64, "k", "k_send_up"],
   ],
   spark: [
     [3, "k", "k_ready"],

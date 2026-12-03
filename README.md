@@ -329,7 +329,7 @@ Every **5–10 minutes** (random) one event starts in the **busiest FFA arena**,
 | Event | What happens | Elo |
 |---|---|---|
 | **NUKE** | A bunker appears (door facing the centre, short corridor, always reachable). 10 s to get inside; guarding the door or knocking people away is allowed. Everyone outside is eliminated | Last damager gets **0.3×** a normal kill |
-| **ELO NUKE** | Same, bigger bunker | Everyone caught outside loses **50–100 Elo** (never below 0); no kill Elo |
+| **ELO NUKE** | Same, bigger bunker | Everyone caught outside loses **30 Elo** (V2.12; once per event, never below 0); no kill Elo |
 | **MURDERER** | One player gets Strength V for 20 s | Their kills give **0.4×** |
 | **SNIPER** | One player gets a one-shot bow (breaks raised shields) and Jump Boost V for 30 s. Removed at the end | Their kills give **0.35×** |
 | **FLOOR IS LAVA** | Everyone gets 5 wind charges; lava rises one block every 2.5 s and deals 2 hearts per second. Fully drained at the end (living Trappers' lava stays) | normal |
