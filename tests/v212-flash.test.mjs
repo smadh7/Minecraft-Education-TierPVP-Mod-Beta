@@ -104,3 +104,18 @@ test("TRAIN CHOKE V2.12 pacing: slower build-up, real train untouched by overlay
   assert.ok(slam.t > FX.TRAIN_WINDOW.to && slam.t < blast.t, "the slam frame lands between the hurl and the blast");
   assert.ok(blast.t < def.ticks - FS.END_FADE_LEAD - 10, "time to breathe before the end fade");
 });
+
+test("V2.12 pacing pass: no overlapping frames, a held build-up before the first impact, hit ticks unchanged", async () => {
+  const FX = await import("../packs/TierPVP_BP/scripts/flashfx.js");
+  const HIT_TICKS = { spark: 24, blitz: 44, clash: 32, domain: 38, ratio: 33, collapse: 21, four_black: 13, button: 22, train_choke: 6, jesus: 5, cape_aura: 14 };
+  for (const [id, story] of Object.entries(FX.FX_STORY)) {
+    for (let i = 0; i + 1 < story.length; i++) assert.ok(story[i][0] + story[i][2] <= story[i + 1][0], `${id}: ${story[i][1]} ends before ${story[i + 1][1]}`);
+    const firstHit = story.find(([, f]) => FX.FX_FRAMES[`${id}:${f}`]?.kind === "hit" || /hit|smack|grab|stomp|press|sever|shatter|crit/.test(f));
+    if (HIT_TICKS[id] !== undefined) assert.equal(firstHit?.[0], HIT_TICKS[id], `${id}: first impact still on its script tick`);
+    // build-up: the longest non-wipe frame before the first impact holds >= 6 ticks (slower, readable anticipation)
+    // (flash-flagged frames - e.g. BUTTON's reveal - must stay 2-4 ticks for photosensitivity: not counted)
+    const flagged = new Set((FX.FX_FRAME_KINDS?.[id] ?? []).filter((k) => k[2]).map((k) => k[0]));
+    const pre = story.filter(([t, f]) => t < firstHit[0] && f !== "wipe" && !flagged.has(f) && !(id === "button" && f === "reveal"));
+    if (pre.length) assert.ok(Math.max(...pre.map((x) => x[2])) >= 6, `${id}: held build-up frame`);
+  }
+});

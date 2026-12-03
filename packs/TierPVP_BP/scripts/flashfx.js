@@ -138,17 +138,17 @@ export const FX_FRAMES = (() => {
  *   cape_aura   jump 10, lands on the head 14, cape swish 34-44, aura 48+, finish 68
  */
 export const FX_STORY = Object.freeze({
-  spark: [[1, "wipe", 2], [4, "charge", 8], [14, "ready", 4], [24, "hit", 2], [26, "lines", 5], [31, "launch", 3], [38, "burst", 2], [40, "fin", 10]],
-  blitz: [[1, "wipe", 2], [6, "after1", 3], [14, "after2", 3], [24, "after3", 3], [30, "slashes", 6], [44, "hit", 2], [46, "launch", 4], [52, "fin", 14]],
-  clash: [[1, "wipe", 2], [6, "aura", 4], [14, "stance", 4], [22, "eyes", 8], [32, "sever", 3], [37, "split", 3], [44, "hit", 2], [50, "fin", 18]],
-  domain: [[1, "wipe", 2], [6, "dome1", 5], [14, "dome2", 5], [22, "dome3", 5], [38, "shatter", 3], [41, "shards", 7], [57, "hit", 2], [60, "fin", 16]],
-  ratio: [[1, "wipe", 2], [8, "measure", 10], [22, "mark", 4], [33, "crit", 2], [35, "split", 4], [50, "fin", 18]],
-  collapse: [[1, "wipe", 2], [9, "rise", 4], [13, "dive", 6], [21, "hit", 2], [23, "crack", 8], [34, "bury", 8], [46, "fin", 18]],
+  spark: [[1, "wipe", 2], [4, "charge", 8], [14, "ready", 8], [24, "hit", 2], [26, "lines", 5], [31, "launch", 5], [38, "burst", 2], [40, "fin", 10]],
+  blitz: [[1, "wipe", 2], [6, "after1", 3], [14, "after2", 3], [24, "after3", 3], [30, "slashes", 10], [44, "hit", 2], [46, "launch", 5], [52, "fin", 14]],
+  clash: [[1, "wipe", 2], [6, "aura", 6], [14, "stance", 6], [22, "eyes", 8], [32, "sever", 3], [37, "split", 5], [44, "hit", 2], [50, "fin", 18]],
+  domain: [[1, "wipe", 2], [6, "dome1", 7], [14, "dome2", 7], [22, "dome3", 8], [38, "shatter", 3], [41, "shards", 10], [57, "hit", 2], [60, "fin", 16]],
+  ratio: [[1, "wipe", 2], [8, "measure", 12], [22, "mark", 4], [33, "crit", 2], [35, "split", 8], [50, "fin", 18]],
+  collapse: [[1, "wipe", 2], [9, "rise", 4], [13, "dive", 6], [21, "hit", 2], [23, "crack", 8], [34, "bury", 10], [46, "fin", 18]],
   four_black: [[1, "wipe", 2], [13, "hit1", 2], [15, "spark", 4], [29, "hit2", 2], [31, "spark", 4], [45, "hit3", 2], [47, "spark", 4], [61, "hit4", 2], [63, "spark", 5], [70, "fin", 14]],
   train_choke: [[1, "wipe", 2], [6, "grab", 3], [10, "lift", 7], [18, "hold", 7], [26, "glare", 8], [88, "slam", 3], [98, "fin", 12]],
   jesus: [[1, "wipe", 2], [5, "smack1", 2], [12, "smack2", 2], [16, "slipper", 12], [30, "slap", 3], [33, "stars", 10], [46, "wake", 10], [58, "jesus", 18], [80, "fin", 14]],
   cape_aura: [[1, "wipe", 2], [6, "rise", 6], [14, "stomp", 3], [19, "perch", 12], [34, "swish", 10], [48, "aura", 16], [68, "fin", 16]],
-  button: [[1, "wipe", 2], [6, "reveal", 4], [22, "press", 4], [30, "panic", 6], [46, "confetti", 4], [50, "party", 8], [62, "fin", 18]],
+  button: [[1, "wipe", 2], [6, "reveal", 4], [22, "press", 4], [30, "panic", 10], [46, "confetti", 4], [50, "party", 8], [62, "fin", 18]],
 });
 
 /** TRAIN CHOKE: the real train is on screen from here - no overlay frame may cover it. */
