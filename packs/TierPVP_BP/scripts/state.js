@@ -34,6 +34,7 @@
  * @property {number} lastMenuTick
  * @property {number} [lastChatTick]
  * @property {number} [glideTicks]   elytra ticks used this life (Mace kit budget)
+ * @property {number} [kitGive]      V2.13: bumped by every inventory wipe (cancels a pending elytra hand-out)
  * @property {string} [animal]       chosen Animal-kit mob
  * @property {number[]} [slotChanges] recent hotbar-change ticks (swap spam guard)
  * @property {{x:number,y:number,z:number}} [lastSafe] last position inside the arena shell

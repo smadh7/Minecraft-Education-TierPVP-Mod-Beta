@@ -1,5 +1,53 @@
 # Changelog
 
+## v2.13.1 "Elytra Fix"
+
+A focused bug fix on top of V2.13.0. **No data migration** (`dataVersion` stays 28) and no player data, setting, layout, armour, Elo or feature changes. Stable Script API only.
+
+### Fixed: kit elytra late / not equipping until the player ate or moved an item
+**Symptom:** after joining FFA, a duel or practice with an elytra kit, the elytra sometimes appeared late. Sometimes it could not be put on until the player ate, changed hotbar slot or moved an item.
+
+**Which kits:** only the **Mace** and **Spear** kits have elytras, in their PERMA ELY and FIREWORKS variants. NO ELY and every other kit have none, and Custom Kits forbid elytras. The elytra sits in the hotbar (Mace slot 4, Spear slot 7, or the player's own layout slot) and is put on by *using* it, which swaps it with the diamond chestplate.
+
+**Cause (from the code; the real client could not be tested):**
+- The elytra was written in the same tick as the whole kit hand-out:
+  - the script inventory wipe (`clearAll` plus every armour slot) and the `/clear @s` command;
+  - the Adventure → Survival switch when coming from the lobby;
+  - about 20 slot writes mixed with `/replaceitem` potion commands, and a new chestplate;
+  - when joining FFA or a duel, a long teleport right after.
+- On the server the elytra was always in its slot at once; every simulated test showed it. No other code moves, removes or replaces the elytra (checked: kit rules, layouts, the lobby purge, the cosmetic cape, events, protection, item-use handlers).
+- The reported fixes (eating, switching slot, moving an item) are exactly the actions that make the client resync its inventory. So the client was not getting or applying that slot change in the hand-out tick.
+- The elytra is the one kit item that is useless until the client agrees on **two** slots: the hotbar slot and the chest it swaps with. That is why it was the item people noticed.
+
+**Fix (`kitapply.js` only):**
+- The kit is still given in full at once, except the elytra. The elytra is built at the same moment (same name, lore and durability) and written **one tick later (50 ms)** as its own inventory change, after the wipe, the game-mode switch and the teleport.
+- In that same tick the kit chestplate is written once more (the identical stack), so both halves of the swap reach the client together.
+- **One call per hand-out:** no repeating timer, no per-tick refresh, no commands.
+
+**Safety:**
+- **Cancelled** when anything wiped or re-gave the inventory in between (a per-player hand-out token bumped by every reset), the player left or is dying, or the mode or kit changed.
+- **Never a duplicate:** skipped when the player already carries or wears an elytra.
+- **Never overwrites an item:** the kit slot only when it is empty, otherwise the first free slot. A full inventory gets nothing (logged).
+- **Unchanged:** kit layouts (including the player's own layout slot), armour, the offhand, kill refills, the FIREWORKS / PERMA durability rules, inventory saving, the layout editor, Elo.
+
+**Covers:** kit selection (FFA, duels and every duel round, practice), kill refills, death and respawn, kit switching, rejoining, and events that give a kit back.
+
+**Tests:** new file `v2131-elytra` with 7 tests:
+- every elytra kit × variant × mode (12 cases): one elytra in its slot after the tick, nothing else changed, the chestplate re-sent;
+- death and respawn cancel it;
+- switching kits inside the tick;
+- rejoin;
+- no duplicate, no overwrite, full inventory;
+- a moved layout slot and normal moves afterwards;
+- a source check (one `system.run`, no loop, no command).
+
+These are **simulated** tests; they prove the server-side logic, not what the Minecraft client shows.
+
+**In-game check (Education 26.32 / 26.33), please:**
+1. From the lobby, join Mace FFA (PERMA ELY): the elytra is in slot 4 right away, and using it swaps it with the chestplate.
+2. Repeat with Mace FIREWORKS, Spear PERMA ELY and Spear FIREWORKS (slot 7), in a duel and in practice.
+3. Get a kill while wearing the elytra (refill), die and rejoin FFA, switch kit, leave and rejoin the world. Each time there is exactly one elytra, it can be used without eating or moving anything, and nothing else is missing.
+
 ## v2.13.0 "Temp Substitute Admin, Quest Elo & Victory Flash Polish"
 
 Built for Minecraft Education 26.32 (also 26.33). Stable Script API only (`@minecraft/server` 2.6.0, `server-ui` 2.0.0). **No data migration**: `dataVersion` stays 28, and new fields are only written when used. Every stat, Elo, tier, quest, title, vow, cosmetic, role, setting and record is kept.

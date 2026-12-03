@@ -2,7 +2,7 @@
 //  Giving kits and lobby items.
 // =============================================================================
 import { pactKitItems, pactKitArmor } from "./vowlogic.js";
-import { ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
+import { system, ItemStack, EquipmentSlot, EnchantmentTypes, ItemLockMode, GameMode } from "@minecraft/server";
 import { cmd } from "./util.js";
 import { session } from "./state.js";
 import { getKit, fightKit, spawnEggOf, animalById, DEFAULT_ANIMAL } from "./kits.js";
@@ -109,6 +109,11 @@ export function makeItem(id, count = 1, ench = undefined, name = undefined, extr
 export function resetPlayer(player, gameMode = GameMode.Survival) {
   if (atZeroHealth(player)) return; // V2.12: never on a dying player
   runBeforeReset(player);
+  // V2.13 elytra fix: any wipe cancels an elytra hand-out still waiting for its tick.
+  try {
+    const s = session(player);
+    s.kitGive = (s.kitGive ?? 0) + 1;
+  } catch {}
   try {
     player.getComponent("minecraft:inventory")?.container?.clearAll();
     const eq = player.getComponent("minecraft:equippable");
@@ -191,6 +196,8 @@ export function applyKit(player, kitId, opts = {}) {
   const to = (slot) => slotOf.get(slot) ?? slot;
   const inv = player.getComponent("minecraft:inventory")?.container;
   const eq = player.getComponent("minecraft:equippable");
+  /** @type {{slot:number, stack:any}[]} V2.13: elytras are handed out one tick later (deliverKitElytra) */
+  const elytras = [];
 
   if (kit.armor && eq) {
     const map = { head: EquipmentSlot.Head, chest: EquipmentSlot.Chest, legs: EquipmentSlot.Legs, feet: EquipmentSlot.Feet };
@@ -225,6 +232,11 @@ export function applyKit(player, kitId, opts = {}) {
         eq?.setEquipment(EquipmentSlot.Offhand, makeItem(item.id, item.count, item.ench, item.name, item));
         continue;
       }
+      if (item.id === ELYTRA_ID) {
+        // V2.13: built now (same name / lore / durability), written next tick - see deliverKitElytra.
+        elytras.push({ slot, stack: makeItem(item.id, item.count, item.ench, item.name, item) });
+        continue;
+      }
       inv?.setItem(slot, makeItem(item.id, item.count, item.ench, item.name, item));
     } catch (e) {
       console.warn(`[TierPvP] kit ${kit.id}: cannot create ${item.id}: ${e}`);
@@ -255,7 +267,80 @@ export function applyKit(player, kitId, opts = {}) {
   try {
     player.selectedSlotIndex = 0;
   } catch {}
+  if (elytras.length) {
+    const job = { token: s.kitGive ?? 0, mode: s.mode, kitId: kit.id, chestId: kit.armor?.chest?.id, elytras };
+    system.run(() => deliverKitElytra(player, job));
+  }
   return true;
+}
+
+const ELYTRA_ID = "minecraft:elytra";
+
+/**
+ * V2.13 ELYTRA FIX. Before, the kit elytra was written in the same tick as the
+ * whole kit hand-out: the script wipe (clearAll + every armour slot), the
+ * `/clear @s` command, the Adventure -> Survival switch when coming from the
+ * lobby, ~20 slot writes mixed with `/replaceitem` potion commands, a new
+ * chestplate, and (joining FFA / a duel) a long teleport right after.
+ * The server held the right items at once (every simulated test showed the
+ * elytra in its slot). Players reported the elytra missing or not equipping
+ * until they ate, changed slot or moved an item, which are the actions that
+ * make the client resync its inventory. That points to the client not
+ * receiving / applying that slot in the hand-out tick. The elytra is the one
+ * kit item that is useless until the client agrees on TWO slots: it is
+ * equipped by using it from the hotbar, which swaps it with the chestplate.
+ * (This is the most likely cause from the code; it can't be confirmed without
+ * the real client.)
+ * Fix: the elytra is written ONE tick later, as its own change, after the
+ * wipe, the game-mode switch and the teleport. The chestplate is written once
+ * more in the same tick (the identical stack), so both slots of the swap
+ * reach the client together. One call per hand-out: no loop, no polling.
+ * Safe:
+ *  - cancelled if anything wiped / re-gave the inventory in between (token),
+ *    the player left / is dying, or the mode / kit changed;
+ *  - never a duplicate: skipped when an elytra is already carried or worn;
+ *  - never overwrites an item: the kit slot only when empty, otherwise the
+ *    first free slot; a full inventory gets nothing (logged);
+ *  - nothing else is touched (layouts, armour, inventory saving, Elo).
+ * @param {any} player
+ * @param {{token:number, mode?:string, kitId:string, chestId?:string, elytras:{slot:number, stack:any}[]}} job
+ * @returns {number} elytras written
+ */
+export function deliverKitElytra(player, job) {
+  try {
+    if (!player?.isValid || atZeroHealth(player)) return 0;
+    const s = session(player);
+    if ((s.kitGive ?? 0) !== job.token || s.mode !== job.mode || (s.kitId !== undefined && job.mode !== "practice" && s.kitId !== job.kitId && s.eventKitId !== job.kitId)) return 0;
+    const inv = player.getComponent("minecraft:inventory")?.container;
+    const eq = player.getComponent("minecraft:equippable");
+    if (!inv) return 0;
+    let have = 0;
+    for (let i = 0; i < inv.size; i++) if (inv.getItem(i)?.typeId === ELYTRA_ID) have++;
+    try {
+      if (eq?.getEquipment(EquipmentSlot.Chest)?.typeId === ELYTRA_ID) have++;
+      if (eq?.getEquipment(EquipmentSlot.Offhand)?.typeId === ELYTRA_ID) have++;
+    } catch {}
+    let wrote = 0;
+    for (const e of job.elytras.slice(have)) {
+      let slot = e.slot >= 0 && e.slot < inv.size && !inv.getItem(e.slot) ? e.slot : -1;
+      if (slot < 0) for (let i = 0; i < inv.size && slot < 0; i++) if (!inv.getItem(i)) slot = i;
+      if (slot < 0) {
+        console.warn(`[TierPvP] kit ${job.kitId}: inventory full, elytra not given to ${player.name}`);
+        continue;
+      }
+      inv.setItem(slot, e.stack);
+      wrote++;
+    }
+    // The other half of the swap: the chestplate the kit just put on, re-sent unchanged.
+    try {
+      const chest = eq?.getEquipment(EquipmentSlot.Chest);
+      if (wrote && chest && job.chestId && chest.typeId === job.chestId) eq.setEquipment(EquipmentSlot.Chest, chest);
+    } catch {}
+    return wrote;
+  } catch (e) {
+    console.warn(`[TierPvP] elytra hand-out failed: ${e}`);
+    return 0;
+  }
 }
 
 // ---------------------------------------------------------------------------

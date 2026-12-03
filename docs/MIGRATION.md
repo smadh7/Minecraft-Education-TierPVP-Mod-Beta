@@ -1,3 +1,9 @@
+# Upgrading to V2.13.1
+
+**Short version:** install `TierPVP-v2.13.1.mcaddon` (both packs) over V2.13.0 or any older version, then open the same world. **Nothing is migrated and no data changes:** this is a bug fix in how the kit elytra is handed out (see the CHANGELOG). Everything below about V2.13.0 still applies when coming from V2.12 or older.
+
+**Rolling back:** install V2.13.0 again; nothing in the world data depends on V2.13.1.
+
 # Upgrading to V2.13.0
 
 **Short version:** install `TierPVP-v2.13.0.mcaddon` (both packs) over V2.12.0 or any older version, then open the same world. The pack UUIDs are the same. **Nothing is migrated:** `dataVersion` stays 28, and no profile is rewritten on load.
